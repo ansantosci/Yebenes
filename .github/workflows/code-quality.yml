@@ -144,7 +144,7 @@ jobs:
             --cognitive '${{ steps.cognitive.outputs.exit_code }}' \
             --actionlint '${{ steps.actionlint.outputs.exit_code }}' \
             --shellcheck '${{ steps.shellcheck.outputs.exit_code }}' >> "$GITHUB_STEP_SUMMARY"
-      - name: SEC-03 test SonarJS 3.0.7 compatibility (manual only)
+      - name: SEC-03 test SonarJS 4.2.3 isolated (manual only)
         if: github.event_name == 'workflow_dispatch'
         id: sec03compat
         continue-on-error: true
@@ -166,7 +166,21 @@ jobs:
           node -p "require('./node_modules/eslint-plugin-sonarjs/package.json').version" > sonarjs-version.txt 2> version-stderr.txt
           version_status=$?
           if [ "$install_status" -eq 0 ]; then
-            ./node_modules/.bin/eslint --no-config-lookup --config ../quality/eslint.cognitive.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+            # TEMP: config lives beside candidate node_modules, so its import resolves SonarJS 4.2.3.
+            cp ../quality/eslint.cognitive.config.mjs ./eslint.cognitive.sec03.config.mjs
+            node --input-type=module - <<'NODEDIAG' > module-diagnostics.txt 2>&1
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+for (const label of ['quality', 'sec03-sonarjs423']) {
+  const req = createRequire(resolve('..', label, 'eslint.cognitive.config.mjs'));
+  const ts = req('typescript');
+  const plugin = req('eslint-plugin-sonarjs/package.json');
+  console.log(JSON.stringify({label, sonarjs: plugin.version, typescript: ts.version,
+    typescriptPath: req.resolve('typescript'), sonarjsPath: req.resolve('eslint-plugin-sonarjs'),
+    syntaxKindExists: Boolean(ts.SyntaxKind), functionType: ts.SyntaxKind?.FunctionType}, null, 2));
+}
+NODEDIAG
+            ./node_modules/.bin/eslint --no-config-lookup --config ./eslint.cognitive.sec03.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
             cognitive_status=$?
           else
             cognitive_status=99
@@ -224,6 +238,7 @@ jobs:
             sec03-sonarjs423/cognitive-stdout.txt
             sec03-sonarjs423/cognitive-stderr.txt
             sec03-sonarjs423/resolution.txt
+            sec03-sonarjs423/module-diagnostics.txt
             sec03-sonarjs423/resolution-stderr.txt
             sec03-sonarjs423/s2201-imports.txt
             sec03-sonarjs423/s2201-functiontype.txt
