@@ -43,9 +43,9 @@ jobs:
           release_url="https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}"
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
-          curl --fail --location --silent --show-error --retry 3 \
+          curl --fail --location --proto "=https" --proto-redir "=https" --silent --show-error --retry 3 \
             "${release_url}/${actionlint_asset}" -o "${tmpdir}/${actionlint_asset}"
-          curl --fail --location --silent --show-error --retry 3 \
+          curl --fail --location --proto "=https" --proto-redir "=https" --silent --show-error --retry 3 \
             "${release_url}/actionlint_${actionlint_version}_checksums.txt" -o "${tmpdir}/checksums.txt"
           (cd "$tmpdir" && grep -F "  ${actionlint_asset}" checksums.txt | sha256sum --check --status)
           mkdir -p "$(go env GOPATH)/bin"
@@ -144,52 +144,66 @@ jobs:
             --cognitive '${{ steps.cognitive.outputs.exit_code }}' \
             --actionlint '${{ steps.actionlint.outputs.exit_code }}' \
             --shellcheck '${{ steps.shellcheck.outputs.exit_code }}' >> "$GITHUB_STEP_SUMMARY"
-      - name: SEC-03 generate candidate dependency lockfile (manual only)
+      - name: SEC-03 test SonarJS 3.0.7 compatibility (manual only)
         if: github.event_name == 'workflow_dispatch'
-        id: sec03
+        id: sec03compat
         continue-on-error: true
         shell: bash
         run: |
           set -uo pipefail
-          mkdir -p sec03-candidate
-          cp quality/package.json quality/package-lock.json sec03-candidate/
-          cd sec03-candidate
-          # Non-forced remediation: do not change declared direct dependency ranges.
+          mkdir -p sec03-compat
+          cp quality/package.json quality/package-lock.json sec03-compat/
+          cd sec03-compat
           set +e
-          npm audit fix --package-lock-only --ignore-scripts --no-fund > remediation.log 2>&1
-          fix_status=$?
+          npm install --package-lock-only --save-dev --save-exact --ignore-scripts --no-fund --no-audit eslint-plugin-sonarjs@3.0.7 > upgrade.log 2>&1
+          upgrade_status=$?
           npm ci --ignore-scripts --no-fund --no-audit > install.log 2>&1
           install_status=$?
-          npm audit --json --omit=optional > audit.json 2> audit-stderr.txt
+          npm audit --json > audit.json 2> audit-stderr.txt
           audit_status=$?
           npm ls --all --json > dependency-tree.json 2> dependency-tree-stderr.txt
           tree_status=$?
+          node -p "require('./node_modules/eslint-plugin-sonarjs/package.json').version" > sonarjs-version.txt 2> version-stderr.txt
+          version_status=$?
+          if [ "$install_status" -eq 0 ]; then
+            ./node_modules/.bin/eslint --no-config-lookup --config ../quality/eslint.cognitive.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+            cognitive_status=$?
+          else
+            cognitive_status=99
+            echo 'Skipped: npm ci failed' > cognitive-stderr.txt
+          fi
           set -e
-          python3 - "$fix_status" "$install_status" "$audit_status" "$tree_status" <<'PYSEC03'
+          python3 - "$upgrade_status" "$install_status" "$audit_status" "$tree_status" "$version_status" "$cognitive_status" <<'PYSEC03'
           import json, sys
           from pathlib import Path
-          keys = ['audit_fix_exit', 'npm_ci_exit', 'npm_audit_exit', 'npm_ls_exit']
-          result = dict(zip(keys, map(int, sys.argv[1:])))
-          result['candidate_valid'] = result['npm_ci_exit'] == 0
-          Path('status.json').write_text(json.dumps(result, indent=2) + '\n')
-          print('SEC-03 candidate: ' + json.dumps(result))
+          keys = ['upgrade_exit', 'npm_ci_exit', 'npm_audit_exit', 'npm_ls_exit', 'version_exit', 'cognitive_exit']
+          status = dict(zip(keys, map(int, sys.argv[1:])))
+          status['candidate_installable'] = status['upgrade_exit'] == 0 and status['npm_ci_exit'] == 0
+          status['cognitive_report_generated'] = Path('cognitive-report.json').is_file()
+          Path('status.json').write_text(json.dumps(status, indent=2) + '\n')
+          print('SEC-03 compatibility: ' + json.dumps(status))
           PYSEC03
-          # Report problems in the artifact, never replace the repository lockfile here.
-      - name: Upload SEC-03 dependency candidate
+          # Candidate only: never overwrite the repository lockfile.
+      - name: Upload SEC-03 compatibility candidate
         if: github.event_name == 'workflow_dispatch' && always()
         uses: actions/upload-artifact@v6
         with:
-          name: sec-03-dependency-candidate
+          name: sec-03-compatibility-candidate
           path: |
-            sec03-candidate/package.json
-            sec03-candidate/package-lock.json
-            sec03-candidate/remediation.log
-            sec03-candidate/install.log
-            sec03-candidate/audit.json
-            sec03-candidate/audit-stderr.txt
-            sec03-candidate/dependency-tree.json
-            sec03-candidate/dependency-tree-stderr.txt
-            sec03-candidate/status.json
+            sec03-compat/package.json
+            sec03-compat/package-lock.json
+            sec03-compat/status.json
+            sec03-compat/upgrade.log
+            sec03-compat/install.log
+            sec03-compat/audit.json
+            sec03-compat/audit-stderr.txt
+            sec03-compat/dependency-tree.json
+            sec03-compat/dependency-tree-stderr.txt
+            sec03-compat/sonarjs-version.txt
+            sec03-compat/version-stderr.txt
+            sec03-compat/cognitive-report.json
+            sec03-compat/cognitive-stdout.txt
+            sec03-compat/cognitive-stderr.txt
           if-no-files-found: warn
           retention-days: 7
       - name: Upload diagnostic reports
