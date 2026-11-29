@@ -192,7 +192,15 @@ jobs:
               syntaxKindExists: Boolean(ts.SyntaxKind), functionType: ts.SyntaxKind?.FunctionType}, null, 2));
           }
           NODEDIAG
-            ./node_modules/.bin/eslint --no-config-lookup --config ../eslint.cognitive.sec03.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+            # Run from repository root so flat-config file matching covers app.js/config.js/scripts.
+            # Keep the candidate ESLint binary and root config explicitly selected.
+            {
+              printf 'working_directory=%s\n' "$(pwd -P)/.."
+              printf 'eslint_binary=%s\n' 'sec03-sonarjs423/node_modules/.bin/eslint'
+              printf 'config=%s\n' 'eslint.cognitive.sec03.config.mjs'
+              printf 'targets=%s\n' 'app.js config.js scripts'
+            } > cognitive-invocation.txt
+            (cd .. && ./sec03-sonarjs423/node_modules/.bin/eslint --no-config-lookup --config eslint.cognitive.sec03.config.mjs --format json app.js config.js scripts --output-file sec03-sonarjs423/cognitive-report.json) > cognitive-stdout.txt 2> cognitive-stderr.txt
             cognitive_status=$?
           else
             cognitive_status=99
@@ -249,6 +257,7 @@ jobs:
             sec03-sonarjs423/cognitive-report.json
             sec03-sonarjs423/cognitive-stdout.txt
             sec03-sonarjs423/cognitive-stderr.txt
+            sec03-sonarjs423/cognitive-invocation.txt
             sec03-sonarjs423/resolution.txt
             sec03-sonarjs423/module-diagnostics.txt
             sec03-sonarjs423/resolution-stderr.txt
