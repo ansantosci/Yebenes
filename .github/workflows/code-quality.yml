@@ -185,6 +185,23 @@ jobs:
           Path('status.json').write_text(json.dumps(status, indent=2) + '\n')
           print('SEC-03 SonarJS 4.2.3 compatibility: ' + json.dumps(status))
           PYSEC03
+          # SEC-03 TEMP: capture installed S2201 source and direct imports, without modifying dependencies.
+          if [ "$install_status" -eq 0 ]; then
+            {
+              node -p "require.resolve('eslint-plugin-sonarjs')"
+              node -p "require.resolve('typescript')"
+              node -p "require('typescript/package.json').version"
+            } > resolution.txt 2> resolution-stderr.txt || true
+            rule_file=node_modules/eslint-plugin-sonarjs/cjs/S2201/rule.js
+            if [ -f "$rule_file" ]; then
+              sed -n '1,110p' "$rule_file" > s2201-imports.txt
+              sed -n '210,255p' "$rule_file" > s2201-functiontype.txt
+              grep -n -C 5 'FunctionType' "$rule_file" > s2201-functiontype-context.txt || true
+              sha256sum "$rule_file" > s2201-sha256.txt
+            else
+              echo "Missing: $rule_file" > s2201-functiontype.txt
+            fi
+          fi
           # Candidate only: never overwrite the repository lockfile.
       - name: Upload SEC-03 compatibility candidate
         if: github.event_name == 'workflow_dispatch' && always()
@@ -206,6 +223,12 @@ jobs:
             sec03-sonarjs423/cognitive-report.json
             sec03-sonarjs423/cognitive-stdout.txt
             sec03-sonarjs423/cognitive-stderr.txt
+            sec03-sonarjs423/resolution.txt
+            sec03-sonarjs423/resolution-stderr.txt
+            sec03-sonarjs423/s2201-imports.txt
+            sec03-sonarjs423/s2201-functiontype.txt
+            sec03-sonarjs423/s2201-functiontype-context.txt
+            sec03-sonarjs423/s2201-sha256.txt
           if-no-files-found: warn
           retention-days: 7
       - name: Upload diagnostic reports
