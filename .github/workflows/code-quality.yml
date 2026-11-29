@@ -1,0 +1,168 @@
+name: QUAL-01 - Code Quality (informative)
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qual-01-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Static quality report (non-blocking)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout current commit
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.14.0'
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.24.2'
+          cache: false
+      - name: Install analyzers
+        id: install
+        continue-on-error: true
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts eslint@9.39.1 eslint-plugin-sonarjs@3.0.5
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          node --version
+          ./node_modules/.bin/eslint --version
+          "$(go env GOPATH)/bin/actionlint" -version
+          shellcheck --version
+      - name: ESLint JavaScript (report only)
+        id: eslint
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          ./node_modules/.bin/eslint --no-config-lookup --config quality/eslint.config.mjs --format json app.js config.js scripts --output-file eslint-report.json
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Compare cyclomatic complexity with QUAL-01C baseline (informative)
+        if: always()
+        shell: bash
+        run: |
+          python3 quality/compare_complexity.py \
+            --baseline quality/baselines/qual-02a-cyclomatic.json \
+            --report eslint-report.json \
+            --output qual-02-comparison.json
+          python3 - <<'PYREPORT' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          report = json.loads(Path('qual-02-comparison.json').read_text())
+          print('### QUAL-02A — Cyclomatic complexity comparison (informative)')
+          print(f"Status: **{report['status']}**")
+          print(f"Baseline findings: {report.get('baseline_findings', 'n/a')}; current: {report.get('current_findings', 'n/a')}")
+          print(f"Regressions: {len(report.get('regressions', []))}; improvements: {len(report.get('improvements', []))}; uncertain: {len(report.get('uncertain', []))}")
+          print('No promotion gate is enforced by this report.')
+          PYREPORT
+      - name: Compare cyclomatic complexity with QUAL-01C baseline (informative)
+        if: always()
+        shell: bash
+        run: |
+          python3 quality/compare_complexity.py \
+            --baseline quality/baselines/qual-02a-cyclomatic.json \
+            --report eslint-report.json \
+            --output qual-02-comparison.json
+          python3 - <<'PYREPORT' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          report = json.loads(Path('qual-02-comparison.json').read_text())
+          print('### QUAL-02A — Cyclomatic complexity comparison (informative)')
+          print(f"Status: **{report['status']}**")
+          print(f"Baseline findings: {report.get('baseline_findings', 'n/a')}; current: {report.get('current_findings', 'n/a')}")
+          print(f"Regressions: {len(report.get('regressions', []))}; improvements: {len(report.get('improvements', []))}; uncertain: {len(report.get('uncertain', []))}")
+          print('No promotion gate is enforced by this report.')
+          PYREPORT
+      - name: Cognitive complexity (optional report)
+        id: cognitive
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          ./node_modules/.bin/eslint --no-config-lookup --config quality/eslint.cognitive.config.mjs --format json app.js config.js scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: actionlint workflows (report only)
+        id: actionlint
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          "$(go env GOPATH)/bin/actionlint" -color=false -ignore 'label "ubuntu-26\.04" is unknown' .github/workflows/*.yml > actionlint-report.txt 2>&1
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: ShellCheck shell scripts (report only)
+        id: shellcheck
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          mapfile -d '' files < <(find scripts -type f -name '*.sh' -print0)
+          if (( ${#files[@]} )); then
+            shellcheck --format=gcc "${files[@]}" > shellcheck-report.txt 2>&1
+          else
+            echo 'No .sh files found' > shellcheck-report.txt
+          fi
+          result=$?
+          echo "exit_code=$result" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Record analyzer versions
+        if: steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          {
+            echo "Node: $(node --version)"
+            echo "ESLint: $(./node_modules/.bin/eslint --version)"
+            echo "actionlint: $("$(go env GOPATH)/bin/actionlint" -version | head -1)"
+            echo "ShellCheck: $(shellcheck --version | grep '^version:' || true)"
+          } > analyzer-versions.txt
+      - name: Publish summary
+        if: always()
+        shell: bash
+        run: |
+          python3 quality/summarize.py \
+            --install '${{ steps.install.outcome }}' \
+            --eslint '${{ steps.eslint.outputs.exit_code }}' \
+            --cognitive '${{ steps.cognitive.outputs.exit_code }}' \
+            --actionlint '${{ steps.actionlint.outputs.exit_code }}' \
+            --shellcheck '${{ steps.shellcheck.outputs.exit_code }}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: qual-01-reports
+          path: |
+            eslint-report.json
+            cognitive-report.json
+            cognitive-stdout.txt
+            cognitive-stderr.txt
+            actionlint-report.txt
+            shellcheck-report.txt
+            analyzer-versions.txt
+            qual-02-comparison.json
+            qual-02-comparison.json
+          if-no-files-found: ignore
+          retention-days: 14
