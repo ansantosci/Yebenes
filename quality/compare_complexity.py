@@ -6,6 +6,25 @@ import json
 import re
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+ALLOWED_PATHS = {
+    'baseline': ROOT / 'quality/baselines/qual-02a-cyclomatic.json',
+    'report': ROOT / 'eslint-report.json',
+    'output': ROOT / 'qual-02-comparison.json',
+}
+
+
+def checked_path(raw, role):
+    """Accept only the exact repository-local file expected by QUAL-02."""
+    expected = ALLOWED_PATHS[role].resolve()
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    if candidate.resolve() != expected:
+        raise ValueError(f'Unexpected {role} path')
+    return expected
+
+
 PATTERN = re.compile(r"complexity of (\d+)")
 NAME = re.compile(r"(?:Method|function|Function) '([^']+)'")
 
@@ -62,14 +81,14 @@ def main():
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
     try:
-        baseline = json.loads(Path(args.baseline).read_text())
-        report = json.loads(Path(args.report).read_text())
+        baseline = json.loads(checked_path(args.baseline, "baseline").read_text())
+        report = json.loads(checked_path(args.report, "report").read_text())
         if baseline.get("schema") != 1 or baseline.get("threshold") != 15:
             raise ValueError("Baseline schema or threshold mismatch")
         result = compare(baseline["findings"], extract(report))
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         result = {"status": "ERROR", "reason": str(exc)}
-    Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
+    checked_path(args.output, "output").write_text(json.dumps(result, indent=2) + "\n")
     print("QUAL-02A:", result["status"], "(observational)")
     return 0  # Informative only: state is carried in JSON.
 
