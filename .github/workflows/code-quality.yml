@@ -166,8 +166,20 @@ jobs:
           node -p "require('./node_modules/eslint-plugin-sonarjs/package.json').version" > sonarjs-version.txt 2> version-stderr.txt
           version_status=$?
           if [ "$install_status" -eq 0 ]; then
-            # TEMP: config lives beside candidate node_modules, so its import resolves SonarJS 4.2.3.
-            cp ../quality/eslint.cognitive.config.mjs ./eslint.cognitive.sec03.config.mjs
+            # TEMP: use a root-level ESLint config while resolving the plugin from the candidate.
+            node --input-type=module - <<'NODECONFIG'
+          import { writeFileSync } from 'node:fs';
+          writeFileSync('../eslint.cognitive.sec03.config.mjs', [
+            "import { createRequire } from 'node:module';",
+            "const candidateRequire = createRequire(new URL('./sec03-sonarjs423/package.json', import.meta.url));",
+            "const sonarjs = candidateRequire('eslint-plugin-sonarjs');",
+            "export default [{ files: ['**/*.js', '**/*.mjs'],",
+            "  ignores: ['node_modules/**', 'assets/**', 'supabase/**'],",
+            "  languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },",
+            "  plugins: { sonarjs },",
+            "  rules: { 'sonarjs/cognitive-complexity': ['warn', 15] } }];",
+          ].join('\n') + '\n');
+          NODECONFIG
             node --input-type=module - <<'NODEDIAG' > module-diagnostics.txt 2>&1
           import { createRequire } from 'node:module';
           import { resolve } from 'node:path';
@@ -180,7 +192,7 @@ jobs:
               syntaxKindExists: Boolean(ts.SyntaxKind), functionType: ts.SyntaxKind?.FunctionType}, null, 2));
           }
           NODEDIAG
-            ./node_modules/.bin/eslint --no-config-lookup --config ./eslint.cognitive.sec03.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+            ./node_modules/.bin/eslint --no-config-lookup --config ../eslint.cognitive.sec03.config.mjs --format json ../app.js ../config.js ../scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
             cognitive_status=$?
           else
             cognitive_status=99
