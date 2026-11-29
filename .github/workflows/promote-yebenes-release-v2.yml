@@ -1,6 +1,11 @@
 name: 01 - Promote Yebenes release
 on:
   workflow_dispatch:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     inputs:
       mode:
         description: Promotion operation
@@ -13,18 +18,15 @@ on:
         required: false
         type: string
 
-permissions:
-  actions: read
-  contents: write
-  pages: write
-  id-token: write
-
 concurrency:
   group: yebenes-release-promotion
   cancel-in-progress: false
 
 jobs:
   analyze:
+    permissions:
+      contents: read
+      actions: read
     name: Analyze environments and release delta
     runs-on: ubuntu-26.04
     outputs:
@@ -124,6 +126,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   promote_test:
+    permissions:
+      contents: write
     name: Promote DEVELOP to TEST
     needs: analyze
     if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
@@ -149,6 +153,8 @@ jobs:
           echo '✅ Git promotion DEVELOP → TEST complete.' >> "$GITHUB_STEP_SUMMARY"
 
   promote_demo:
+    permissions:
+      contents: write
     name: Promote TEST to DEMO
     needs: analyze
     if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
@@ -174,6 +180,11 @@ jobs:
           echo '✅ Git promotion TEST → DEMO complete.' >> "$GITHUB_STEP_SUMMARY"
 
   architecture_develop_preview:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Architecture guardrails (DEVELOP preview)
     needs: analyze
     if: ${{ inputs.mode == 'DEVELOP_PREVIEW' }}
@@ -182,6 +193,11 @@ jobs:
       source_ref: develop
 
   frontend_develop_preview:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Publish DEVELOP preview
     needs: [analyze, architecture_develop_preview]
     if: ${{ inputs.mode == 'DEVELOP_PREVIEW' }}
@@ -189,6 +205,8 @@ jobs:
     secrets: inherit
 
   backend_preview_gate:
+    permissions:
+      contents: read
     name: Confirm DEVELOP backend preview
     needs: analyze
     if: ${{ inputs.mode == 'DEVELOP_BACKEND_PREVIEW' }}
@@ -202,6 +220,11 @@ jobs:
           [ "$CONFIRMATION" = "DEPLOY_DEVELOP_BACKEND" ] || { echo "::error::Type DEPLOY_DEVELOP_BACKEND to apply develop backend changes to TEST without Git promotion."; exit 2; }
 
   architecture_develop_backend_preview:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Architecture guardrails (DEVELOP backend preview)
     needs: [analyze, backend_preview_gate]
     if: ${{ inputs.mode == 'DEVELOP_BACKEND_PREVIEW' }}
@@ -210,6 +233,11 @@ jobs:
       source_ref: develop
 
   migrations_develop_backend_preview:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Migrations and contracts (DEVELOP backend preview -> TEST)
     needs: architecture_develop_backend_preview
     if: ${{ inputs.mode == 'DEVELOP_BACKEND_PREVIEW' }}
@@ -220,6 +248,11 @@ jobs:
     secrets: inherit
 
   edge_develop_backend_preview:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Edge Functions (DEVELOP backend preview -> TEST)
     needs: [analyze, migrations_develop_backend_preview]
     if: ${{ inputs.mode == 'DEVELOP_BACKEND_PREVIEW' && needs.analyze.outputs.edge_changed == '1' }}
@@ -230,6 +263,11 @@ jobs:
     secrets: inherit
 
   architecture_test:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Architecture guardrails (TEST)
     needs: [analyze, promote_test]
     if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
@@ -238,6 +276,11 @@ jobs:
       source_ref: test
 
   migrations_test:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Migrations and contracts (TEST)
     needs: architecture_test
     uses: ./.github/workflows/supabase-migrations-deploy.yml
@@ -247,6 +290,11 @@ jobs:
     secrets: inherit
 
   edge_test:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Edge Functions (TEST)
     needs: [analyze, migrations_test]
     if: ${{ needs.analyze.outputs.edge_changed == '1' }}
@@ -257,6 +305,11 @@ jobs:
     secrets: inherit
 
   architecture_demo:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Architecture guardrails (DEMO)
     needs: [analyze, promote_demo]
     if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
@@ -265,6 +318,11 @@ jobs:
       source_ref: main
 
   migrations_demo:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Migrations and contracts (DEMO)
     needs: architecture_demo
     uses: ./.github/workflows/supabase-migrations-deploy.yml
@@ -275,6 +333,11 @@ jobs:
     secrets: inherit
 
   edge_demo:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Edge Functions (DEMO)
     needs: [analyze, migrations_demo]
     if: ${{ needs.analyze.outputs.edge_changed == '1' }}
@@ -285,6 +348,11 @@ jobs:
     secrets: inherit
 
   frontend:
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     name: Publish frontend (only when changed)
     needs: [analyze, migrations_test, migrations_demo, edge_test, edge_demo]
     if: >-
@@ -295,6 +363,8 @@ jobs:
     secrets: inherit
 
   summary:
+    permissions:
+      contents: read
     name: Promotion summary
     needs: [analyze, frontend_develop_preview, backend_preview_gate, architecture_develop_backend_preview, migrations_develop_backend_preview, edge_develop_backend_preview, promote_test, promote_demo, architecture_test, migrations_test, edge_test, architecture_demo, migrations_demo, edge_demo, frontend]
     if: ${{ always() && inputs.mode != 'DRY_RUN' }}

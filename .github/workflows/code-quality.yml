@@ -36,54 +36,14 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          npm install --no-save --no-package-lock --ignore-scripts eslint@9.39.1 eslint-plugin-sonarjs@3.0.5
+          npm ci --ignore-scripts --no-audit --no-fund --prefix quality
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           sudo apt-get update -qq
           sudo apt-get install -y shellcheck
           node --version
-          ./node_modules/.bin/eslint --version
+          ./quality/node_modules/.bin/eslint --version
           "$(go env GOPATH)/bin/actionlint" -version
           shellcheck --version
-      - name: Generate verified SEC-02B npm lockfile (temporary)
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p quality
-          node - <<'NODE'
-          const fs = require('fs');
-          const pkg = {
-            name: 'yebenes-quality-analyzers',
-            version: '1.0.0',
-            private: true,
-            description: 'Reproducible dependencies for QUAL-01',
-            devDependencies: {
-              eslint: '9.39.1',
-              'eslint-plugin-sonarjs': '3.0.5'
-            }
-          };
-          fs.writeFileSync('quality/package.json', JSON.stringify(pkg, null, 2) + '\n');
-          NODE
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix quality
-          npm ci --ignore-scripts --no-audit --no-fund --prefix quality
-          node - <<'NODE'
-          const pkg = require('./quality/node_modules/eslint/package.json');
-          const sonar = require('./quality/node_modules/eslint-plugin-sonarjs/package.json');
-          if (pkg.version !== '9.39.1' || sonar.version !== '3.0.5') {
-            throw new Error(`Unexpected versions: eslint=${pkg.version}, sonarjs=${sonar.version}`);
-          }
-          console.log('Verified versions:', pkg.version, sonar.version);
-          NODE
-      - name: Upload verified SEC-02B npm lockfile (temporary)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v6
-        with:
-          name: sec-02b-verified-npm-lockfile
-          path: |
-            quality/package.json
-            quality/package-lock.json
-          if-no-files-found: error
-          retention-days: 7
       - name: ESLint JavaScript (report only)
         id: eslint
         if: steps.install.outcome == 'success'
@@ -91,28 +51,10 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./node_modules/.bin/eslint --no-config-lookup --config quality/eslint.config.mjs --format json app.js config.js scripts --output-file eslint-report.json
+          ./quality/node_modules/.bin/eslint --no-config-lookup --config quality/eslint.config.mjs --format json app.js config.js scripts --output-file eslint-report.json
           result=$?
           echo "exit_code=$result" >> "$GITHUB_OUTPUT"
           exit 0
-      - name: Compare cyclomatic complexity with QUAL-01C baseline (informative)
-        if: always()
-        shell: bash
-        run: |
-          python3 quality/compare_complexity.py \
-            --baseline quality/baselines/qual-02a-cyclomatic.json \
-            --report eslint-report.json \
-            --output qual-02-comparison.json
-          python3 - <<'PYREPORT' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          from pathlib import Path
-          report = json.loads(Path('qual-02-comparison.json').read_text())
-          print('### QUAL-02A — Cyclomatic complexity comparison (informative)')
-          print(f"Status: **{report['status']}**")
-          print(f"Baseline findings: {report.get('baseline_findings', 'n/a')}; current: {report.get('current_findings', 'n/a')}")
-          print(f"Regressions: {len(report.get('regressions', []))}; improvements: {len(report.get('improvements', []))}; uncertain: {len(report.get('uncertain', []))}")
-          print('No promotion gate is enforced by this report.')
-          PYREPORT
       - name: Compare cyclomatic complexity with QUAL-01C baseline (informative)
         if: always()
         shell: bash
@@ -138,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./node_modules/.bin/eslint --no-config-lookup --config quality/eslint.cognitive.config.mjs --format json app.js config.js scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
+          ./quality/node_modules/.bin/eslint --no-config-lookup --config quality/eslint.cognitive.config.mjs --format json app.js config.js scripts --output-file cognitive-report.json > cognitive-stdout.txt 2> cognitive-stderr.txt
           result=$?
           echo "exit_code=$result" >> "$GITHUB_OUTPUT"
           exit 0
@@ -175,7 +117,7 @@ jobs:
         run: |
           {
             echo "Node: $(node --version)"
-            echo "ESLint: $(./node_modules/.bin/eslint --version)"
+            echo "ESLint: $(./quality/node_modules/.bin/eslint --version)"
             echo "actionlint: $("$(go env GOPATH)/bin/actionlint" -version | head -1)"
             echo "ShellCheck: $(shellcheck --version | grep '^version:' || true)"
           } > analyzer-versions.txt
@@ -202,7 +144,6 @@ jobs:
             actionlint-report.txt
             shellcheck-report.txt
             analyzer-versions.txt
-            qual-02-comparison.json
             qual-02-comparison.json
           if-no-files-found: ignore
           retention-days: 14
