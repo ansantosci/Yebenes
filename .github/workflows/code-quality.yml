@@ -37,7 +37,20 @@ jobs:
         shell: bash
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix quality
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          # Download the exact upstream release and verify its published SHA-256.
+          actionlint_version='1.7.7'
+          actionlint_asset="actionlint_${actionlint_version}_linux_amd64.tar.gz"
+          release_url="https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}"
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          curl --fail --location --silent --show-error --retry 3 \
+            "${release_url}/${actionlint_asset}" -o "${tmpdir}/${actionlint_asset}"
+          curl --fail --location --silent --show-error --retry 3 \
+            "${release_url}/actionlint_${actionlint_version}_checksums.txt" -o "${tmpdir}/checksums.txt"
+          (cd "$tmpdir" && grep -F "  ${actionlint_asset}" checksums.txt | sha256sum --check --status)
+          mkdir -p "$(go env GOPATH)/bin"
+          tar -xzf "${tmpdir}/${actionlint_asset}" -C "$(go env GOPATH)/bin" actionlint
+          chmod 755 "$(go env GOPATH)/bin/actionlint"
           sudo apt-get update -qq
           sudo apt-get install -y shellcheck
           node --version
