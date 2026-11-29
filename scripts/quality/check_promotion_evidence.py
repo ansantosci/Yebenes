@@ -13,6 +13,18 @@ import urllib.request
 import zipfile
 
 API = 'https://api.github.com'
+ROOT = Path(__file__).resolve().parents[2]
+EVIDENCE_FILE = (ROOT / 'qual-03-evidence.json').resolve()
+
+
+def checked_output(raw):
+    """Allow writing only the expected evidence file at repository root."""
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    if candidate.resolve() != EVIDENCE_FILE:
+        raise ValueError('Unexpected evidence output path')
+    return EVIDENCE_FILE
 
 
 class EvidenceRequestError(Exception):
@@ -123,7 +135,7 @@ def main():
         result = evaluate(args.mode, os.getenv('GH_REPOSITORY', ''), os.getenv('GH_TOKEN', ''))
     except (OSError, ValueError, KeyError, urllib.error.URLError, zipfile.BadZipFile, subprocess.CalledProcessError, EvidenceRequestError) as exc:
         result = {'status': 'ERROR', 'reason': str(exc)}
-    Path(args.output).write_text(json.dumps(result, indent=2) + '\n')
+    checked_output(args.output).write_text(json.dumps(result, indent=2) + '\n')
     print('QUAL-03A:', result['status'], result.get('reason', ''))
     return 0  # Observational only.
 
