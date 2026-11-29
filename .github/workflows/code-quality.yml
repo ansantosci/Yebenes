@@ -144,6 +144,54 @@ jobs:
             --cognitive '${{ steps.cognitive.outputs.exit_code }}' \
             --actionlint '${{ steps.actionlint.outputs.exit_code }}' \
             --shellcheck '${{ steps.shellcheck.outputs.exit_code }}' >> "$GITHUB_STEP_SUMMARY"
+      - name: SEC-03 generate candidate dependency lockfile (manual only)
+        if: github.event_name == 'workflow_dispatch'
+        id: sec03
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p sec03-candidate
+          cp quality/package.json quality/package-lock.json sec03-candidate/
+          cd sec03-candidate
+          # Non-forced remediation: do not change declared direct dependency ranges.
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund > remediation.log 2>&1
+          fix_status=$?
+          npm ci --ignore-scripts --no-fund --no-audit > install.log 2>&1
+          install_status=$?
+          npm audit --json --omit=optional > audit.json 2> audit-stderr.txt
+          audit_status=$?
+          npm ls --all --json > dependency-tree.json 2> dependency-tree-stderr.txt
+          tree_status=$?
+          set -e
+          python3 - "$fix_status" "$install_status" "$audit_status" "$tree_status" <<'PYSEC03'
+          import json, sys
+          from pathlib import Path
+          keys = ['audit_fix_exit', 'npm_ci_exit', 'npm_audit_exit', 'npm_ls_exit']
+          result = dict(zip(keys, map(int, sys.argv[1:])))
+          result['candidate_valid'] = result['npm_ci_exit'] == 0
+          Path('status.json').write_text(json.dumps(result, indent=2) + '\n')
+          print('SEC-03 candidate: ' + json.dumps(result))
+          PYSEC03
+          # Report problems in the artifact, never replace the repository lockfile here.
+      - name: Upload SEC-03 dependency candidate
+        if: github.event_name == 'workflow_dispatch' && always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sec-03-dependency-candidate
+          path: |
+            sec03-candidate/package.json
+            sec03-candidate/package-lock.json
+            sec03-candidate/remediation.log
+            sec03-candidate/install.log
+            sec03-candidate/audit.json
+            sec03-candidate/audit-stderr.txt
+            sec03-candidate/dependency-tree.json
+            sec03-candidate/dependency-tree-stderr.txt
+            sec03-candidate/status.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload diagnostic reports
         if: always()
         uses: actions/upload-artifact@v6
