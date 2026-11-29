@@ -44,6 +44,46 @@ jobs:
           ./node_modules/.bin/eslint --version
           "$(go env GOPATH)/bin/actionlint" -version
           shellcheck --version
+      - name: Generate verified SEC-02B npm lockfile (temporary)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p quality
+          node - <<'NODE'
+          const fs = require('fs');
+          const pkg = {
+            name: 'yebenes-quality-analyzers',
+            version: '1.0.0',
+            private: true,
+            description: 'Reproducible dependencies for QUAL-01',
+            devDependencies: {
+              eslint: '9.39.1',
+              'eslint-plugin-sonarjs': '3.0.5'
+            }
+          };
+          fs.writeFileSync('quality/package.json', JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix quality
+          npm ci --ignore-scripts --no-audit --no-fund --prefix quality
+          node - <<'NODE'
+          const pkg = require('./quality/node_modules/eslint/package.json');
+          const sonar = require('./quality/node_modules/eslint-plugin-sonarjs/package.json');
+          if (pkg.version !== '9.39.1' || sonar.version !== '3.0.5') {
+            throw new Error(`Unexpected versions: eslint=${pkg.version}, sonarjs=${sonar.version}`);
+          }
+          console.log('Verified versions:', pkg.version, sonar.version);
+          NODE
+      - name: Upload verified SEC-02B npm lockfile (temporary)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: sec-02b-verified-npm-lockfile
+          path: |
+            quality/package.json
+            quality/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
       - name: ESLint JavaScript (report only)
         id: eslint
         if: steps.install.outcome == 'success'
