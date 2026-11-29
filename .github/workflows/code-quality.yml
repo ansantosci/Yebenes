@@ -151,11 +151,11 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          mkdir -p sec03-compat
-          cp quality/package.json quality/package-lock.json sec03-compat/
-          cd sec03-compat
+          mkdir -p sec03-sonarjs423
+          cp quality/package.json quality/package-lock.json sec03-sonarjs423/
+          cd sec03-sonarjs423
           set +e
-          npm install --package-lock-only --save-dev --save-exact --ignore-scripts --no-fund --no-audit eslint-plugin-sonarjs@3.0.7 > upgrade.log 2>&1
+          npm install --package-lock-only --save-dev --save-exact --ignore-scripts --no-fund --no-audit eslint-plugin-sonarjs@4.2.3 > upgrade.log 2>&1
           upgrade_status=$?
           npm ci --ignore-scripts --no-fund --no-audit > install.log 2>&1
           install_status=$?
@@ -180,30 +180,32 @@ jobs:
           status = dict(zip(keys, map(int, sys.argv[1:])))
           status['candidate_installable'] = status['upgrade_exit'] == 0 and status['npm_ci_exit'] == 0
           status['cognitive_report_generated'] = Path('cognitive-report.json').is_file()
+          status['audit_clean'] = status['npm_audit_exit'] == 0
+          status['cognitive_success'] = status['cognitive_exit'] in (0, 1) and status['cognitive_report_generated']
           Path('status.json').write_text(json.dumps(status, indent=2) + '\n')
-          print('SEC-03 compatibility: ' + json.dumps(status))
+          print('SEC-03 SonarJS 4.2.3 compatibility: ' + json.dumps(status))
           PYSEC03
           # Candidate only: never overwrite the repository lockfile.
       - name: Upload SEC-03 compatibility candidate
         if: github.event_name == 'workflow_dispatch' && always()
         uses: actions/upload-artifact@v6
         with:
-          name: sec-03-compatibility-candidate
+          name: sec-03-sonarjs-423-candidate
           path: |
-            sec03-compat/package.json
-            sec03-compat/package-lock.json
-            sec03-compat/status.json
-            sec03-compat/upgrade.log
-            sec03-compat/install.log
-            sec03-compat/audit.json
-            sec03-compat/audit-stderr.txt
-            sec03-compat/dependency-tree.json
-            sec03-compat/dependency-tree-stderr.txt
-            sec03-compat/sonarjs-version.txt
-            sec03-compat/version-stderr.txt
-            sec03-compat/cognitive-report.json
-            sec03-compat/cognitive-stdout.txt
-            sec03-compat/cognitive-stderr.txt
+            sec03-sonarjs423/package.json
+            sec03-sonarjs423/package-lock.json
+            sec03-sonarjs423/status.json
+            sec03-sonarjs423/upgrade.log
+            sec03-sonarjs423/install.log
+            sec03-sonarjs423/audit.json
+            sec03-sonarjs423/audit-stderr.txt
+            sec03-sonarjs423/dependency-tree.json
+            sec03-sonarjs423/dependency-tree-stderr.txt
+            sec03-sonarjs423/sonarjs-version.txt
+            sec03-sonarjs423/version-stderr.txt
+            sec03-sonarjs423/cognitive-report.json
+            sec03-sonarjs423/cognitive-stdout.txt
+            sec03-sonarjs423/cognitive-stderr.txt
           if-no-files-found: warn
           retention-days: 7
       - name: Upload diagnostic reports
