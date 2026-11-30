@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.42';
+const APP_VERSION='96.6.43';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1414,6 +1414,16 @@ function buildRemoteClubSnapshotIndexes({repRows,assignRows,reqRows,fedDocRows,m
   return {repByPlayer,assignByInscription,reqByInscription,fedDocsByInscription,medicalByPlayer,appointmentsByPlayer,notificationsByAppointment,paymentsByInscription,teamById,economicByInscription,economicConfigByTeam,clubberByPlayer,clubberByTutor};
 }
 
+// Snapshot-only lookup of optional economic and Cluber relations; no additional data access.
+function resolveRemoteClubSnapshotRelations({ins,assignment,rep,playerId,economicByInscription,economicConfigByTeam,paymentsByInscription,clubberByPlayer,clubberByTutor}){
+  const economic=ins?economicByInscription.get(ins.id)||null:null;
+  const economicConfig=assignment?economicConfigByTeam.get(assignment.equipo_id)||null:null;
+  const payments=ins?paymentsByInscription.get(ins.id)||[]:[];
+  const clubberPlayer=clubberByPlayer.get(playerId)||null;
+  const clubberTutor=rep?clubberByTutor.get(rep.representante_persona_id)||null:null;
+  return {economic,economicConfig,payments,clubberPlayer,clubberTutor};
+}
+
 async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   const loadGeneration=identityContextGeneration,loadRole=currentRole;
   if(!sb||!currentUser||!canAny('players.read_all','players.read_assigned','medical.read_all','medical.read_assigned'))return remoteClubPlayers;
@@ -1483,7 +1493,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
     const isAdult=!!person.fecha_nacimiento&&ageOn(person.fecha_nacimiento)>=18;const requirements=ins?(reqByInscription.get(ins.id)||[]).filter(r=>!(isAdult&&r.codigo==='autorizacion_tutor')):[];const fedDocs=ins?(fedDocsByInscription.get(ins.id)||[]):[];const docsComplete=requirements.length>0&&requirements.filter(r=>r.obligatorio).every(r=>r.estado==='validado');
     const medicalsForPlayer=(medicalByPlayer.get(p.id)||[]).slice().sort((a,b)=>String(b.fecha_reconocimiento||'').localeCompare(String(a.fecha_reconocimiento||'')));
     const latestRemoteMedical=medicalsForPlayer[0]||null;
-    const appointments=(appointmentsByPlayer.get(p.id)||[]).slice().sort((a,b)=>String(b.fecha_hora||'').localeCompare(String(a.fecha_hora||'')));const appointment=appointments.find(a=>a.estado==='programada')||null;const appointmentNotifications=appointment?(notificationsByAppointment.get(appointment.id)||[]):[];const economic=ins?economicByInscription.get(ins.id)||null:null;const economicConfig=assignment?economicConfigByTeam.get(assignment.equipo_id)||null:null;const payments=ins?(paymentsByInscription.get(ins.id)||[]):[];const identity=clubIdentityByPerson.get(p.persona_id)||null;const clubberPlayer=clubberByPlayer.get(p.id)||null;const clubberTutor=rep?clubberByTutor.get(rep.representante_persona_id)||null:null;return {id:p.id,personId:p.persona_id,name:[person.nombre,person.primer_apellido,person.segundo_apellido].filter(Boolean).join(' '),birth:person.fecha_nacimiento||'',playerEmail:person.email_contacto||'',playerPhone:person.telefono||'',childDocumentType:identity?.tipo||'',childDocumentNumber:identity?.numero||'',active:p.activo!==false,inscription:ins,categoryName:ins?dbCategoryName(ins.categoria_id):'—',representation:rep,representationHistory,tutorName:assignedIdentityOnly?'—':(repPerson?[repPerson.nombre,repPerson.primer_apellido,repPerson.segundo_apellido].filter(Boolean).join(' '):(person.fecha_nacimiento&&ageOn(person.fecha_nacimiento)>=18?'Autorrepresentación':'Sin representante')),assignment,teamName:team?.name||'Sin equipo',requirements,fedDocs,docsLabel:docsComplete?'Completa':requirements.some(r=>r.estado==='rechazado'||r.estado==='nueva_version_solicitada')?'Revisar':requirements.some(r=>['aportado','declarado_realizado'].includes(r.estado))?'En revisión':'Pendiente',medicals:medicalsForPlayer,medical:latestRemoteMedical,appointments,appointment,appointmentNotifications,economic,economicConfig,payments,clubberPlayer,clubberTutor};
+    const appointments=(appointmentsByPlayer.get(p.id)||[]).slice().sort((a,b)=>String(b.fecha_hora||'').localeCompare(String(a.fecha_hora||'')));const appointment=appointments.find(a=>a.estado==='programada')||null;const appointmentNotifications=appointment?(notificationsByAppointment.get(appointment.id)||[]):[];const {economic,economicConfig,payments,clubberPlayer,clubberTutor}=resolveRemoteClubSnapshotRelations({ins,assignment,rep,playerId:p.id,economicByInscription,economicConfigByTeam,paymentsByInscription,clubberByPlayer,clubberByTutor});const identity=clubIdentityByPerson.get(p.persona_id)||null;return {id:p.id,personId:p.persona_id,name:[person.nombre,person.primer_apellido,person.segundo_apellido].filter(Boolean).join(' '),birth:person.fecha_nacimiento||'',playerEmail:person.email_contacto||'',playerPhone:person.telefono||'',childDocumentType:identity?.tipo||'',childDocumentNumber:identity?.numero||'',active:p.activo!==false,inscription:ins,categoryName:ins?dbCategoryName(ins.categoria_id):'—',representation:rep,representationHistory,tutorName:assignedIdentityOnly?'—':(repPerson?[repPerson.nombre,repPerson.primer_apellido,repPerson.segundo_apellido].filter(Boolean).join(' '):(person.fecha_nacimiento&&ageOn(person.fecha_nacimiento)>=18?'Autorrepresentación':'Sin representante')),assignment,teamName:team?.name||'Sin equipo',requirements,fedDocs,docsLabel:docsComplete?'Completa':requirements.some(r=>r.estado==='rechazado'||r.estado==='nueva_version_solicitada')?'Revisar':requirements.some(r=>['aportado','declarado_realizado'].includes(r.estado))?'En revisión':'Pendiente',medicals:medicalsForPlayer,medical:latestRemoteMedical,appointments,appointment,appointmentNotifications,economic,economicConfig,payments,clubberPlayer,clubberTutor};
   });
   if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;
   let scopedClubPlayers=loadedClubPlayers;

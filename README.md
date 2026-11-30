@@ -1,4 +1,10 @@
-# V96.6.42 - PERF-01A: extraccion de indices temporales y reduccion de complejidad
+# V96.6.43 - PERF-01A: aislar relaciones opcionales de snapshot
+
+- Extrae la resolución de relaciones económicas y Cluber del callback de ensamblado.
+- Conserva índices Map, permisos, consultas, orden y semántica de registros.
+- Pendiente QUAL-01/02, validación funcional y medición real en DEVELOP; no promocionar.
+
+# V96.6.43 - PERF-01A: extraccion de indices temporales y reduccion de complejidad
 
 - Extrae la preparacion de indices Map a `buildRemoteClubSnapshotIndexes` sin cambiar consultas, RBAC ni orden de seleccion.
 - Corrige la regresion ciclomática detectada en V96.6.41; pendiente de certificacion QUAL-01/02 en DEVELOP.
