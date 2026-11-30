@@ -1,3 +1,9 @@
+# V96.6.42 - PERF-01A: extraccion de indices temporales y reduccion de complejidad
+
+- Extrae la preparacion de indices Map a `buildRemoteClubSnapshotIndexes` sin cambiar consultas, RBAC ni orden de seleccion.
+- Corrige la regresion ciclomática detectada en V96.6.41; pendiente de certificacion QUAL-01/02 en DEVELOP.
+- Conserva el ensamblado de datos y el alcance funcional de la fase A.
+
 # V96.6.41 - Coordinacion conservadora de cargas de fichas (PERF-01)
 
 - Coalescencia de consultas equivalentes en curso para el mismo contexto de identidad, perfil y temporada.

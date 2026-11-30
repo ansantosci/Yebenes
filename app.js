@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.41';
+const APP_VERSION='96.6.42';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1400,6 +1400,20 @@ function loadRemoteClubData(){
   promise.finally(()=>{if(clubLoadInFlight?.promise===promise)clubLoadInFlight=null}).catch(()=>{});
   return promise;
 }
+// Snapshot-local indexes keep source ordering and first-match semantics.
+function buildRemoteClubSnapshotIndexes({repRows,assignRows,reqRows,fedDocRows,medicalRows,appointmentRows,notificationRows,paymentRows,dbTeams,economicRows,economicConfigRows,clubberRows}){
+  const groupBy=(rows,key)=>{const index=new Map();for(const row of rows||[]){const id=row[key];if(!index.has(id))index.set(id,[]);index.get(id).push(row)}return index};
+  const repByPlayer=groupBy(repRows,'jugador_id'),assignByInscription=groupBy(assignRows,'inscripcion_id');
+  const reqByInscription=groupBy(reqRows,'inscripcion_id'),fedDocsByInscription=groupBy(fedDocRows,'inscripcion_id');
+  const medicalByPlayer=groupBy(medicalRows,'jugador_id'),appointmentsByPlayer=groupBy(appointmentRows,'jugador_id');
+  const notificationsByAppointment=groupBy(notificationRows,'cita_id'),paymentsByInscription=groupBy(paymentRows,'inscripcion_id');
+  const teamById=new Map(dbTeams.map(t=>[t.id,t]));
+  const economicByInscription=new Map();for(const e of economicRows){if(!economicByInscription.has(e.inscripcion_id))economicByInscription.set(e.inscripcion_id,e)}
+  const economicConfigByTeam=new Map();for(const c of economicConfigRows){if(!economicConfigByTeam.has(c.equipo_id))economicConfigByTeam.set(c.equipo_id,c)}
+  const clubberByPlayer=new Map(),clubberByTutor=new Map();for(const c of clubberRows){if(c.tipo==='deportista'&&!clubberByPlayer.has(c.jugador_id))clubberByPlayer.set(c.jugador_id,c);if(c.tipo==='tutor'&&!clubberByTutor.has(c.persona_id))clubberByTutor.set(c.persona_id,c)}
+  return {repByPlayer,assignByInscription,reqByInscription,fedDocsByInscription,medicalByPlayer,appointmentsByPlayer,notificationsByAppointment,paymentsByInscription,teamById,economicByInscription,economicConfigByTeam,clubberByPlayer,clubberByTutor};
+}
+
 async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   const loadGeneration=identityContextGeneration,loadRole=currentRole;
   if(!sb||!currentUser||!canAny('players.read_all','players.read_assigned','medical.read_all','medical.read_assigned'))return remoteClubPlayers;
@@ -1458,16 +1472,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   }
   const clubIdentityByPerson=new Map();for(const d of clubIdentityRows){if(!clubIdentityByPerson.has(d.persona_id)||d.es_principal)clubIdentityByPerson.set(d.persona_id,d)}
   const personsById=new Map((personRows||[]).map(x=>[x.id,x])),repPersonsById=new Map((repPersons||[]).map(x=>[x.id,x])),insByPlayer=new Map((insRows||[]).map(x=>[x.jugador_id,x]));
-  // Snapshot-local indexes: preserve source order and existing per-player selection rules.
-  const groupBy=(rows,key)=>{const index=new Map();for(const row of rows||[]){const id=row[key];if(!index.has(id))index.set(id,[]);index.get(id).push(row)}return index};
-  const repByPlayer=groupBy(repRows,'jugador_id'),assignByInscription=groupBy(assignRows,'inscripcion_id');
-  const reqByInscription=groupBy(reqRows,'inscripcion_id'),fedDocsByInscription=groupBy(fedDocRows,'inscripcion_id');
-  const medicalByPlayer=groupBy(medicalRows,'jugador_id'),appointmentsByPlayer=groupBy(appointmentRows,'jugador_id');
-  const notificationsByAppointment=groupBy(notificationRows,'cita_id'),paymentsByInscription=groupBy(paymentRows,'inscripcion_id');
-  const teamById=new Map(dbTeams.map(t=>[t.id,t]));
-  const economicByInscription=new Map();for(const e of economicRows){if(!economicByInscription.has(e.inscripcion_id))economicByInscription.set(e.inscripcion_id,e)}
-  const economicConfigByTeam=new Map();for(const c of economicConfigRows){if(!economicConfigByTeam.has(c.equipo_id))economicConfigByTeam.set(c.equipo_id,c)}
-  const clubberByPlayer=new Map(),clubberByTutor=new Map();for(const c of clubberRows){if(c.tipo==='deportista'&&!clubberByPlayer.has(c.jugador_id))clubberByPlayer.set(c.jugador_id,c);if(c.tipo==='tutor'&&!clubberByTutor.has(c.persona_id))clubberByTutor.set(c.persona_id,c)}
+  const {repByPlayer,assignByInscription,reqByInscription,fedDocsByInscription,medicalByPlayer,appointmentsByPlayer,notificationsByAppointment,paymentsByInscription,teamById,economicByInscription,economicConfigByTeam,clubberByPlayer,clubberByTutor}=buildRemoteClubSnapshotIndexes({repRows,assignRows,reqRows,fedDocRows,medicalRows,appointmentRows,notificationRows,paymentRows,dbTeams,economicRows,economicConfigRows,clubberRows});
   const today=isoToday();
   const loadedClubPlayers=(playerRows||[]).map(p=>{
     const person=personsById.get(p.persona_id)||{},ins=insByPlayer.get(p.id)||null;
