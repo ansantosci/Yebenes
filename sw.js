@@ -1,1 +1,1 @@
-const CACHE_NAME='los-yebenes-v96.6.40';
+const CACHE_NAME='los-yebenes-v96.6.41';

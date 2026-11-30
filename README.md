@@ -1,4 +1,4 @@
-# V96.6.40 - Coordinacion conservadora de cargas de fichas (PERF-01)
+# V96.6.41 - Coordinacion conservadora de cargas de fichas (PERF-01)
 
 - Coalescencia de consultas equivalentes en curso para el mismo contexto de identidad, perfil y temporada.
 - Publicacion atomica de datos de jugadores, RRMM y configuracion economica al completar las consultas, evitando vaciar el listado antes de tiempo.
