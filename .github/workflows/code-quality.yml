@@ -43,9 +43,9 @@ jobs:
           release_url="https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}"
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
-          curl --fail --location --silent --show-error --retry 3 \
+          curl --fail --location --proto "=https" --proto-redir "=https" --silent --show-error --retry 3 \
             "${release_url}/${actionlint_asset}" -o "${tmpdir}/${actionlint_asset}"
-          curl --fail --location --silent --show-error --retry 3 \
+          curl --fail --location --proto "=https" --proto-redir "=https" --silent --show-error --retry 3 \
             "${release_url}/actionlint_${actionlint_version}_checksums.txt" -o "${tmpdir}/checksums.txt"
           (cd "$tmpdir" && grep -F "  ${actionlint_asset}" checksums.txt | sha256sum --check --status)
           mkdir -p "$(go env GOPATH)/bin"
