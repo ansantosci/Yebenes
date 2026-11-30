@@ -57,6 +57,32 @@ jobs:
           ./quality/node_modules/.bin/eslint --version
           "$(go env GOPATH)/bin/actionlint" -version
           shellcheck --version
+      # SEC-03 TEMP: audit the committed quality lockfile; remove before promotion.
+      - name: SEC-03 temporary npm audit (informative)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          npm audit --prefix quality --json > npm-audit-sec03.json 2> npm-audit-sec03-stderr.txt
+          audit_exit=$?
+          echo "SEC-03 npm audit exit code: ${audit_exit}" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PYAUDIT' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          p = Path('npm-audit-sec03.json')
+          try:
+              report = json.loads(p.read_text(encoding='utf-8'))
+              counts = report.get('metadata', {}).get('vulnerabilities', {})
+              print('### SEC-03 — npm audit (temporary, informative)')
+              print('Vulnerabilities: ' + ', '.join(f'{key}={counts.get(key, "n/a")}' for key in ('critical', 'high', 'moderate', 'low')))
+              if 'error' in report:
+                  print('npm audit returned an error; see artifact (NOT PASS).')
+          except (OSError, ValueError) as exc:
+              print('### SEC-03 — npm audit ERROR (missing/invalid JSON)')
+              print(type(exc).__name__)
+          PYAUDIT
+          exit 0
       - name: ESLint JavaScript (report only)
         id: eslint
         if: steps.install.outcome == 'success'
@@ -158,5 +184,7 @@ jobs:
             shellcheck-report.txt
             analyzer-versions.txt
             qual-02-comparison.json
+            npm-audit-sec03.json
+            npm-audit-sec03-stderr.txt
           if-no-files-found: ignore
           retention-days: 14
