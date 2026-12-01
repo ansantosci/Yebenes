@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.44';
+const APP_VERSION='96.6.45';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1528,7 +1528,8 @@ async function renderRemoteClub(options={}){
     const catSel=$('#clubCategoryFilter');if(catSel){const prev=catSel.value||'all';catSel.innerHTML='<option value="all">Todas las categorías</option>'+dbCategories.filter(c=>c.active).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');if([...catSel.options].some(o=>o.value===prev))catSel.value=prev}
     const q=$('#searchInput').value.trim().toLowerCase(),f=$('#statusFilter').value,cf=$('#clubCategoryFilter')?.value||'all',af=$('#clubActiveFilter')?.value||'active';
     const rows=remoteClubPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const statusGroup=readiness.isReady?'complete':'pending';const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&(['pendiente_revision_inicial','devuelta_familia'].includes(v.inscription?.estado)||(v.requirements||[]).some(r=>['aportado','declarado_realizado'].includes(r.estado))))||(clubQuickFilter==='medical90'&&medicalState(v.medical?{date:v.medical.fecha_reconocimiento,expiry:v.medical.fecha_valido_hasta}:null).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&(f==='all'||statusGroup===f)&&(cf==='all'||v.inscription?.categoria_id===cf)&&(af==='all'||(af==='active')===v.active)&&v.name.toLowerCase().includes(q)});
-    const pageRows=pagedRows('club',rows);
+    const sortedRows=sportingListSort(rows,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
+    const pageRows=pagedRows('club',sortedRows);
     $('#adminTable').innerHTML=pageRows.items.length?pageRows.items.map(v=>`<tr class="admin-row ${!v.active?'inactive-row':''}" data-id="${esc(v.id)}" tabindex="0"><td><strong>${esc(v.name)}</strong>${!v.active?'<div class="meta inactive-note">Jugador inactivo</div>':''}${v.inscription?.estado==='devuelta_familia'?`<div class="meta return-note">${remotePlayerIsAdult(v)&&!v.representation?'Correcciones solicitadas al jugador':'Devuelto a familia'}</div>`:''}</td><td>${esc(v.tutorName)}</td><td>${esc(v.categoryName)}</td><td><strong>${esc(v.teamName)}</strong></td><td><span class="status ${v.active?'complete':'returned'}">${v.active?'Activo':'Inactivo'}</span></td><td>${(()=>{const m=medicalState(v.medical?{date:v.medical.fecha_reconocimiento,expiry:v.medical.fecha_valido_hasta}:null);const cls=medicalVisualClass(m);return `<span class="status ${cls}">${esc(m.label)}</span>${v.medical?.fecha_valido_hasta?`<div class="meta">Hasta ${fmt(v.medical.fecha_valido_hasta)}</div>`:''}`})()}</td><td><span class="dot ${remoteDataValidated(v)?'ok':'warn'}">${remoteDataValidated(v)?'✓ Completo':'⚠ Pendiente'}</span></td><td>${(()=>{const p=federationDocsProgress(v);return `${p.pct}% · ${p.valid}/${p.total}`})()}</td>${can('players.manage')?`<td>${(()=>{const e=economicState(v);return `<span class="status ${e.ok?'complete':'pending'}">${esc(e.label)}</span>`})()}</td>`:''}<td><span class="workflow-pill ${esc(v.inscription?.estado||'')}">${esc(remotePlayerStateLabel(v))}</span></td></tr>`).join(''):'<tr><td colspan="10">No hay jugadores que coincidan con los filtros.</td></tr>';
     $$('.admin-row').forEach(r=>{r.onclick=()=>openRemoteAdminPlayer(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openRemoteAdminPlayer(r.dataset.id)}}});
     renderListPagination('club',rows.length,remoteClubPlayers.length,()=>renderRemoteClub({silent:true,refresh:false}));
@@ -2341,7 +2342,8 @@ function renderLocalClub(){
   const q=$('#searchInput').value.trim().toLowerCase(),f=$('#statusFilter').value,cf=$('#clubCategoryFilter')?.value||'all',af=$('#clubActiveFilter')?.value||'active';
   const catSel=$('#clubCategoryFilter');if(catSel){const prev=catSel.value||'all';catSel.innerHTML='<option value="all">Todas las categorías</option>'+categories.filter(c=>c.active).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');if([...catSel.options].some(o=>o.value===prev))catSel.value=prev}
   const rows=source.filter(v=>{const d=daysTo18(v.p);const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&v.i.status==='complete')||(clubQuickFilter==='docs'&&v.i.docs!=='Completa')||(clubQuickFilter==='review'&&(v.i.workflow==='review'||v.i.familyActionRequired))||(clubQuickFilter==='medical90'&&medicalState(latestMedical(v.p.id)).key==='soon')||(clubQuickFilter==='adult30'&&d!==null&&d>=0&&d<=30&&!currentPlayerUser(v.p));return quick&&(f==='all'||v.i.status===f)&&(cf==='all'||v.i.categoryId===cf)&&(af==='all'||(af==='active')===(v.p.active!==false))&&v.p.name.toLowerCase().includes(q)});
-  $('#adminTable').innerHTML=rows.length?rows.map(v=>`<tr class="admin-row ${v.p.active===false?'inactive-row':''}" data-id="${esc(v.p.id)}" tabindex="0"><td><strong>${esc(v.p.name)}</strong>${v.p.active===false?'<div class="meta inactive-note">Jugador inactivo</div>':''}${v.i.familyActionRequired?'<div class="meta return-note">Devuelto a familia</div>':''}${adultAlertHtml(v.p)}</td><td>${esc(repUserName(v.rep))}</td><td>${esc(v.category)}</td><td><strong>${esc(v.team)}</strong></td><td><span class="status ${v.p.active!==false?'complete':'returned'}">${v.p.active!==false?'Activo':'Inactivo'}</span></td><td><span class="dot ${v.p.data?'ok':'warn'}">${v.p.data?'✓ Completo':'⚠ Revisar'}</span></td><td>${esc(v.i.docs)}</td><td>—</td><td><span class="workflow-pill ${esc(v.i.workflow)}">${esc(workflowLabel(v.i.workflow))}</span></td></tr>`).join(''):'<tr><td colspan="10">No hay jugadores que coincidan con los filtros.</td></tr>';
+  const sortedRows=sportingListSort(rows,v=>({category:v.category,team:v.team,name:v.p.name,id:v.p.id}));
+  $('#adminTable').innerHTML=sortedRows.length?sortedRows.map(v=>`<tr class="admin-row ${v.p.active===false?'inactive-row':''}" data-id="${esc(v.p.id)}" tabindex="0"><td><strong>${esc(v.p.name)}</strong>${v.p.active===false?'<div class="meta inactive-note">Jugador inactivo</div>':''}${v.i.familyActionRequired?'<div class="meta return-note">Devuelto a familia</div>':''}${adultAlertHtml(v.p)}</td><td>${esc(repUserName(v.rep))}</td><td>${esc(v.category)}</td><td><strong>${esc(v.team)}</strong></td><td><span class="status ${v.p.active!==false?'complete':'returned'}">${v.p.active!==false?'Activo':'Inactivo'}</span></td><td><span class="dot ${v.p.data?'ok':'warn'}">${v.p.data?'✓ Completo':'⚠ Revisar'}</span></td><td>${esc(v.i.docs)}</td><td>—</td><td><span class="workflow-pill ${esc(v.i.workflow)}">${esc(workflowLabel(v.i.workflow))}</span></td></tr>`).join(''):'<tr><td colspan="10">No hay jugadores que coincidan con los filtros.</td></tr>';
   $$('.admin-row').forEach(r=>{r.onclick=()=>openAdminPlayer(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openAdminPlayer(r.dataset.id)}}});
   const operational=source.filter(v=>v.p.active!==false);$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>v.i.status==='complete').length;$('#statDocs').textContent=operational.filter(v=>v.i.docs!=='Completa').length;$('#statReview').textContent=operational.filter(v=>v.i.workflow==='review'||v.i.familyActionRequired).length;$('#statMedical90').textContent=operational.filter(v=>medicalState(latestMedical(v.p.id)).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=daysTo18(v.p);return d!==null&&d>=0&&d<=30&&!currentPlayerUser(v.p)}).length;updateQuickFilterUI();
 }
@@ -2372,6 +2374,7 @@ function latestMedicalListItems(participants,medicalRows,appointmentRows){
   return Object.freeze(participants.map(p=>Object.freeze({
     id:p.jugador_id,name:[p.nombre,p.primer_apellido,p.segundo_apellido].filter(Boolean).join(' '),
     active:p.jugador_activo!==false,categoryName:p.categoria_nombre||dbCategoryName(p.categoria_id),
+    teamName:p.equipo_nombre||'Sin equipo',
     medical:medicalByPlayer.get(p.jugador_id)||null,appointment:appointmentByPlayer.get(p.jugador_id)||null
   })));
 }
@@ -2445,7 +2448,8 @@ function publishIndependentMedicalRows(rows){
     return {...v,m,state:medicalState(m)};
   });
   const filtered=source.filter(x=>independentMedicalRowEligible(x,q,f));
-  const pageRows=pagedRows('medical',filtered);
+  const sortedRows=sportingListSort(filtered,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
+  const pageRows=pagedRows('medical',sortedRows);
   $('#medicalTable').innerHTML=pageRows.items.length?pageRows.items.map(independentMedicalRowHtml).join(''):
     '<tr><td colspan="6">No hay jugadores que coincidan con el filtro.</td></tr>';
   $$('.medical-row').forEach(r=>{
@@ -2489,7 +2493,8 @@ async function renderRemoteMedical(options={}){
     const q=($('#medicalSearch')?.value||'').trim().toLowerCase(),f=$('#medicalFilter')?.value||'all';
     const source=remoteClubPlayers.filter(v=>v.active).map(v=>{const m=v.medical?{date:v.medical.fecha_reconocimiento,expiry:v.medical.fecha_valido_hasta}:null;return {...v,m,state:medicalState(m)}});
     const rows=source.filter(x=>{const appt=!!x.appointment;const special=f==='appointment_scheduled'?appt:f==='appointment_pending'?(x.state.key==='soon'&&!appt):null;const quick=medicalQuickFilter==='all'||x.state.key===medicalQuickFilter||(medicalQuickFilter==='expired_or_missing'&&['expired','missing'].includes(x.state.key));return quick&&(!q||x.name.toLowerCase().includes(q))&&(f==='all'||(special!==null?special:x.state.key===f))});
-    const pageRows=pagedRows('medical',rows);
+    const sortedRows=sportingListSort(rows,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
+    const pageRows=pagedRows('medical',sortedRows);
     $('#medicalTable').innerHTML=pageRows.items.length?pageRows.items.map(x=>{const ap=x.appointment;const apHtml=ap?`<span class="appointment-badge scheduled">📅 ${esc(formatDateTime(ap.fecha_hora))}</span><div class="meta">${esc(ap.lugar||'')}</div>`:(x.state.key==='soon'?'<span class="appointment-badge pending">⚠ Cita pendiente</span>':'—');return `<tr class="medical-row" data-id="${esc(x.id)}" tabindex="0"><td><strong>${esc(x.name)}</strong></td><td>${esc(x.categoryName)}</td><td>${fmt(x.m?.date)}</td><td>${fmt(x.m?.expiry)}</td><td><span class="medical-badge ${x.state.key}">${esc(x.state.label)}</span></td><td>${apHtml}</td></tr>`}).join(''):'<tr><td colspan="6">No hay jugadores que coincidan con el filtro.</td></tr>';
     $$('.medical-row').forEach(r=>{r.onclick=()=>openRemoteMedical(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openRemoteMedical(r.dataset.id)}}});
     renderListPagination('medical',rows.length,source.length,()=>renderRemoteMedical({refresh:false}));
@@ -2613,7 +2618,9 @@ function validateRemoteFederationGate(v,targetState){
   if(!r.checks.find(x=>x.key==='payment')?.ok)return 'La inscripción debe estar pagada al 100% o tener un fraccionamiento Cluber validado por el club.';
   return null;
 }
-function renderMedical(){if(currentUser?.source==='supabase')return renderRemoteMedical({refresh:canUseIndependentMedicalList()?true:!remoteClubPlayers.length});if(!$('#medicalTable'))return;const q=($('#medicalSearch')?.value||'').trim().toLowerCase(),f=$('#medicalFilter')?.value||'all';const source=players.filter(p=>p.active!==false&&inscriptionFor(p.id)).map(p=>({p,i:inscriptionFor(p.id),m:latestMedical(p.id)})).map(x=>({...x,state:medicalState(x.m)}));const rows=source.filter(x=>{const quick=medicalQuickFilter==='all'||x.state.key===medicalQuickFilter||(medicalQuickFilter==='expired_or_missing'&&['expired','missing'].includes(x.state.key));return quick&&(!q||x.p.name.toLowerCase().includes(q))&&(f==='all'||x.state.key===f)});$('#medicalTable').innerHTML=rows.length?rows.map(x=>`<tr class="medical-row" data-id="${esc(x.p.id)}" tabindex="0"><td><strong>${esc(x.p.name)}</strong></td><td>${esc(categoryName(x.i.categoryId))}</td><td>${fmt(x.m?.date)}</td><td>${fmt(x.m?.expiry)}</td><td><span class="medical-badge ${x.state.key}">${esc(x.state.label)}</span></td></tr>`).join(''):'<tr><td colspan="5">No hay jugadores que coincidan con el filtro.</td></tr>';$$('.medical-row').forEach(r=>{r.onclick=()=>openMedical(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMedical(r.dataset.id)}}});$('#medicalTotal').textContent=source.length;$('#medicalOk').textContent=source.filter(x=>x.state.key==='ok').length;$('#medicalSoon').textContent=source.filter(x=>x.state.key==='soon').length;$('#medicalExpired').textContent=source.filter(x=>['expired','missing'].includes(x.state.key)).length;updateQuickFilterUI()}
+function renderMedical(){if(currentUser?.source==='supabase')return renderRemoteMedical({refresh:canUseIndependentMedicalList()?true:!remoteClubPlayers.length});if(!$('#medicalTable'))return;const q=($('#medicalSearch')?.value||'').trim().toLowerCase(),f=$('#medicalFilter')?.value||'all';const source=players.filter(p=>p.active!==false&&inscriptionFor(p.id)).map(p=>({p,i:inscriptionFor(p.id),m:latestMedical(p.id)})).map(x=>({...x,state:medicalState(x.m)}));const rows=source.filter(x=>{const quick=medicalQuickFilter==='all'||x.state.key===medicalQuickFilter||(medicalQuickFilter==='expired_or_missing'&&['expired','missing'].includes(x.state.key));return quick&&(!q||x.p.name.toLowerCase().includes(q))&&(f==='all'||x.state.key===f)});
+  const sortedRows=sportingListSort(rows,x=>({category:categoryName(x.i.categoryId),team:teamName(activeTeamAssignment(x.p.id,x.i.seasonId)?.teamId),name:x.p.name,id:x.p.id}));
+  $('#medicalTable').innerHTML=sortedRows.length?sortedRows.map(x=>`<tr class="medical-row" data-id="${esc(x.p.id)}" tabindex="0"><td><strong>${esc(x.p.name)}</strong></td><td>${esc(categoryName(x.i.categoryId))}</td><td>${fmt(x.m?.date)}</td><td>${fmt(x.m?.expiry)}</td><td><span class="medical-badge ${x.state.key}">${esc(x.state.label)}</span></td></tr>`).join(''):'<tr><td colspan="5">No hay jugadores que coincidan con el filtro.</td></tr>';$$('.medical-row').forEach(r=>{r.onclick=()=>openMedical(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMedical(r.dataset.id)}}});$('#medicalTotal').textContent=source.length;$('#medicalOk').textContent=source.filter(x=>x.state.key==='ok').length;$('#medicalSoon').textContent=source.filter(x=>x.state.key==='soon').length;$('#medicalExpired').textContent=source.filter(x=>['expired','missing'].includes(x.state.key)).length;updateQuickFilterUI()}
 function openMedical(id){if(currentUser?.source==='supabase')return openRemoteMedical(id);selectedMedicalPlayerId=id;const p=players.find(x=>x.id===id),m=latestMedical(id);if(!p)return;$('#medicalPlayerName').textContent=p.name;$('#medicalPlayerMeta').textContent=categoryName(inscriptionFor(id)?.categoryId);const f=$('#medicalForm');f.elements.medicalDate.value=m?.date||'';f.elements.medicalExpiry.value=m?.expiry||'';renderMedicalRecognitionStatus({medical:m?{fecha_reconocimiento:m.date,fecha_valido_hasta:m.expiry}:null});$('#medicalHistory').innerHTML=medicals.filter(x=>x.playerId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<div class="history-item"><strong>${fmt(x.date)} → ${fmt(x.expiry)}</strong><span>Validez registrada${x.validatedAt?' · validado '+fmt(x.validatedAt):''}</span></div>`).join('')||'<div class="meta">Sin reconocimientos anteriores.</div>';setMedicalTab('recognition');$('#medicalModal').showModal()}
 
 function assignmentState(a,when=isoToday()){if(a.startDate&&when<a.startDate)return'upcoming';if(a.endDate&&when>a.endDate)return'finished';return'active'}
@@ -3207,9 +3214,9 @@ function normalizeRffmText(value){
     .replace(/[^A-Z0-9]+/g,' ')
     .trim();
 }
-function rffmFederationCategoryLabel(team){
-  const raw=normalizeRffmText(dbCategoryName(team?.categoryId)||'');
-  if(/VETERAN/.test(raw)||/VET/.test(normalizeRffmText(team?.code||'')))return 'VETERANOS';
+function rffmCategoryLabelFromName(name,code=''){
+  const raw=normalizeRffmText(name);
+  if(/VETERAN/.test(raw)||/VET/.test(normalizeRffmText(code)))return 'VETERANOS';
   if(/SENIOR|AFICIONADO/.test(raw))return 'AFICIONADO';
   if(/JUVENIL/.test(raw))return 'JUVENIL';
   if(/CADETE/.test(raw))return 'CADETE';
@@ -3218,7 +3225,22 @@ function rffmFederationCategoryLabel(team){
   if(/BENJAMIN/.test(raw)&&!/PREBENJAMIN/.test(raw))return 'BENJAMÍN';
   if(/PREBENJAMIN/.test(raw))return 'PREBENJAMÍN';
   if(/CHUPET|DEBUT/.test(raw))return 'DEBUTANTE';
-  return dbCategoryName(team?.categoryId)||'SIN CATEGORÍA';
+  return name||'SIN CATEGORÍA';
+}
+function rffmFederationCategoryLabel(team){return rffmCategoryLabelFromName(dbCategoryName(team?.categoryId),team?.code)}
+// Category ordering is the same as Resultados RFFM. Sort BEFORE pagination.
+function sportingListSort(rows,describe){
+  const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
+  const ranked=rows.map((entry,index)=>{
+    const fields=describe(entry),category=rffmCategoryLabelFromName(fields.category),team=String(fields.team||'');
+    const noTeam=!team||/^(sin equipo|sin asignaci[oó]n|—|-)$/.test(team.trim().toLowerCase());
+    return {entry,index,category,rank:rffmCategoryRank(category),team,noTeam,
+      name:String(fields.name||''),id:String(fields.id||'')};
+  });
+  ranked.sort((a,b)=>a.rank-b.rank||collator.compare(a.category,b.category)||
+    Number(a.noTeam)-Number(b.noTeam)||collator.compare(a.team,b.team)||
+    collator.compare(a.name,b.name)||collator.compare(a.id,b.id)||a.index-b.index);
+  return ranked.map(x=>x.entry);
 }
 function rffmCategoryRank(label){const n=normalizeRffmText(label);const ix=RFFM_CATEGORY_ORDER.indexOf(n);return ix>=0?ix:998}
 function rffmCanUpdateTeam(teamId){

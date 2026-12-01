@@ -1,3 +1,10 @@
+# V96.6.45 - PERF-01A: orden deportivo comun en Fichas y RRMM
+
+- Fichas y RRMM (ruta heredada y preview rapido) se ordenan antes de paginar por la misma jerarquia que Resultados RFFM: AFICIONADO, JUVENIL, CADETE, INFANTIL, ALEVÍN, BENJAMÍN, PREBENJAMÍN, DEBUTANTE, VETERANOS; dentro de cada categoria, equipo alfabetico; dentro de cada equipo, nombre y apellidos en castellano. Jugadores inscritos sin equipo, al final de su categoria. La ordenacion tiene desempate estable por identificador.
+- Centraliza la normalizacion de categorias con Resultados sin cambiar su clasificacion ni los datos persistidos. Los filtros y recuentos se mantienen; solo se ordenan las filas de presentacion, antes de paginar.
+- La lectura ligera de RRMM incorpora `equipo_nombre` ya devuelto por backend 111 (sin peticiones nuevas) y conserva el preview desactivado por defecto. Sin modificaciones de SQL, RLS, workflows ni Edge Functions.
+- Pendiente de validar en DEVELOP: orden visual con categorias/equipos, equivalencia entre RRMM antiguo y rapido, filtros, paginacion, modal, perfiles y mejora de rendimiento. No promocionar antes de los controles de calidad y las regresiones.
+
 # V96.6.44 - PERF-01A: RRMM listado independiente en preview seguro (DEVELOP)
 
 - Se incorpora la lectura independiente de RRMM para Club/Administrador autorizado: participacion_autorizada_v1 (backend 111), reconocimientos (solo fechas) y citas programadas (campos de lista). No carga inicialmente los dominios federativo/economico/documental.
