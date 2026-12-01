@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.46';
+const APP_VERSION='96.6.47';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -954,6 +954,46 @@ async function loadIdentityWithPending(authUser){
   }
   return await loadSupabaseIdentity(authUser);
 }
+// PERF-01A: read *all* federation requirements; Supabase may cap a single response at 1000 rows.
+// Batching by inscription keeps requests bounded; exact counts detect truncation before snapshot publication.
+const REMOTE_FEDERATION_REQUIREMENT_FIELDS='id,inscripcion_id,codigo,nombre,obligatorio,requiere_archivo,estado,current_documento_id,motivo_rechazo,revisado_at,nueva_version_solicitada_at,motivo_nueva_version,declarado_realizado_at,declarado_realizado_por,created_at';
+function remoteFederationRequirementQuery(ids,exactCount=false){
+  return sb.from('requisitos_federativos_inscripcion')
+    .select(REMOTE_FEDERATION_REQUIREMENT_FIELDS,exactCount?{count:'exact'}:{})
+    .in('inscripcion_id',ids)
+    .order('created_at',{ascending:true}).order('id',{ascending:true});
+}
+async function loadRemoteFederationRequirementGroup(inscriptionIds){
+  const pageSize=500;
+  const first=await remoteFederationRequirementQuery(inscriptionIds,true).range(0,pageSize-1);
+  if(first.error)throw first.error;
+  const total=first.count,rows=first.data||[];
+  if(!Number.isSafeInteger(total)||total<0)throw new Error('No se pudo verificar el total de requisitos federativos.');
+  if(rows.length!==Math.min(total,pageSize))throw new Error('Respuesta parcial de requisitos federativos (primera página).');
+  const remaining=[];
+  for(let offset=pageSize;offset<total;offset+=pageSize){
+    remaining.push(remoteFederationRequirementQuery(inscriptionIds).range(offset,offset+pageSize-1));
+  }
+  const pages=await Promise.all(remaining);
+  for(let i=0;i<pages.length;i++){
+    const page=pages[i];if(page.error)throw page.error;
+    if((page.data||[]).length!==Math.min(pageSize,total-(i+1)*pageSize))throw new Error('Respuesta parcial de requisitos federativos (paginación).');
+    rows.push(...page.data);
+  }
+  return rows;
+}
+async function loadCompleteRemoteFederationRequirements(inscriptionIds){
+  const ids=[...new Set((inscriptionIds||[]).filter(Boolean))];
+  if(!ids.length)return [];
+  const groups=[];
+  for(let i=0;i<ids.length;i+=100)groups.push(ids.slice(i,i+100));
+  const pages=await Promise.all(groups.map(loadRemoteFederationRequirementGroup));
+  const rows=pages.flat();
+  if(new Set(rows.map(row=>row.id)).size!==rows.length)throw new Error('Requisitos federativos duplicados entre páginas.');
+  rows.sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)));
+  return rows.map(row=>{const clean={...row};delete clean.created_at;return clean;});
+}
+
 async function loadRemoteFamilyData(){
   remoteFamilyPlayers=[];
   if(!sb||!currentUser||!['family','player'].includes(currentRole))return remoteFamilyPlayers;
@@ -984,7 +1024,7 @@ async function loadRemoteFamilyData(){
   if(insIds.length){const res=await sb.from('asignaciones_jugador_equipo').select('inscripcion_id,equipo_id,fecha_desde,fecha_hasta').in('inscripcion_id',insIds);if(res.error)throw res.error;assignRows=res.data||[];}
   let reqRows=[],fedDocRows=[];
   if(insIds.length){
-    const rr=await sb.from('requisitos_federativos_inscripcion').select('id,inscripcion_id,codigo,nombre,obligatorio,requiere_archivo,estado,current_documento_id,motivo_rechazo,revisado_at,nueva_version_solicitada_at,motivo_nueva_version,declarado_realizado_at,declarado_realizado_por').in('inscripcion_id',insIds).order('created_at',{ascending:true});if(rr.error)throw rr.error;reqRows=rr.data||[];
+    reqRows=await loadCompleteRemoteFederationRequirements(insIds);
     const dr=await sb.from('documentos_federativos').select('id,requisito_id,inscripcion_id,storage_path,nombre_original,mime_type,subtipo,estado,motivo_rechazo,aportado_at,revisado_at').in('inscripcion_id',insIds).order('aportado_at',{ascending:false});if(dr.error)throw dr.error;fedDocRows=dr.data||[];
   }
   let medicalRows=[];{const res=await sb.from('reconocimientos_medicos').select('id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,created_at').in('jugador_id',playerIds).order('fecha_reconocimiento',{ascending:false});if(!res.error)medicalRows=res.data||[];}
@@ -1466,7 +1506,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   const {data:repPersons,error:repPersonErr}=repPersonIds.length&&can('players.manage')?await sb.from('personas').select('id,nombre,primer_apellido,segundo_apellido').in('id',repPersonIds):{data:[],error:null};if(repPersonErr)throw repPersonErr;
   const insIds=(insRows||[]).map(x=>x.id);
   const {data:assignRows,error:aErr}=insIds.length?await sb.from('asignaciones_jugador_equipo').select('id,inscripcion_id,equipo_id,fecha_desde,fecha_hasta,motivo_cambio').in('inscripcion_id',insIds):{data:[],error:null};if(aErr)throw aErr;
-  const {data:reqRows,error:reqErr}=insIds.length?await sb.from('requisitos_federativos_inscripcion').select('id,inscripcion_id,codigo,nombre,obligatorio,requiere_archivo,estado,current_documento_id,motivo_rechazo,revisado_at,nueva_version_solicitada_at,motivo_nueva_version,declarado_realizado_at,declarado_realizado_por').in('inscripcion_id',insIds).order('created_at',{ascending:true}):{data:[],error:null};if(reqErr)throw reqErr;
+  const reqRows=await loadCompleteRemoteFederationRequirements(insIds);
   const {data:fedDocRows,error:fedDocErr}=insIds.length?await sb.from('documentos_federativos').select('id,requisito_id,inscripcion_id,storage_path,nombre_original,mime_type,subtipo,estado,motivo_rechazo,aportado_at,revisado_at').in('inscripcion_id',insIds).order('aportado_at',{ascending:false}):{data:[],error:null};if(fedDocErr)throw fedDocErr;
   const {data:medicalRows,error:mErr}=await sb.from('reconocimientos_medicos').select('id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,centro_medico,observaciones,created_at').in('jugador_id',playerIds).order('fecha_reconocimiento',{ascending:false});if(mErr)throw mErr;
   if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;

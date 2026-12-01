@@ -1,3 +1,12 @@
+# V96.6.47 — PERF-01A: corrección de integridad de requisitos federativos (snapshot de Fichas y Familia)
+
+- Corrige la lectura truncada de `requisitos_federativos_inscripcion`: en DEVELOP V96.6.46 solo se veían 951 de 1.470 requisitos efectivos, afectando al progreso documental de 137 jugadores (diagnóstico V136, temporada 2026/2027).
+- Incorpora lectura completa por grupos de hasta 100 inscripciones, con peticiones concurrentes, cuenta exacta, paginación si una partición supera 500 filas, detección de respuestas parciales y duplicados y orden determinista por `created_at,id`.
+- Reutiliza el lector en Fichas y Familia; mantiene inalterados los cálculos, permisos, pantallas, filtros, formularios, RPC backend 111 y workflows. El snapshot de Fichas se publica solo después de comprobar la integridad de la lectura; un fallo no se interpreta como una lista vacía.
+- No activa todavía el preview rápido de Fichas ni el de RRMM. Esta intervención corrige integridad; el rendimiento global de Fichas sigue pendiente de modernizar y medir.
+- PRUEBA OBLIGATORIA en DEVELOP tras auto-preview: repetir V136 con Club y esperar 1.550 requisitos brutos, 1.470 efectivos, 0 faltantes, 0 discrepancias de progreso; revisar Fichas/Familia y comparar las mediciones de carga. Esas cifras son referencias del corte observado, no constantes de código.
+- No altera SQL, Edge Functions, RLS ni YAML. No promocionar a TEST/DEMO sin QUAL-01/02/03 y pruebas reales de integridad, filtros y autorización.
+
 # V96.6.46 — PERF-01A: detalle RRMM independiente y guardas de selección
 
 - El listado rápido RRMM de DEVELOP conserva el preview desactivado por defecto.
