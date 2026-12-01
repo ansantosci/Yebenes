@@ -1,3 +1,12 @@
+# V96.6.44 - PERF-01A: RRMM listado independiente en preview seguro (DEVELOP)
+
+- Se incorpora la lectura independiente de RRMM para Club/Administrador autorizado: participacion_autorizada_v1 (backend 111), reconocimientos (solo fechas) y citas programadas (campos de lista). No carga inicialmente los dominios federativo/economico/documental.
+- **La nueva ruta esta DESACTIVADA por defecto**, incluso en DEVELOP. Para la prueba controlada, activar temporalmente en consola `window.YEBENES_RRMM_FAST_PREVIEW=true` y volver a abrir RRMM. Se desactiva al recargar la pagina; nunca se persiste el flag.
+- Los modales y operaciones historicas conservan el cargador completo, bajo demanda al abrir una fila de la ruta nueva. Entrenadores siguen sin acceso a datos clinicos por esta ruta; AUTH-01C permanece como contrato independiente.
+- La lectura medica mantiene identidad, temporada, concesion del perfil, seriales y publicacion atomica, sin alterar remoteClubPlayers ni las migraciones existentes.
+- **Pendiente de validacion en DEVELOP**: igualdad de IDs, orden, indicadores, filtros, modal, cambios de perfil, actualizaciones entre usuarios y latencia. No promocionar ni habilitar por defecto hasta superar los gates.
+- HEAD de partida: develop 1a26c0e. Solo cambian app.js, index.html, version.json, sw.js y README.md; sin cambios en workflow, SQL o RLS.
+
 # V96.6.43 - PERF-01A: aislar relaciones opcionales de snapshot
 
 - Extrae la resolución de relaciones económicas y Cluber del callback de ensamblado.
