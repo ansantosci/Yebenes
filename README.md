@@ -1,3 +1,13 @@
+# V96.6.48 - PERF-01A: FICHAS-LISTA-01 preview aislado (DEVELOP)
+
+- V140R en V96.6.47 (Club 2026/2027) fue PASS: 386/386 fichas, 1550 requisitos brutos, 1470/1470 efectivos, 0 diferencias, 72 casos de filtros. Lectura candidata 3649 ms; no equivale aun a tiempo de render integrado.
+- Preview desactivado por defecto. Activar solo en DEVELOP con `window.YEBENES_FICHAS_FAST_PREVIEW=true` desde la consola y volver a abrir Fichas. Se desactiva al recargar la pagina y nunca se persiste.
+- Lista independiente por concesion JWT y capacidades efectivas: RPC 111 y lecturas paralelas necesarias para indicadores, estados, filtros y orden deportivo; requisitos federativos paginados completos, sin limite truncado.
+- `remoteClubPlayers` conserva su contrato heredado para los demas consumidores. La ficha completa de un jugador se obtiene a demanda al abrir su fila; los controles de edicion utilizan el detalle efimero autorizado. Sin duplicar el HTML de filtros/listado ni alterar la ventana canonica.
+- Protecciones: contexto de identidad, concesion, temporada, version/fecha y seriales; publ. atomica; no reemplazar modal con ediciones pendientes; sin caché persistente ni fallback local.
+- Alcance FRONT only: app.js, index.html, version.json, sw.js y README.md. Sin SQL, RLS, Edge, workflows ni promocion.
+- GATES PENDIENTES: smoke real DEVELOP Club (listado/modal/ediciones/cambio perfil), prueba multiusuario, medicion end-to-end, QUAL-02/03 y DRY_RUN; no se declara PASS de esas pruebas.
+
 # V96.6.47 — PERF-01A: corrección de integridad de requisitos federativos (snapshot de Fichas y Familia)
 
 - Corrige la lectura truncada de `requisitos_federativos_inscripcion`: en DEVELOP V96.6.46 solo se veían 951 de 1.470 requisitos efectivos, afectando al progreso documental de 137 jugadores (diagnóstico V136, temporada 2026/2027).
