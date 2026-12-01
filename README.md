@@ -1,3 +1,12 @@
+# V96.6.46 — PERF-01A: detalle RRMM independiente y guardas de selección
+
+- El listado rápido RRMM de DEVELOP conserva el preview desactivado por defecto.
+- Abrir una ficha RRMM ya no invoca `loadRemoteClubData()`: lee únicamente los reconocimientos y citas del jugador seleccionado, y las notificaciones de la cita vigente cuando procede.
+- Respuesta inmediata al clic (`Abriendo ficha…`) e invalidación de aperturas obsoletas por clic nuevo, filtro, paginación, cambio de vista o cambio de perfil.
+- Se preservan el modal, históricos, gestión de citas, escritura médica y autorización vigente; los perfiles Entrenador mantienen la ruta anterior.
+- No se cambia backend 111, RLS, migraciones, Edge Functions, workflows ni el orden deportivo de V96.6.45.
+- Pendiente de comprobación en DEVELOP: equivalencia de detalles y guardado, cancelación de clics obsoletos, rendimiento y validación de CI.
+
 # V96.6.45 - PERF-01A: orden deportivo comun en Fichas y RRMM
 
 - Fichas y RRMM (ruta heredada y preview rapido) se ordenan antes de paginar por la misma jerarquia que Resultados RFFM: AFICIONADO, JUVENIL, CADETE, INFANTIL, ALEVÍN, BENJAMÍN, PREBENJAMÍN, DEBUTANTE, VETERANOS; dentro de cada categoria, equipo alfabetico; dentro de cada equipo, nombre y apellidos en castellano. Jugadores inscritos sin equipo, al final de su categoria. La ordenacion tiene desempate estable por identificador.
