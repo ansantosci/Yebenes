@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.48';
+const APP_VERSION='96.6.49';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1722,7 +1722,7 @@ async function fichasReadDetailExtras(d){
 function fichasDocsLabel(req){
   if(req.length&&req.filter(r=>r.obligatorio).every(r=>r.estado==='validado'))return 'Completa';
   if(req.some(r=>r.estado==='rechazado'||r.estado==='nueva_version_solicitada'))return 'Revisar';
-  if(req.some(r=>['aportado','declarado_realizado'].includes(r.estado)))return 'En revision';
+  if(req.some(r=>['aportado','declarado_realizado'].includes(r.estado)))return 'En revisión';
   return 'Pendiente';
 }
 function fichasBuildDetailModel(d,x){

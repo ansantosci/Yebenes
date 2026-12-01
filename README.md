@@ -1,3 +1,11 @@
+# V96.6.49 - PERF-01A: equivalencia docsLabel del detalle (DEVELOP)
+
+- V141 en V96.6.48 (Club 2026/2027) PASS_LIST_EQUIVALENCE: 386/386 fichas, 1.470/1.470 requisitos efectivos, 72 casos de filtros, 0 diferencias; tiempo hasta tabla 4.806 ms, una muestra, sin declararlo mejora estable.
+- V142 en V96.6.48: DIFFERENCES_DETAIL en dos de seis muestras, ambas solo `docsLabel`. La ruta heredada devolvia `En revisión` y el helper `fichasDocsLabel` del preview `En revision`. Los datos/documentos/representaciones/economia/fechas restantes de esas muestras coincidieron; categorias no representadas en dataset NO TESTED.
+- Correccion MINIMA: utilizar exactamente `En revisión` en el helper de la ruta ligera, sin modificar estados de BBDD, tratamiento de requisitos, consultas ni controles de autorizacion.
+- PREVIEW OFF por defecto, limitado a DEVELOP con capacidades efectivas. Backend 111, RLS, Edge Functions, SQL, workflows y TEST/DEMO intactos.
+- GATE SIGUIENTE: ejecutar V143, repeticion de V142 ajustada a 96.6.49, y exigir `PASS_DETAIL_EQUIVALENCE_SAMPLED` en las seis muestras disponibles; despues validar ediciones sin guardar, cambio de perfil, concurrencia y QUAL-02/03 antes de cualquier promocion. No equiparar 6 muestras a cobertura completa.
+
 # V96.6.48 - PERF-01A: FICHAS-LISTA-01 preview aislado (DEVELOP)
 
 - V140R en V96.6.47 (Club 2026/2027) fue PASS: 386/386 fichas, 1550 requisitos brutos, 1470/1470 efectivos, 0 diferencias, 72 casos de filtros. Lectura candidata 3649 ms; no equivale aun a tiempo de render integrado.
