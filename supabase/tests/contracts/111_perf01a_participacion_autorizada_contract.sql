@@ -35,7 +35,12 @@ BEGIN
      OR v_volatility <> 's' OR v_set IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION '111 contract: function must be SQL STABLE SETOF SECURITY DEFINER';
   END IF;
-  IF NOT ('search_path=' = ANY(COALESCE(v_settings, ARRAY[]::text[]))) THEN
+  -- PostgreSQL puede serializar SET search_path = '' como search_path="".
+  -- Ambas representaciones corresponden al valor vacio; cualquier otro path falla.
+  IF NOT (
+    'search_path=' = ANY(COALESCE(v_settings, ARRAY[]::text[]))
+    OR 'search_path=""' = ANY(COALESCE(v_settings, ARRAY[]::text[]))
+  ) THEN
     RAISE EXCEPTION '111 contract: SECURITY DEFINER search_path must be empty';
   END IF;
   IF COALESCE(v_comment, '') NOT LIKE 'PERF-01A / backend 111:%' THEN
