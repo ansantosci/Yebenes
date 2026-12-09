@@ -3776,12 +3776,20 @@ function rffmScheduleRowHtml(item,mode){
 function rffmScheduleWeekPageHtml(teams,friday,{title,mode}){
   const monday=rffmAddDays(friday,3),teamRows=[],rests=[],pending=[];
   for(const t of teams){
-    const d=rffmResultsByTeam.get(t.id)||{},calendar=Array.isArray(d.calendarMatches)?d.calendarMatches:[d.lastMatch,d.nextMatch].filter(Boolean);
-    const rows=calendar.map(m=>({t,m,dt:rffmPdfMatchDate(m)})).filter(x=>x.dt&&x.dt>=friday&&x.dt<monday);
-    const explicitRest=rows.find(x=>/descansa/i.test(String(x.m.home||''))||/descansa/i.test(String(x.m.away||''))||/descansa/i.test(String(x.m.opponent||'')));
-    const matches=rows.filter(x=>!/descansa/i.test(`${x.m.home||''} ${x.m.away||''} ${x.m.opponent||''}`));
-    if(matches.length)teamRows.push(...matches);
-    else if(explicitRest)rests.push(t);
+    const d=rffmResultsByTeam.get(t.id)||{};
+    const calendar=Array.isArray(d.calendarMatches)?d.calendarMatches:[d.lastMatch,d.nextMatch].filter(Boolean);
+    const isRest=m=>/descansa/i.test(`${m?.home||''} ${m?.away||''} ${m?.opponent||''}`);
+    const hasTime=m=>/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(String(m?.time||''));
+    const inWeekend=dt=>dt&&dt>=friday&&dt<monday;
+    const rows=calendar.map(m=>({t,m,dt:rffmPdfMatchDate(m)})).filter(x=>inWeekend(x.dt));
+    const scheduled=rows.filter(x=>!isRest(x.m)&&hasTime(x.m));
+    const missingTime=rows.some(x=>!isRest(x.m)&&!hasTime(x.m));
+    const explicitRest=rows.some(x=>isRest(x.m));
+    const nextDate=rffmPdfMatchDate(d.nextMatch);
+    const nextOutside=nextDate&&!inWeekend(nextDate);
+    if(scheduled.length)teamRows.push(...scheduled);
+    else if(missingTime)pending.push(t);
+    else if(explicitRest||nextOutside)rests.push(t);
     else pending.push(t);
   }
   const seen=new Set(),items=teamRows.filter(x=>{const k=[x.t.id,x.dt.getTime(),x.m.matchId||'',x.m.home||'',x.m.away||''].join('|');if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>a.dt-b.dt);
