@@ -60,6 +60,11 @@ if (!selectedConfig) {
   );
 }
 
+// Opt-in benchmark only. No default activation; never available in TEST/DEMO
+// frontends and never grants permissions. Compare ?fichas_fast=1 vs no param.
+window.YEBENES_FICHAS_FAST_PREVIEW = requestedEnvironment === 'develop' &&
+  new URLSearchParams(window.location.search).get('fichas_fast') === '1';
+
 window.YEBENES_ENVIRONMENT = requestedEnvironment;
 window.YEBENES_CONFIG = selectedConfig;
 
