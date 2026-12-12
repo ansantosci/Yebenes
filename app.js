@@ -2907,6 +2907,7 @@ function showMedicalRecognitionEditor(mode='closed'){
     }
     const title=$('#medicalRecognitionEditorTitle');if(title)title.textContent=mode==='appointment'?'Registrar resultado de la cita':'Añadir reconocimiento sin cita';
     const status=$('#medicalRecognitionWriteStatus');if(status)status.textContent='';
+    const feedback=$('#medicalSaveFeedback');if(feedback){feedback.hidden=true;feedback.replaceChildren();}
   }
   medicalResultControls();
 }
@@ -3100,19 +3101,44 @@ async function saveRemoteMedical(form){
   }
   const button=$('#saveMedicalRecognition');if(button?.disabled)return;
   ModalUI.setBusy($('#medicalRecognitionEditor'),true,{label:'Confirmando…'});
+  let confirmed=false;
   try{
-    // Migration 114: one server-side transaction creates the confirmed episode and,
-    // reconciles all eligible earlier appointments after confirmation.
+    // Migration 114: one server-side transaction creates the confirmed episode and
+    // reconciles eligible earlier appointments after confirmation.
     const appointmentId=medicalRecognitionEditorMode==='appointment'?target?.appointment?.id:null;
     const {error}=await sb.rpc('perf01a_registrar_reconocimiento_rrmm_v2',{
       p_persona_id:selectedMedicalPersonId,p_jugador_id:selectedMedicalContext==='coach'?null:selectedMedicalPlayerId||null,
       p_cita_id:appointmentId||null,p_fecha:date,p_valido_hasta:calculated,p_resultado:result
     });
     if(error)throw error;
+    confirmed=true;
     await refreshRemoteMedicalAfterWrite();
     showMedicalRecognitionEditor('closed');
     await refreshRemoteMedicalContext();
-  }catch(err){fail(String(err.message||err))}
+    setMedicalTab('recognition');
+    const feedback=$('#medicalSaveFeedback');
+    if(feedback){
+      feedback.hidden=false;
+      ModalUI.setStatus(feedback,{
+        tone:'success',title:'Reconocimiento registrado correctamente',
+        message:`Resultado: ${result==='superado'?'Superado':'No superado'}. Fecha: ${fmt(date)}.`
+      });
+    }
+    $('#medicalRecognitionPanel')?.scrollTo({top:0,behavior:'instant'});
+  }catch(err){
+    if(confirmed){
+      // Never suggest a retry of the RPC after a confirmed write: that can duplicate an episode.
+      showMedicalRecognitionEditor('closed');
+      setMedicalTab('recognition');
+      const feedback=$('#medicalSaveFeedback');
+      if(feedback){feedback.hidden=false;ModalUI.setStatus(feedback,{
+        tone:'warning',title:'Reconocimiento guardado',
+        message:'El registro se ha confirmado, pero no se ha podido actualizar la vista. Cierra y vuelve a abrir la ficha para consultar el estado.'
+      });}
+      $('#medicalRecognitionPanel')?.scrollTo({top:0,behavior:'instant'});
+      console.warn('RRMM: saved but refresh failed',err);
+    }else fail(String(err.message||err));
+  }
   finally{ModalUI.setBusy($('#medicalRecognitionEditor'),false)}
 }
 function remoteMedicalIsValid(v){return remoteMedicalEvaluation(v).apto===true}
