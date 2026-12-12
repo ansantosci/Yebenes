@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.50';
+const APP_VERSION='96.6.51';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2863,8 +2863,65 @@ function effectiveMedicalState(v){
   if(v?.appointment?.estado==='programada'&&appointmentIsPast(v.appointment))return {key:'awaiting_result',label:'Pendiente de resultados',days:null,window:null};
   return medicalState(raw);
 }
-function renderMedicalRecognitionStatus(v){const box=$('#medicalRecognitionStatus');if(!box)return;const raw=v?.medical?{date:v.medical.fecha_reconocimiento,expiry:v.medical.fecha_valido_hasta}:null;const st=effectiveMedicalState(v);if(st.key==='awaiting_result'){const ap=v.appointment;box.innerHTML=`<div class="medical-status-card awaiting-result"><div><span class="meta">Estado actual</span><strong class="status ${medicalVisualClass(st)}">Pendiente de resultados</strong><p>${ap?.fecha_hora&&appointmentIsPast(ap)?`La cita estaba programada para ${esc(formatDateTime(ap.fecha_hora))}. `:''}Todavía no hay un resultado confirmado que determine la aptitud.</p></div><button type="button" class="secondary small" id="jumpToMedicalRecognition">Registrar resultado</button></div>`;const b=$('#jumpToMedicalRecognition');if(b)b.onclick=()=>setMedicalTab('recognition');return}const needsAction=['soon','expired','missing','not_fit'].includes(st.key);box.innerHTML=`<div class="medical-status-card ${st.key}${st.window==='30'?' urgent':''}"><div><span class="meta">Estado actual</span><strong class="status ${medicalVisualClass(st)}">${esc(st.label)}</strong><p>${esc(st.key==='not_fit'?'Un reconocimiento no superado posterior invalida cualquier superado anterior.':st.key==='awaiting_result'?'El club debe registrar el resultado para determinar la aptitud.':medicalGuidance(st,raw?.expiry))}</p></div>${needsAction?'<button type="button" class="secondary small" id="jumpToMedicalAppointment">Programar cita RRMM</button>':''}</div>`;const b=$('#jumpToMedicalAppointment');if(b)b.onclick=()=>setMedicalTab('appointment')}
+function renderMedicalRecognitionStatus(v){
+  const box=$('#medicalRecognitionStatus');if(!box)return;
+  const raw=v?.medical?{date:v.medical.fecha_reconocimiento,expiry:v.medical.fecha_valido_hasta}:null;
+  const st=effectiveMedicalState(v);
+  if(st.key==='awaiting_result'){
+    const ap=v.appointment;
+    box.innerHTML=`<div class="medical-status-card awaiting-result"><div><span class="meta">Estado actual</span><strong class="status ${medicalVisualClass(st)}">Pendiente de resultados</strong><p>${ap?.fecha_hora&&appointmentIsPast(ap)?`La cita estaba programada para ${esc(formatDateTime(ap.fecha_hora))}. `:''}${ap?'El resultado debe confirmarlo el Club desde la pestaña Cita RRMM.':'Hay un reconocimiento sin resultado confirmado.'}</p></div>${ap?'<button type="button" class="secondary small" id="jumpToMedicalAppointmentResult">Ver cita RRMM</button>':can('medical.manage')?'<button type="button" class="secondary small" id="openPendingMedicalRecognition">Revisar reconocimiento</button>':''}</div>`;
+    $('#jumpToMedicalAppointmentResult')?.addEventListener('click',()=>setMedicalTab('appointment'));
+    $('#openPendingMedicalRecognition')?.addEventListener('click',()=>showMedicalRecognitionEditor('direct'));return;
+  }
+  const needsAction=['soon','expired','missing','not_fit'].includes(st.key);
+  box.innerHTML=`<div class="medical-status-card ${st.key}${st.window==='30'?' urgent':''}"><div><span class="meta">Estado actual</span><strong class="status ${medicalVisualClass(st)}">${esc(st.label)}</strong><p>${esc(st.key==='not_fit'?'Un reconocimiento no superado posterior invalida cualquier superado anterior.':medicalGuidance(st,raw?.expiry))}</p></div>${needsAction?'<button type="button" class="secondary small" id="jumpToMedicalAppointment">Programar cita RRMM</button>':''}</div>`;
+  $('#jumpToMedicalAppointment')?.addEventListener('click',()=>setMedicalTab('appointment'));
+}
+// V291.31: one existing editor is reused for a direct entry or an appointment outcome.
+// This does not claim that a recognition closes its associated appointment: no link is exposed by the current contract.
+let medicalRecognitionEditorMode='closed';
+function medicalResultControls(){
+  const editor=$('#medicalRecognitionEditor'),field=$('#medicalResultField');
+  if(!editor)return;
+  const result=$('#medicalResult')?.value||'',expiry=$('#medicalForm')?.elements.medicalExpiry;
+  const expiryLabel=expiry?.closest('label');
+  if(expiryLabel){expiryLabel.hidden=medicalRecognitionEditorMode!=='legacy'&&result==='no_superado';expiryLabel.style.display=expiryLabel.hidden?'none':'';}
+  if(expiry)expiry.required=medicalRecognitionEditorMode!=='closed'&&result==='superado';
+  if(field){field.hidden=medicalRecognitionEditorMode==='legacy';field.style.display=field.hidden?'none':'';}
+}
+function showMedicalRecognitionEditor(mode='closed'){
+  const editor=$('#medicalRecognitionEditor'),home=$('#medicalRecognitionPanel'),appt=$('#medicalAppointmentRecognitionEditor'),form=$('#medicalForm');
+  if(!editor||!form)return;
+  medicalRecognitionEditorMode=mode;
+  // Reparent, do not clone: all canonical form inputs and handlers remain single-instance.
+  const place=mode==='appointment'?appt:home;
+  if(place&&editor.parentElement!==place)place.append(editor);
+  editor.hidden=mode==='closed';
+  if(appt)appt.hidden=mode!=='appointment';
+  const create=$('#medicalRecognitionCreateActions');if(create){create.hidden=mode==='appointment'||currentUser?.source==='supabase'&&!can('medical.manage');create.style.display=create.hidden?'none':'';}
+  if(mode==='legacy'){const title=$('#medicalRecognitionEditorTitle');if(title)title.textContent='Nuevo reconocimiento';}if(mode==='direct'||mode==='appointment'){
+    form.elements.medicalDate.value='';form.elements.medicalExpiry.value='';form.elements.medicalResult.value='';
+    const v=currentRemoteMedicalTarget(),ap=v?.appointment;
+    if(mode==='appointment'&&ap?.fecha_hora){
+      const d=new Date(ap.fecha_hora);if(!Number.isNaN(d.getTime()))form.elements.medicalDate.value=localDateTimeInputValue(ap.fecha_hora).slice(0,10);
+    }
+    const title=$('#medicalRecognitionEditorTitle');if(title)title.textContent=mode==='appointment'?'Registrar resultado de la cita':'Añadir reconocimiento sin cita';
+    const status=$('#medicalRecognitionWriteStatus');if(status)status.textContent='';
+  }
+  medicalResultControls();
+}
+function mayRegisterMedicalAppointmentResult(v){
+  const ap=v?.appointment;if(!ap||ap.estado!=='programada'||!ap.fecha_hora||!can('medical.manage'))return false;
+  // Allow the appointment day itself, but not a future day automatically.
+  return localDateTimeInputValue(ap.fecha_hora).slice(0,10)<=isoToday();
+}
+function startMedicalAppointmentResult(){
+  const v=currentRemoteMedicalTarget();if(!mayRegisterMedicalAppointmentResult(v))return;
+  showMedicalRecognitionEditor('appointment');
+  $('#medicalResult')?.focus();
+}
 function setMedicalAppointmentEditor(v,edit=false){
+  showMedicalRecognitionEditor('closed');
   const f=$('#medicalForm'),ap=v?.appointment||null;editingMedicalAppointment=!!(ap&&edit);
   const editor=$('#medicalAppointmentEditor'),actions=$('#medicalAppointmentActions'),current=$('#medicalAppointmentCurrent'),cancelEdit=$('#cancelMedicalAppointmentEdit'),save=$('#saveMedicalAppointment');
   const appointmentHeading=$('#medicalAppointmentBox .eyebrow');
@@ -2876,10 +2933,13 @@ function setMedicalAppointmentEditor(v,edit=false){
     const editButton=$('#editMedicalAppointment'),cancelButton=$('#cancelMedicalAppointment');
     if(editButton){editButton.textContent=past?'Reprogramar cita':'Modificar cita';editButton.dataset.reprogram=past?'1':'0'}
     if(cancelButton){cancelButton.textContent=past?'No asistió':'Cancelar cita';cancelButton.dataset.noShow=past?'1':'0'}
+    const resultButton=$('#registerMedicalAppointmentResult');
+    if(resultButton){resultButton.hidden=!mayRegisterMedicalAppointmentResult(v);resultButton.style.display=resultButton.hidden?'none':'';}
   }else{
     if(appointmentHeading)appointmentHeading.textContent='Próxima cita RRMM';
     current.innerHTML=ap?'<div class="meta">Editando la cita programada.</div>':'<div class="meta">Sin cita programada.</div>';
     editor.hidden=false;actions.hidden=true;cancelEdit.hidden=!ap;
+    const resultButton=$('#registerMedicalAppointmentResult');if(resultButton){resultButton.hidden=true;resultButton.style.display='none';}
     f.elements.appointmentDateTime.value=ap?localDateTimeInputValue(ap.fecha_hora):'';
     f.elements.appointmentPlace.value=ap?.lugar||'';f.elements.appointmentAddress.value=ap?.direccion||'';f.elements.appointmentNotes.value=ap?.indicaciones||'';
     save.textContent=ap?'Guardar cambios y comunicar':'Guardar y comunicar cita';
@@ -2901,25 +2961,23 @@ async function openRemoteMedical(id){
 function showRemoteMedicalPlayerDetail(v){
   selectedMedicalContext='player';selectedMedicalCoachId=null;selectedMedicalPlayerId=v.id;selectedMedicalPersonId=v.personId;
   $('#medicalPlayerName').textContent=v.name;$('#medicalPlayerMeta').textContent=v.categoryName;
-  if($('#medicalResultField'))$('#medicalResultField').hidden=false;
   const f=$('#medicalForm'),m=v.medical;f.elements.medicalDate.value=m?.fecha_reconocimiento||'';f.elements.medicalExpiry.value=m?.fecha_valido_hasta||'';f.elements.medicalResult.value=m?.resultado||'';
   renderMedicalRecognitionStatus(v);
   setMedicalAppointmentEditor(v,false);
   const hist=(v.medicals||[]).slice().sort((a,b)=>String(b.fecha_reconocimiento||'').localeCompare(String(a.fecha_reconocimiento||'')));
   $('#medicalHistory').innerHTML=hist.length?hist.map(x=>`<div class="history-item"><strong>${fmt(x.fecha_reconocimiento)} → ${fmt(x.fecha_valido_hasta)}</strong><span>${x.resultado==='superado'?'Superado':x.resultado==='no_superado'?'No superado':'Pendiente de resultado'}${x.centro_medico?' · '+esc(x.centro_medico):''}</span></div>`).join(''):'<div class="meta">Sin reconocimientos anteriores.</div>';
   const dateInput=f.elements.medicalDate,expiryInput=f.elements.medicalExpiry;if(dateInput&&!dateInput.dataset.v83Bound){dateInput.dataset.v83Bound='1';dateInput.addEventListener('change',()=>{if(dateInput.value)expiryInput.value=addMonths(dateInput.value,18)})}
-  setMedicalTab('recognition');if(!$('#medicalModal').open)$('#medicalModal').showModal();
+  showMedicalRecognitionEditor('closed');setMedicalTab('recognition');if(!$('#medicalModal').open)$('#medicalModal').showModal();
 }
 async function openRemoteCoachMedical(id){
   await loadSupabaseCoaches();
   const c=coaches.find(x=>x.id===id);if(!c)return;selectedMedicalContext='coach';selectedMedicalCoachId=id;selectedMedicalPlayerId=c.playerId||null;selectedMedicalPersonId=c.personId;
   $('#medicalPlayerName').textContent=c.name;$('#medicalPlayerMeta').textContent='Entrenador';
-  if($('#medicalResultField'))$('#medicalResultField').hidden=false;
   const f=$('#medicalForm'),m=c.medical;f.elements.medicalDate.value=m?.fecha_reconocimiento||'';f.elements.medicalExpiry.value=m?.fecha_valido_hasta||'';f.elements.medicalResult.value=m?.resultado||'';
   renderMedicalRecognitionStatus(c);setMedicalAppointmentEditor(c,false);
   const hist=(c.medicals||[]).slice().sort((a,b)=>String(b.fecha_reconocimiento||'').localeCompare(String(a.fecha_reconocimiento||'')));
   $('#medicalHistory').innerHTML=hist.length?hist.map(x=>`<div class="history-item"><strong>${fmt(x.fecha_reconocimiento)} → ${fmt(x.fecha_valido_hasta)}</strong><span>${x.resultado==='superado'?'Superado':x.resultado==='no_superado'?'No superado':'Pendiente de resultado'}${x.centro_medico?' · '+esc(x.centro_medico):''}</span></div>`).join(''):'<div class="meta">Sin reconocimientos anteriores.</div>';
-  setMedicalTab('recognition');$('#medicalModal').showModal();
+  showMedicalRecognitionEditor('closed');setMedicalTab('recognition');$('#medicalModal').showModal();
 }
 async function refreshRemoteMedicalContext(){
   const independent=canUseIndependentMedicalList()&&selectedMedicalContext==='player';
@@ -3022,34 +3080,40 @@ function showRemoteMedicalCoachDetailAfterWrite(c){
   $('#medicalHistory').innerHTML=(c.medicals||[]).map(x=>`<div class="history-item"><strong>${fmt(x.fecha_reconocimiento)} → ${fmt(x.fecha_valido_hasta)}</strong><span>${esc(x.resultado==='superado'?'Superado':x.resultado==='no_superado'?'No superado':'Pendiente de resultados')}</span></div>`).join('')||'<div class="meta">Sin reconocimientos anteriores.</div>';
 }
 async function saveRemoteMedical(form){
-  if(!can('medical.manage'))return;
+  if(!can('medical.manage')||!['direct','appointment'].includes(medicalRecognitionEditorMode))return;
   const fd=new FormData(form),date=String(fd.get('medicalDate')||''),expiry=String(fd.get('medicalExpiry')||''),result=String(fd.get('medicalResult')||'');
-  if(!date){alert('Indica la fecha del reconocimiento.');return}
-  const calculated=expiry||addMonths(date,18);
-  if(calculated<date){alert('La fecha de validez no puede ser anterior a la fecha del reconocimiento.');return}
-  if(date>isoToday()&&result){alert('No se puede confirmar el resultado de un reconocimiento futuro.');return}
-  const button=form.querySelector('button[type="submit"]');if(button?.disabled)return;
-  const oldText=button?.textContent||'Guardar reconocimiento';
-  if(button){button.disabled=true;button.textContent='Guardando…'}
+  const status=$('#medicalRecognitionWriteStatus');
+  const fail=message=>{if(status)ModalUI.setStatus(status,{tone:'danger',title:'No se ha podido confirmar',message});};
+  if(!date||!['superado','no_superado'].includes(result)){fail('Indica la fecha y selecciona expresamente Superado o No superado.');return}
+  if(date>isoToday()){fail('No se puede confirmar un reconocimiento futuro.');return}
+  if(result==='superado'&&!expiry){fail('Indica la fecha oficial de caducidad.');return}
+  const calculated=result==='no_superado'?date:expiry;
+  if(calculated<date){fail('La fecha de validez no puede ser anterior a la fecha del reconocimiento.');return}
+  const target=currentRemoteMedicalTarget();
+  if(medicalRecognitionEditorMode==='appointment'&&!mayRegisterMedicalAppointmentResult(target)){
+    fail('La cita ya no admite registrar un resultado desde esta operación.');return;
+  }
+  // A confirmed episode is immutable from this UX. Do not silently change its outcome.
+  const sameDate=(target?.medicals||[]).filter(m=>m.fecha_reconocimiento===date);
+  if(sameDate.some(m=>['superado','no_superado'].includes(m.resultado))){
+    fail('Ya existe un reconocimiento confirmado para esta fecha. Revisa el histórico; no se sobrescribe.');return;
+  }
+  const button=$('#saveMedicalRecognition');if(button?.disabled)return;
+  ModalUI.setBusy($('#medicalRecognitionEditor'),true,{label:'Confirmando…'});
   try{
-    const existing=currentRemoteMedicalTarget()?.medicals?.find(m=>m.fecha_reconocimiento===date&&m.fecha_valido_hasta===calculated);
-    let id=existing?.id;
-    if(!id){
-      const payload={persona_id:selectedMedicalPersonId,jugador_id:selectedMedicalPlayerId||null,
-        fecha_reconocimiento:date,fecha_valido_hasta:calculated,
-        registrado_por:currentUser.authUserId||currentUser.id};
-      const {data,error}=await sb.from('reconocimientos_medicos').insert(payload).select('id').single();
-      if(error)throw error;id=data.id;
-    }
-    // Outcome never written directly: only the authorized 113 RPC may alter it.
-    if(result&&existing?.resultado!==result){
-      const {error}=await sb.rpc('perf01a_registrar_resultado_rrmm_v1',{
-        p_reconocimiento_id:id,p_resultado:result});
-      if(error)throw error;
-    }
+    // Migration 114: one server-side transaction creates the confirmed episode and,
+    // reconciles all eligible earlier appointments after confirmation.
+    const appointmentId=medicalRecognitionEditorMode==='appointment'?target?.appointment?.id:null;
+    const {error}=await sb.rpc('perf01a_registrar_reconocimiento_rrmm_v2',{
+      p_persona_id:selectedMedicalPersonId,p_jugador_id:selectedMedicalContext==='coach'?null:selectedMedicalPlayerId||null,
+      p_cita_id:appointmentId||null,p_fecha:date,p_valido_hasta:calculated,p_resultado:result
+    });
+    if(error)throw error;
     await refreshRemoteMedicalAfterWrite();
-  }catch(err){alert(`No se ha podido guardar el reconocimiento o su resultado: ${err.message||err}`)}
-  finally{if(button){button.disabled=false;button.textContent=oldText}}
+    showMedicalRecognitionEditor('closed');
+    await refreshRemoteMedicalContext();
+  }catch(err){fail(String(err.message||err))}
+  finally{ModalUI.setBusy($('#medicalRecognitionEditor'),false)}
 }
 function remoteMedicalIsValid(v){return remoteMedicalEvaluation(v).apto===true}
 function validateRemoteFederationGate(v,targetState){
@@ -3065,7 +3129,7 @@ function validateRemoteFederationGate(v,targetState){
 function renderMedical(){if(currentUser?.source==='supabase')return renderRemoteMedical({refresh:canUseIndependentMedicalList()?true:!remoteClubPlayers.length});if(!$('#medicalTable'))return;const q=($('#medicalSearch')?.value||'').trim().toLowerCase(),f=$('#medicalFilter')?.value||'all';const source=players.filter(p=>p.active!==false&&inscriptionFor(p.id)).map(p=>({p,i:inscriptionFor(p.id),m:latestMedical(p.id)})).map(x=>({...x,state:medicalState(x.m)}));const rows=source.filter(x=>{const quick=medicalQuickFilter==='all'||x.state.key===medicalQuickFilter||(medicalQuickFilter==='expired_or_missing'&&['expired','missing'].includes(x.state.key));return quick&&(!q||x.p.name.toLowerCase().includes(q))&&(f==='all'||x.state.key===f)});
   const sortedRows=sportingListSort(rows,x=>({category:categoryName(x.i.categoryId),team:teamName(activeTeamAssignment(x.p.id,x.i.seasonId)?.teamId),name:x.p.name,id:x.p.id}));
   $('#medicalTable').innerHTML=sortedRows.length?sortedRows.map(x=>`<tr class="medical-row" data-id="${esc(x.p.id)}" tabindex="0"><td><strong>${esc(x.p.name)}</strong></td><td>${esc(categoryName(x.i.categoryId))}</td><td>${fmt(x.m?.date)}</td><td>${fmt(x.m?.expiry)}</td><td><span class="medical-badge ${x.state.key}">${esc(x.state.label)}</span></td></tr>`).join(''):'<tr><td colspan="5">No hay jugadores que coincidan con el filtro.</td></tr>';$$('.medical-row').forEach(r=>{r.onclick=()=>openMedical(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMedical(r.dataset.id)}}});$('#medicalTotal').textContent=source.length;$('#medicalOk').textContent=source.filter(x=>x.state.key==='ok').length;$('#medicalSoon').textContent=source.filter(x=>x.state.key==='soon').length;$('#medicalExpired').textContent=source.filter(x=>['expired','missing'].includes(x.state.key)).length;updateQuickFilterUI()}
-function openMedical(id){if(currentUser?.source==='supabase')return openRemoteMedical(id);selectedMedicalPlayerId=id;const p=players.find(x=>x.id===id),m=latestMedical(id);if(!p)return;if($('#medicalResultField'))$('#medicalResultField').hidden=true;$('#medicalPlayerName').textContent=p.name;$('#medicalPlayerMeta').textContent=categoryName(inscriptionFor(id)?.categoryId);const f=$('#medicalForm');f.elements.medicalDate.value=m?.date||'';f.elements.medicalExpiry.value=m?.expiry||'';renderMedicalRecognitionStatus({medical:m?{fecha_reconocimiento:m.date,fecha_valido_hasta:m.expiry}:null});$('#medicalHistory').innerHTML=medicals.filter(x=>x.playerId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<div class="history-item"><strong>${fmt(x.date)} → ${fmt(x.expiry)}</strong><span>Validez registrada${x.validatedAt?' · validado '+fmt(x.validatedAt):''}</span></div>`).join('')||'<div class="meta">Sin reconocimientos anteriores.</div>';setMedicalTab('recognition');$('#medicalModal').showModal()}
+function openMedical(id){if(currentUser?.source==='supabase')return openRemoteMedical(id);selectedMedicalPlayerId=id;const p=players.find(x=>x.id===id),m=latestMedical(id);if(!p)return;showMedicalRecognitionEditor('legacy');if($('#medicalResultField'))$('#medicalResultField').hidden=true;$('#medicalPlayerName').textContent=p.name;$('#medicalPlayerMeta').textContent=categoryName(inscriptionFor(id)?.categoryId);const f=$('#medicalForm');f.elements.medicalDate.value=m?.date||'';f.elements.medicalExpiry.value=m?.expiry||'';renderMedicalRecognitionStatus({medical:m?{fecha_reconocimiento:m.date,fecha_valido_hasta:m.expiry}:null});$('#medicalHistory').innerHTML=medicals.filter(x=>x.playerId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<div class="history-item"><strong>${fmt(x.date)} → ${fmt(x.expiry)}</strong><span>Validez registrada${x.validatedAt?' · validado '+fmt(x.validatedAt):''}</span></div>`).join('')||'<div class="meta">Sin reconocimientos anteriores.</div>';setMedicalTab('recognition');$('#medicalModal').showModal()}
 
 function assignmentState(a,when=isoToday()){if(a.startDate&&when<a.startDate)return'upcoming';if(a.endDate&&when>a.endDate)return'finished';return'active'}
 function assignmentStateLabel(s){return s==='upcoming'?'Próxima':s==='finished'?'Finalizada':'Activa'}
@@ -4301,7 +4365,7 @@ $('#selfRepresentationForm').onsubmit=e=>{e.preventDefault();if(currentRole!=='a
 $('#closeSelfRepresentationModal').onclick=$('#cancelSelfRepresentation').onclick=()=>$('#selfRepresentationModal').close();
 
 $('#openEconomicModal')&&($('#openEconomicModal').onclick=openEconomicPlayer);$('#closeEconomicPlayerModal')&&($('#closeEconomicPlayerModal').onclick=closeEconomicPlayerAndReturn);$('#economicPlayerModal')&&($('#economicPlayerModal').oncancel=e=>{e.preventDefault();closeEconomicPlayerAndReturn()});$$('#adminPlayerTabs [data-player-tab]').forEach(b=>b.onclick=()=>setAdminPlayerTab(b.dataset.playerTab));$('#openMedicalFromPlayer').onclick=()=>{const id=selectedRemotePlayerId;if(!id)return;$('#adminPlayerModal').close();openRemoteMedical(id)};$('#saveClubberIds').onclick=saveClubberIds;$('#registerEconomicPayment').onclick=registerEconomicPayment;$('#validateClubberInstallments').onclick=()=>setClubberInstallments(true);$('#revokeClubberInstallments').onclick=()=>setClubberInstallments(false);$('#closeEconomicConfigModal').onclick=$('#cancelEconomicConfig').onclick=()=>$('#economicConfigModal').close();$('#economicConfigForm').onsubmit=e=>{e.preventDefault();saveEconomicConfig(e.currentTarget)};
-$('#medicalSearch').oninput=()=>{resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};$('#medicalFilter').onchange=()=>{resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};$$('[data-medical-quick]').forEach(el=>{const go=()=>{const v=el.dataset.medicalQuick;medicalQuickFilter=(medicalQuickFilter===v&&v!=='all')?'all':v;resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});$('#medicalForm [name="medicalDate"]').onchange=e=>{const f=$('#medicalForm');if(currentUser?.source==='supabase'&&e.target.value&&!f.elements.medicalExpiry.value)f.elements.medicalExpiry.value=addMonths(e.target.value,18)};$('#closeMedicalModal').onclick=$('#cancelMedical').onclick=()=>$('#medicalModal').close();$('#medicalModal').addEventListener('close',()=>{medicalDetailSerial++;independentMedicalDetailTarget=null});$('#saveMedicalAppointment').onclick=saveRemoteMedicalAppointment;$('#editMedicalAppointment').onclick=()=>{const v=currentRemoteMedicalTarget();if(v)setMedicalAppointmentEditor(v,true)};$('#cancelMedicalAppointmentEdit').onclick=()=>{const v=currentRemoteMedicalTarget();if(v)setMedicalAppointmentEditor(v,false)};$('#cancelMedicalAppointment').onclick=cancelRemoteMedicalAppointment;$('#medicalForm').onsubmit=e=>{e.preventDefault();const form=e.currentTarget;if(currentUser?.source==='supabase')return saveRemoteMedical(form);const fd=new FormData(form);medicals.push({id:uid('m'),playerId:selectedMedicalPlayerId,date:fd.get('medicalDate')||'',expiry:fd.get('medicalExpiry')||'',validatedAt:isoToday()});saveMedicals();recordAudit('Reconocimiento médico registrado',selectedMedicalPlayerId,`${fmt(fd.get('medicalDate'))} → ${fmt(fd.get('medicalExpiry'))}`);$('#medicalModal').close();renderMedical();renderClub()};
+$('#medicalSearch').oninput=()=>{resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};$('#medicalFilter').onchange=()=>{resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};$$('[data-medical-quick]').forEach(el=>{const go=()=>{const v=el.dataset.medicalQuick;medicalQuickFilter=(medicalQuickFilter===v&&v!=='all')?'all':v;resetListPage('medical');if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});$('#medicalForm [name="medicalDate"]').onchange=e=>{const f=$('#medicalForm');if(currentUser?.source==='supabase'&&e.target.value&&!f.elements.medicalExpiry.value)f.elements.medicalExpiry.value=addMonths(e.target.value,18)};ModalUI.enhance($('#medicalModal'),{size:'wide'});$('#closeMedicalModal').onclick=$('#cancelMedical').onclick=()=>$('#medicalModal').close();$('#medicalModal').addEventListener('close',()=>{medicalDetailSerial++;independentMedicalDetailTarget=null});$('#saveMedicalAppointment').onclick=saveRemoteMedicalAppointment;$('#editMedicalAppointment').onclick=()=>{const v=currentRemoteMedicalTarget();if(v)setMedicalAppointmentEditor(v,true)};$('#cancelMedicalAppointmentEdit').onclick=()=>{const v=currentRemoteMedicalTarget();if(v)setMedicalAppointmentEditor(v,false)};$('#cancelMedicalAppointment').onclick=cancelRemoteMedicalAppointment;$('#registerMedicalAppointmentResult').onclick=startMedicalAppointmentResult;$('#addMedicalRecognition').onclick=()=>showMedicalRecognitionEditor('direct');$('#cancelMedicalRecognitionEdit').onclick=()=>showMedicalRecognitionEditor('closed');$('#medicalResult').onchange=medicalResultControls;$('#medicalForm').onsubmit=e=>{e.preventDefault();const form=e.currentTarget;if(currentUser?.source==='supabase')return saveRemoteMedical(form);const fd=new FormData(form);medicals.push({id:uid('m'),playerId:selectedMedicalPlayerId,date:fd.get('medicalDate')||'',expiry:fd.get('medicalExpiry')||'',validatedAt:isoToday()});saveMedicals();recordAudit('Reconocimiento médico registrado',selectedMedicalPlayerId,`${fmt(fd.get('medicalDate'))} → ${fmt(fd.get('medicalExpiry'))}`);$('#medicalModal').close();renderMedical();renderClub()};
 
 $$('#accountProfileModal [data-account-tab]').forEach(b=>b.onclick=()=>setSimpleTabs('#accountProfileModal',b.dataset.accountTab));$$('#medicalModal [data-medical-tab]').forEach(b=>b.onclick=()=>setMedicalTab(b.dataset.medicalTab));$$('#medicalModal .medical-close').forEach(b=>b.onclick=()=>$('#medicalModal').close());$('#openCoachModal').onclick=()=>openCoachForNew();if($('#coachPersonSelect'))$('#coachPersonSelect').onchange=e=>{const id=e.currentTarget.value;if(id)applyCoachPersonToForm(id)};$('#closeCoachModal').onclick=$('#cancelCoach').onclick=()=>$('#coachModal').close();['coachCategoryFilter','coachTeamFilter','coachRoleFilter','coachMedicalFilter','coachLicenseFilter','coachDelegateFilter','coachBenchFilter','coachPlayerFilter','coachStatusFilter'].forEach(id=>{const el=$('#'+id);if(el)el.onchange=()=>{resetListPage('coaches');renderCoaches()}});if($('#coachSearch'))$('#coachSearch').oninput=()=>{resetListPage('coaches');renderCoaches()};$('#coachForm').onsubmit=async e=>{e.preventDefault();if(currentUser?.source==='supabase')return saveRemoteCoach(e.currentTarget);if(!can('coaches.manage'))return;const fd=new FormData(e.currentTarget),old=coaches.find(c=>c.id===editingCoachId),fullName=[fd.get('firstName'),fd.get('lastName1'),fd.get('lastName2')].filter(Boolean).join(' '),item={id:editingCoachId||uid('c'),userId:old?.userId||null,name:fullName,firstName:fd.get('firstName'),lastName1:fd.get('lastName1'),lastName2:fd.get('lastName2'),email:fd.get('email')||'',phone:fd.get('phone')||'',assignments:pendingCoachAssignments.map(a=>({...a})),hasLicense:old?.hasLicense||false,licenseType:old?.licenseType||'',licenseNumber:old?.licenseNumber||'',delegateCourse:old?.delegateCourse||false,notes:old?.notes||'',active:fd.get('active')==='yes'};if(editingCoachId)coaches=coaches.map(c=>c.id===editingCoachId?item:c);else coaches.push(item);saveCoaches();recordAudit('Entrenador actualizado','',item.name);editingCoachId=null;pendingCoachAssignments=[];e.currentTarget.reset();coachReturnToPerson=null;$('#coachModal').close();renderCoaches();renderStructure()};
 $('#addCoachAssignment').onclick=async()=>{try{const old=coaches.find(c=>c.id===editingCoachId),personId=old?.personId||selectedCoachPersonId||$('#coachPersonSelect')?.value;if(currentUser?.source==='supabase'&&personId){const ok=await ensureMinorCoachAssignmentAllowed(personId);if(!ok){setCoachAssignmentGuard('No se puede añadir esta asignación. El entrenador es menor y todavía no consta la autorización expresa de su tutor.');return}}setCoachAssignmentGuard('');const team=$('#coachAssignmentTeam').value,role=$('#coachAssignmentRole').value,start=$('#coachAssignmentStart').value,endValue=$('#coachAssignmentEnd').value,end=endValue||'9999-12-31';if(!team||!start){alert('Selecciona equipo y completa la fecha de inicio.');return}if(endValue&&endValue<start){alert('La fecha de fin no puede ser anterior al inicio.');return}let replacePrincipal=false;if(role==='first'){const conflicts=coaches.filter(c=>c.id!==editingCoachId).flatMap(c=>(c.assignments||[]).filter(a=>a.teamId===team&&a.coachRole==='first'&&!a.cancelledAt&&!(end<(a.startDate||'0000-01-01')||start>(a.endDate||'9999-12-31'))).map(a=>({coach:c,assignment:a})));if(conflicts.length){const names=[...new Set(conflicts.map(x=>x.coach.name))].join(', ');if(!confirm(`${coachTeamName(team)} ya tiene como entrenador principal a ${names}. ¿Quieres finalizar esa etapa y asignar a este entrenador como nuevo principal desde ${fmt(start)}?`)){setCoachAssignmentGuard('La asignación no se ha añadido porque el equipo ya tiene entrenador principal en ese periodo.');return}replacePrincipal=true}}const ownIndex=pendingCoachAssignments.findIndex(a=>{const aEnd=a.endDate||'9999-12-31';return a.teamId===team&&!(end<(a.startDate||'0000-01-01')||start>aEnd)});if(ownIndex>=0){const previous=pendingCoachAssignments[ownIndex];if(previous.coachRole===role){alert('Ya existe una asignación solapada para ese equipo.');return}if(!confirm(`Este entrenador ya figura como ${coachRoleLabel(previous.coachRole)} de ${coachTeamName(team)} en ese periodo. ¿Quieres cambiar su función a ${coachRoleLabel(role)} desde ${fmt(start)}?`))return;const previousStart=previous.startDate||start;if(start<=previousStart){pendingCoachAssignments.splice(ownIndex,1,{teamId:team,coachRole:role,startDate:start,endDate:endValue||'',replacePrincipal});}else{const d=new Date(`${start}T12:00:00`);d.setDate(d.getDate()-1);const previousDay=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;pendingCoachAssignments[ownIndex]={...previous,endDate:previousDay};pendingCoachAssignments.push({teamId:team,coachRole:role,startDate:start,endDate:endValue||'',replacePrincipal});}renderCoachAssignments();setCoachAssignmentGuard(replacePrincipal?'Al guardar, se cambiará la función de este entrenador y se finalizará la etapa del entrenador principal anterior, conservando el histórico.':'Al guardar, se cambiará la función del entrenador conservando el histórico anterior cuando corresponda.','ok');return}const added=addAssignmentFrom('coachAssignment',pendingCoachAssignments,renderCoachAssignments);if(added&&replacePrincipal){pendingCoachAssignments[pendingCoachAssignments.length-1].replacePrincipal=true;renderCoachAssignments();setCoachAssignmentGuard('Al guardar, se finalizará la asignación del entrenador principal anterior y se conservará en el histórico.','ok')}}catch(err){setCoachAssignmentGuard(`No se ha podido comprobar la asignación: ${err.message||err}`)}};
