@@ -1515,8 +1515,8 @@ button.ghost.small:hover{background:#f0f7fb}
 }
 #medicalModal[open] > #medicalForm{
   display:grid;
-  grid-template-rows:auto auto minmax(0,1fr);
-  height:min(760px,calc(100dvh - 24px));
+  grid-template-rows:auto auto auto minmax(0,1fr);
+  height:auto;
   max-height:calc(100dvh - 24px);
   min-height:0;
   overflow:hidden;
@@ -1534,13 +1534,21 @@ button.ghost.small:hover{background:#f0f7fb}
   min-width:0;
 }
 #medicalModal[open] > #medicalForm > .entity-tab-panel.active{
+  grid-row:4;
   min-height:0;
   overflow-y:auto;
   overflow-x:hidden;
+  max-height:calc(100dvh - 215px);
   overscroll-behavior:contain;
   padding:18px 22px 28px;
 }
-#medicalModal #medicalSaveFeedback:not([hidden]){margin-bottom:14px}
+#medicalModal #medicalFeedbackSlot[hidden]{display:none!important}
+#medicalModal #medicalFeedbackSlot:not([hidden]){padding:0 22px}
+#medicalModal #medicalSaveFeedback:not([hidden]){margin-bottom:8px}
+#medicalModal #medicalAppointmentActions{display:flex;align-items:stretch;gap:8px}
+#medicalModal #medicalAppointmentActions button{min-height:44px;min-width:145px;margin-top:0}
+#medicalModal #medicalAppointmentActions .appointment-cancel{min-width:145px}
+@media(max-width:640px){#medicalModal #medicalAppointmentActions{flex-wrap:wrap}#medicalModal #medicalAppointmentActions button{flex:1 1 155px}}
 #medicalModal #medicalRecognitionEditor > .modal-actions{
   position:sticky;
   bottom:-28px;
@@ -1551,9 +1559,10 @@ button.ghost.small:hover{background:#f0f7fb}
 }
 @media (max-width:720px){
   #medicalModal[open]{max-height:calc(100dvh - 12px)}
-  #medicalModal[open] > #medicalForm{height:calc(100dvh - 12px);max-height:calc(100dvh - 12px)}
+  #medicalModal[open] > #medicalForm{height:auto;max-height:calc(100dvh - 12px)}
   #medicalModal[open] > #medicalForm > .modal-head{padding:14px 16px 8px}
   #medicalModal[open] > #medicalForm > .medical-tabs{padding:8px 16px 10px}
-  #medicalModal[open] > #medicalForm > .entity-tab-panel.active{padding:14px 16px 24px}
+  #medicalModal[open] > #medicalForm > .entity-tab-panel.active{max-height:calc(100dvh - 185px);padding:14px 16px 24px}
+  #medicalModal #medicalFeedbackSlot:not([hidden]){padding:0 16px}
   #medicalModal #medicalRecognitionEditor > .modal-actions{bottom:-24px;flex-wrap:wrap}
 }
