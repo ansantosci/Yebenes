@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.55';
+const APP_VERSION='96.6.56';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -3088,26 +3088,37 @@ async function refreshRemoteMedicalAfterWrite(){
     console.info('[PERF01A] medical-write refresh ms',Math.round(performance.now()-t0),'scope=coach');
     return;
   }
-  const res=await sb.from('reconocimientos_medicos')
-    .select('id,jugador_id,persona_id,fecha_reconocimiento,fecha_valido_hasta,resultado,fecha_validacion_rffm,centro_medico,created_at')
-    .eq('jugador_id',id).order('fecha_reconocimiento',{ascending:false});
-  if(res.error)throw res.error;
-  const details=res.data||[];
+  // PERF-01A: refresh only this player's medical relations, never a global Club/Fichas
+  // snapshot. Global snapshots can retain the old programmed appointment after RPC v2.
+  const contextKey=medicalListContextKey(),personId=selectedMedicalPersonId;
+  const base=currentRemoteMedicalTarget();
+  if(!base||base.id!==id||base.personId!==personId)throw new Error('La ficha médica ha cambiado durante el guardado.');
+  const detail=await fetchIndependentMedicalDetail(id,base);
+  if(contextKey!==medicalListContextKey()||selectedMedicalContext!=='player'||
+      selectedMedicalPlayerId!==id||selectedMedicalPersonId!==personId||!$('#medicalModal')?.open){
+    throw new Error('El contexto de la ficha cambió durante el refresco.');
+  }
+  // Update existing in-memory consumers without replacing or reloading other domains.
+  // A frozen independent list row must be replaced, not mutated.
   for(const v of [remoteClubPlayers.find(x=>x.id===id),fichasDetailFor(id)]){
-    if(v){v.medicals=details;v.medical=details[0]||null;}
+    if(v&&!Object.isFrozen(v)){
+      v.medicals=detail.medicals;v.medical=detail.medical;
+      v.appointment=detail.appointment;v.appointments=detail.appointments;
+      v.appointmentNotifications=detail.appointmentNotifications;
+    }
+  }
+  if(independentMedicalDetailTarget?.id===id&&independentMedicalDetailTarget.key===contextKey){
+    independentMedicalDetailTarget={key:contextKey,id,value:detail};
+  }
+  if(medicalListSnapshot?.key===contextKey){
+    medicalListSnapshot={key:contextKey,rows:Object.freeze(medicalListSnapshot.rows.map(v=>
+      v.id===id?Object.freeze({...v,medical:detail.medical,medicals:detail.medicals,appointment:detail.appointment}):v))};
+    if(activeClubViewId()==='medicalView')publishIndependentMedicalRows(medicalListSnapshot.rows);
   }
   if(canUseFastFichas())fichasDetailStale=true;
-  if(canUseIndependentMedicalList()&&activeClubViewId()==='medicalView'){
-    medicalListSnapshot=null;
-    await renderRemoteMedical({refresh:true});
-    if($('#medicalModal')?.open)await openIndependentMedicalDetail(id,{refreshExisting:true});
-  }else{
-    await renderRemoteClub({refresh:false});
-    await renderRemoteMedical({refresh:false});
-    const v=fichasDetailFor(id)||remoteClubPlayers.find(x=>x.id===id);
-    if(v&&$('#medicalModal')?.open)showRemoteMedicalPlayerDetail(v);
-  }
-  console.info('[PERF01A] medical-write refresh ms',Math.round(performance.now()-t0),'scope=player');
+  // Render the exact authoritative response; never redraw from a stale Fichas row.
+  showRemoteMedicalPlayerDetail(detail);
+  console.info('[PERF01A] medical-write refresh ms',Math.round(performance.now()-t0),'scope=player-targeted');
 }
 function showRemoteMedicalCoachDetailAfterWrite(c){
   const f=$('#medicalForm'),m=c.medical;
@@ -3151,7 +3162,8 @@ async function saveRemoteMedical(form){
     confirmed=true;
     await refreshRemoteMedicalAfterWrite();
     showMedicalRecognitionEditor('closed');
-    await refreshRemoteMedicalContext();
+    // The targeted refresh already updated the open modal and its related caches.
+    // Do not invoke the global Club/Coaches loaders: they can redraw stale rows.
     setMedicalTab('recognition');
     showMedicalSaveFeedback({
       tone:'success',title:'Reconocimiento registrado correctamente',
