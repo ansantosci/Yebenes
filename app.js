@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.59';
+const APP_VERSION='96.6.61';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1617,6 +1617,10 @@ function fichasListContextKey(){
     activeProfileForRole()?.grantId||'',dbActiveSeason()?.id||'',isoToday()].join('|');
 }
 function fichasDetailFor(id){
+  if(activeClubViewId()!=='clubView'){
+    if(fichasDetail?.key===fichasListContextKey()&&fichasDetail.id===id)return fichasDetail.value;
+    return remoteClubPlayers.find(v=>v.id===id)||null;
+  }
   if(!canUseFastFichas())return remoteClubPlayers.find(v=>v.id===id)||null;
   return fichasDetail?.key===fichasListContextKey()&&fichasDetail?.id===id?fichasDetail.value:null;
 }
@@ -1921,9 +1925,9 @@ function populateEconomicPlayerTab(){
   $('#economicPlayerCurrent').innerHTML=economicSummaryHtml(v);f.elements.clubberPlayerId.value=v.clubberPlayer?.clubber_id||'';f.elements.clubberTutorId.value=v.clubberTutor?.clubber_id||'';f.elements.paymentAmount.value='';const paymentMethodSelect=f.elements.paymentMethod;paymentMethodSelect.innerHTML=PAYMENT_FEATURES.manualMethods.filter(m=>m.enabled).map(m=>`<option value="${esc(m.value)}">${esc(m.label)}</option>`).join('');paymentMethodSelect.value='efectivo';f.elements.paymentDate.value=isoToday();f.elements.paymentReference.value='';f.elements.paymentNotes.value='';const cfg=v.economicConfig;$('#installmentValidationSummary').textContent=v.economic?.fraccionamiento_clubber_validado?`✓ Validado el ${v.economic.fecha_validacion_fraccionamiento?formatDateTime(v.economic.fecha_validacion_fraccionamiento):''}`:(cfg?.admite_fraccionamiento?'Pendiente de validar en Cluber.':'Este equipo no admite fraccionamiento.');$('#validateClubberInstallments').disabled=!cfg?.admite_fraccionamiento||!!v.economic?.fraccionamiento_clubber_validado;$('#revokeClubberInstallments').disabled=!v.economic?.fraccionamiento_clubber_validado;$('#economicPaymentsHistory').innerHTML=(v.payments||[]).length?v.payments.map(p=>`<div class="history-item"><strong>${moneyEUR(p.importe)} · ${esc(p.metodo==='efectivo'?'Efectivo':p.metodo==='clubber'?'Cluber':'Otro')}</strong><span>${fmt(p.fecha_pago)} · ${esc(p.estado)}${p.referencia_externa?' · '+esc(p.referencia_externa):''}</span></div>`).join(''):'<div class="meta">Sin pagos registrados.</div>';
 }
 async function openRemoteAdminPlayer(id){
-  if(canUseFastFichas()&&(!fichasDetailFor(id)||fichasDetailStale))return openFastFichasDetail(id);
+  if(activeClubViewId()==='clubView'&&canUseFastFichas()&&(!fichasDetailFor(id)||fichasDetailStale))return openFastFichasDetail(id);
   const v=fichasDetailFor(id);if(!v)return;selectedRemotePlayerId=id;selectedPlayerId=id;
-  const detailContext=canUseFastFichas()?fichasListContextKey():null,detailSerial=fichasDetailSerial;
+  const detailContext=canUseFastFichas()&&activeClubViewId()==='clubView'?fichasListContextKey():null,detailSerial=fichasDetailSerial;
   const readOnlyView=!can('players.manage'),canReadEconomy=can('economy.read_all'),canManagePayments=can('economy.payments.manage');
   const economicTab=$('#economicPlayerTabButton'),economicPanel=$('#economicPlayerPanel'),workflowSection=$('#playerWorkflowSection'),returnSection=$('#playerReturnSection');
   if(economicTab)economicTab.style.display=canReadEconomy?'':'none';if(economicPanel)economicPanel.style.display=canReadEconomy?'':'none';if(workflowSection)workflowSection.style.display=readOnlyView?'none':'';if(returnSection)returnSection.style.display=readOnlyView?'none':'';
@@ -1958,6 +1962,7 @@ async function perf01aChangeTeamForInscription(inscriptionId,teamId,motive){
     p_idempotency_key:crypto.randomUUID(),p_motivo:motive||'Cambio de equipo'
   });
   if(error)throw error;
+  invalidateRosterRead(); // Assignment changed: roster snapshot must be reauthorized/reloaded.
   if(context!==clubLoadContextKey())throw new Error('Asignación procesada, pero el contexto ha cambiado: vuelve a abrir la pantalla.');
   return data;
 }
@@ -2686,7 +2691,7 @@ function resetSensitiveContextForIdentityChange(message='Cargando datos del perf
   medicalDetailSerial++;independentMedicalDetailTarget=null;
   fichasListSerial++;fichasListSnapshot=null;fichasListInFlight=null;fichasDetailSerial++;fichasDetail=null;fichasDetailStale=false;
   if($('#adminPlayerModal')?.open)$('#adminPlayerModal').close();
-  remoteClubPlayers=[];remoteMedicalRows=[];remoteMedicalAppointments=[];rffmResultsByTeam.clear();rffmLastBulkUpdate=null;rffmLastCoachRefresh=null;
+  invalidateRosterRead();remoteClubPlayers=[];remoteMedicalRows=[];remoteMedicalAppointments=[];rffmResultsByTeam.clear();rffmLastBulkUpdate=null;rffmLastCoachRefresh=null;
   resetClubViewForIdentityChange(message);
   resetMedicalViewForIdentityChange(message);
   const results=$('#rffmResultsContent');if(results)results.innerHTML='';
@@ -4232,12 +4237,42 @@ function openPlayerForEdit(id){const p=familyAccessPlayers().find(x=>x.id===id);
 function openChangeTutor(){if(currentRole!=='admin')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const eligible=users.filter(u=>hasRole(u,'family')&&u.active);$('#tutorUserSelect').innerHTML='<option value="">Seleccionar tutor registrado</option>'+eligible.map(u=>`<option value="${u.id}">${esc(u.name)} · ${esc(u.email)}</option>`).join('');$('#changeTutorForm').reset();$('#changeTutorModal').showModal()}
 function openSelfRepresentation(){if(currentRole!=='admin')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const pu=currentPlayerUser(p),d=daysTo18(p),a=ageOn(p.birth);const f=$('#selfRepresentationForm');f.reset();if(pu)f.elements.email.value=pu.email;$('#selfRepresentationHint').textContent=a>=18?'El jugador ya es mayor de edad: la cuenta se activará ahora y la representación ordinaria del tutor finalizará.':`La cuenta quedará preparada y se activará al cumplir 18 años${d!==null?` (en ${d} días)`:''}.`;$('#selfRepresentationModal').showModal()}
 
-// BIGBANG-01: all roster views reuse the currently authorized and scoped player snapshot.
-// This is not an authorization grant. RLS/RPC remain the data boundary.
+// BIGBANG-01 / PERF-01A: rosters read their own minimal, authorized season snapshot.
+// This is not an authorization grant. The existing RPC 111 and RLS are the data boundary.
+// Only the authorized season roster is fetched for sporting views. Never hydrate
+// the complete Fichas/Club administrative snapshot merely to show a team.
+let rosterReadSnapshot=null;
+let rosterReadInFlight=null;
+function invalidateRosterRead(){rosterReadSnapshot=null;rosterReadInFlight=null;}
 async function rosterAuthorizedPlayers(){
-  if(!canAny('players.read_all','players.read_assigned')||currentUser?.source!=='supabase')return [];
-  await loadRemoteClubData();
-  return remoteClubPlayers;
+  const grant=activeProfileForRole()?.grantId,season=dbActiveSeason();
+  if(!sb||currentUser?.source!=='supabase'||!grant||!season||
+     !canAny('players.read_all','players.read_assigned'))return [];
+  const key=fichasListContextKey();
+  if(rosterReadSnapshot?.key===key)return rosterReadSnapshot.rows;
+  if(rosterReadInFlight?.key===key)return rosterReadInFlight.promise;
+  const promise=(async()=>{
+    const {data,error}=await sb.rpc('participacion_autorizada_v1',{
+      p_temporada_id:season.id,p_persona_rol_id:grant
+    });
+    if(error)throw error;
+    if(!Array.isArray(data))throw new Error('Respuesta de plantillas no válida');
+    if(data.length>=1000)throw new Error('Plantilla en límite de página: verificar paginación antes de mostrar resultados incompletos');
+    const rows=data.map(p=>({
+      id:p.jugador_id,personId:p.persona_id,
+      name:[p.nombre,p.primer_apellido,p.segundo_apellido].filter(Boolean).join(' '),
+      active:p.jugador_activo!==false,categoryName:p.categoria_nombre||dbCategoryName(p.categoria_id),
+      inscription:{id:p.inscripcion_id,estado:p.inscripcion_estado,categoria_id:p.categoria_id},
+      assignment:p.equipo_id?{id:p.asignacion_id,equipo_id:p.equipo_id}:null,
+      teamName:p.equipo_nombre||'Sin equipo'
+    }));
+    // Never publish rows retrieved under a former user, grant, role or season.
+    if(key!==fichasListContextKey()||!canAny('players.read_all','players.read_assigned'))return [];
+    rosterReadSnapshot={key,rows};
+    return rows;
+  })();
+  rosterReadInFlight={key,promise};
+  try{return await promise;}finally{if(rosterReadInFlight?.promise===promise)rosterReadInFlight=null;}
 }
 
 function rosterStatus(v){return v.inscription?.estado?remotePlayerStateLabel(v):'Pendiente';}
@@ -4245,9 +4280,68 @@ function rosterInitials(name){return String(name||'?').trim().split(/\s+/).slice
 // Sports-style list component shared by Team > Plantilla and Coach > Mis plantillas.
 // Position, shirt number and portrait are not inferred from the player's name or category.
 function rosterCardHtml(v,{coach=false}={}){
-  const m=coach?remoteMedicalEvaluation(v):null;
-  return `<article class="roster-player-card"><span class="roster-player-avatar" aria-hidden="true">${esc(rosterInitials(v.name))}</span><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${coach?`<span class="status ${medicalVisualClass(m)}">RRMM · ${esc(m.label)}</span>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><span class="roster-player-avatar" aria-hidden="true">${esc(rosterInitials(v.name))}</span><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
+// V96.6.60: one sporting presentation for authorized Coach and Club rosters.
+// Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
+function rosterSportMatches(data){
+  const source=Array.isArray(data?.calendarMatches)&&data.calendarMatches.length?data.calendarMatches:[data?.lastMatch,data?.nextMatch].filter(Boolean);
+  const seen=new Set();
+  return source.filter(m=>{
+    if(!m||(!m.home&&!m.away))return false;
+    const key=[m.matchId||'',m.date||'',m.home||'',m.away||''].join('|');
+    if(seen.has(key))return false;seen.add(key);return true;
+  }).sort((a,b)=>(rffmPdfMatchDate(a)?.getTime()||0)-(rffmPdfMatchDate(b)?.getTime()||0));
+}
+function rosterSportTimeline(data){
+  const now=new Date();
+  const matches=rosterSportMatches(data);
+  const played=matches.filter(m=>Array.isArray(m.score)&&m.score.length===2);
+  const future=matches.filter(m=>!Array.isArray(m.score)&&(!rffmPdfMatchDate(m)||rffmPdfMatchDate(m)>=now));
+  return {played,future};
+}
+function rosterSportFixtureHtml(m){
+  const score=Array.isArray(m.score)&&m.score.length===2;
+  const label=score?`${esc(m.score[0])} - ${esc(m.score[1])}`:esc(m.time||'Por confirmar');
+  return `<div class="roster-sport-fixture"><span class="roster-fixture-day">${esc(m.date||'Fecha pendiente')}<small>${esc(m.jornada?'Jornada '+m.jornada:'')}</small></span><span class="roster-fixture-team roster-fixture-home"><strong>${esc(m.home||'Por confirmar')}</strong>${rffmLogoHtml(m.homeLogo,m.home)}</span><strong class="roster-fixture-score">${label}</strong><span class="roster-fixture-team roster-fixture-away">${rffmLogoHtml(m.awayLogo,m.away)}<strong>${esc(m.away||'Por confirmar')}</strong></span></div>`;
+}
+function rosterSportMatchSection(title,items,empty){
+  return `<section class="roster-sport-group"><h3>${esc(title)}</h3>${items.length?`<div class="roster-fixture-list">${items.map(rosterSportFixtureHtml).join('')}</div>`:`<p class="meta roster-sport-empty">${esc(empty)}</p>`}</section>`;
+}
+function rosterSportFormHtml(data,team){
+  const names=[team?.name,data?.teamName,data?.classification?.teamName].filter(Boolean).map(normalizeRffmText);
+  // Match outcomes are omitted if the team cannot be unambiguously identified in the RFFM snapshot.
+  const form=rosterSportTimeline(data).played.slice(-10).map(m=>{
+    const home=normalizeRffmText(m.home||''),away=normalizeRffmText(m.away||'');
+    const isHome=names.some(n=>n&&home===n),isAway=names.some(n=>n&&away===n);
+    if(isHome===isAway)return null;
+    const a=Number(m.score[isHome?0:1]),b=Number(m.score[isHome?1:0]);
+    if(!Number.isFinite(a)||!Number.isFinite(b))return null;
+    const rival=isHome?m.away:m.home,logo=isHome?m.awayLogo:m.homeLogo;
+    return {result:a>b?'V':a<b?'D':'E',rival,logo};
+  }).filter(Boolean);
+  if(!form.length)return '';
+  const win=form.filter(x=>x.result==='V').length,draw=form.filter(x=>x.result==='E').length,loss=form.length-win-draw;
+  return `<section class="roster-sport-group"><h3>Racha de los últimos ${form.length} partidos</h3><div class="roster-form-overview"><div class="roster-form-sequence">${form.map(x=>`<div class="roster-form-match"><span class="roster-form-dot roster-form-dot--${x.result}" title="${esc(x.result==='V'?'Victoria':x.result==='E'?'Empate':'Derrota')}">${x.result}</span>${x.logo?rffmLogoHtml(x.logo,x.rival):`<small>${esc(x.rival||'')}</small>`}</div>`).join('')}</div><div class="roster-form-totals"><span><b>${win}</b> Victorias</span><span><b>${draw}</b> Empates</span><span><b>${loss}</b> Derrotas</span></div></div></section>`;
+}
+function rosterSportRffmHtml(tab,team,data){
+  if(!data)return '<div class="rffm-empty">Todavía no existen resultados federativos guardados para este equipo.</div>';
+  if(data.error)return `<div class="rffm-empty">${esc(data.error)}</div>`;
+  const {played,future}=rosterSportTimeline(data);
+  const recent=played.slice(-3).reverse();
+  if(tab==='calendario'){
+    return `<section class="roster-sport-group"><h3>Calendario ${esc(data.competitionName||'RFFM')}</h3><p class="meta">Partidos disponibles en la última consulta federativa; no se muestran jornadas no recibidas.</p><div class="roster-fixture-list">${rosterSportMatches(data).map(rosterSportFixtureHtml).join('')||'<p class="meta">Sin partidos en el calendario disponible.</p>'}</div></section>`;
+  }
+  if(tab==='resultados'){
+    return `${rosterSportMatchSection('Últimos resultados',played.slice().reverse(),'No hay resultados publicados.')}${rosterSportFormHtml(data,team)}<section class="roster-sport-group"><h3>Clasificación</h3>${rffmClassificationHtml(data.classification)}</section>${data.scorers?.length?`<section class="roster-sport-group"><h3>Goleadores del equipo</h3>${rffmScorersHtml(team.id,data.scorers)}</section>`:''}`;
+  }
+  return `${rosterSportMatchSection('Próximos partidos',future.slice(0,3),'Sin próximos partidos publicados.')}${rosterSportMatchSection('Últimos resultados',recent,'No hay resultados publicados.')}${rosterSportFormHtml(data,team)}${data.classification?.position?`<section class="roster-sport-group"><h3>Posición en la competición</h3>${rffmClassificationHtml(data.classification)}</section>`:''}`;
+}
+function rosterSportPlayersHtml(rows,{club=false}={}){
+  const sorted=[...rows].sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
+  return `<section class="roster-sport-group"><div class="roster-sport-group-heading"><h3>Plantilla</h3><span class="roster-count">${sorted.length} jugadores</span></div><div class="roster-player-grid roster-player-grid--sport">${sorted.map(v=>rosterCardHtml(v,{coach:!club})).join('')||'<p class="meta">No hay jugadores asignados.</p>'}</div></section>`;
+}
+let clubTeamRosterTab='plantilla';
 async function renderTeamRoster(teamId){
   const out=$('#teamRosterContent');if(!out||!can('structure.manage')||teamId!==editingTeamId)return;
   const key=clubLoadContextKey();out.innerHTML='<div class="meta">Cargando plantilla autorizada…</div>';
@@ -4256,8 +4350,28 @@ async function renderTeamRoster(teamId){
     const team=dbTeams.find(t=>t.id===teamId);if(!team)return;const assigned=all.filter(v=>v.active&&v.assignment?.equipo_id===teamId);
     const eligible=all.filter(v=>v.active&&!v.assignment&&v.inscription?.categoria_id===team?.categoryId&&!['pendiente_revision_inicial','devuelta_familia','cancelada'].includes(v.inscription?.estado));
     const writable=can('players.manage')&&can('structure.manage')&&dbContextSeason()?.id===dbActiveSeason()?.id;
-    out.innerHTML=`<div class="roster-summary"><strong>${assigned.length} jugadores</strong><span>${esc(team?.name||'')}</span></div><div class="roster-player-grid">${assigned.map(v=>rosterCardHtml(v)).join('')||'<div class="meta">Sin jugadores asignados.</div>'}</div>${writable?`<div class="roster-assign-card"><h3>Añadir jugador sin equipo</h3><div class="meta">Se muestran jugadores activos, de la misma categoría y con inscripción validada. Los cambios de equipo se gestionan desde su ficha.</div><div class="roster-assign-controls"><select id="rosterUnassignedSelect" aria-label="Jugador sin equipo"><option value="">Seleccionar jugador…</option>${eligible.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}</select><button type="button" class="primary" id="rosterAssignPlayer" ${eligible.length?'':'disabled'}>Añadir a plantilla</button></div><div class="app-status-panel" id="rosterAssignmentStatus" role="status" hidden></div></div>`:''}`;
-    out.querySelectorAll('.roster-open-player').forEach(b=>b.onclick=()=>{closeTeamModal();openRosterPlayer(b.dataset.playerId)});
+    const tabs=[['ficha','Ficha'],['plantilla','Plantilla'],['resultados','Resultados'],['calendario','Calendario']].filter(x=>can('rffm.results.read_all')||x[0]==='plantilla');
+    if(!tabs.some(x=>x[0]===clubTeamRosterTab))clubTeamRosterTab='plantilla';
+    const assignmentHtml=writable?`<div class="roster-assign-card"><h3>Añadir jugador sin equipo</h3><div class="meta">Solo jugadores activos de la misma categoría con inscripción admitida. La asignación utiliza la operación atómica autorizada.</div><div class="roster-assign-controls"><select id="rosterUnassignedSelect" aria-label="Jugador sin equipo"><option value="">Seleccionar jugador…</option>${eligible.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}</select><button type="button" class="primary" id="rosterAssignPlayer" ${eligible.length?'':'disabled'}>Añadir a plantilla</button></div><div class="app-status-panel" id="rosterAssignmentStatus" role="status" hidden></div></div>`:'';
+    out.innerHTML=`<header class="roster-structure-heading"><strong>${esc(team.name)}</strong><span>${assigned.length} jugadores · ${esc(dbCategoryName(team.categoryId))}</span></header><nav class="roster-sport-tabs roster-sport-tabs--embedded" role="tablist" aria-label="Información deportiva del equipo">${tabs.map(([tab,label])=>`<button type="button" class="roster-sport-tab ${clubTeamRosterTab===tab?'active':''}" role="tab" aria-selected="${clubTeamRosterTab===tab}" data-club-roster-tab="${tab}">${label}</button>`).join('')}</nav><div class="roster-sport-panel" id="clubTeamRosterPane" role="tabpanel"></div><div id="clubRosterAssignPane" ${clubTeamRosterTab==='plantilla'?'':'hidden'}>${assignmentHtml}</div>`;
+    const pane=out.querySelector('#clubTeamRosterPane');
+    const showTab=async tab=>{
+      if(teamId!==editingTeamId||key!==clubLoadContextKey()||!pane.isConnected)return;
+      clubTeamRosterTab=tab;
+      out.querySelectorAll('[data-club-roster-tab]').forEach(b=>{const on=b.dataset.clubRosterTab===tab;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on))});
+      out.querySelector('#clubRosterAssignPane').hidden=tab!=='plantilla';
+      if(tab==='plantilla'){pane.innerHTML=rosterSportPlayersHtml(assigned,{club:true});pane.querySelectorAll('.roster-open-player').forEach(b=>b.onclick=()=>openRosterPlayer(b.dataset.playerId,teamId));return;}
+      if(!can('rffm.results.read_all'))return;
+      pane.innerHTML='<div class="meta">Recuperando resultados federativos…</div>';
+      try{
+        await loadRffmCachedResults();
+        if(teamId!==editingTeamId||key!==clubLoadContextKey()||clubTeamRosterTab!==tab||!pane.isConnected)return;
+        pane.innerHTML=rosterSportRffmHtml(tab,team,rffmResultsByTeam.get(teamId));
+      }catch(err){if(pane.isConnected&&clubTeamRosterTab===tab)pane.innerHTML=`<div class="rffm-empty">No se han podido consultar los datos federativos: ${esc(String(err.message||err))}</div>`}
+    };
+    out.querySelectorAll('[data-club-roster-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.clubRosterTab));
+    await showTab(clubTeamRosterTab);
+    out.querySelectorAll('.roster-open-player').forEach(b=>b.onclick=()=>openRosterPlayer(b.dataset.playerId,teamId));
     $('#rosterAssignPlayer')?.addEventListener('click',()=>assignUnassignedRosterPlayer(teamId,key));
   }catch(err){out.innerHTML=`<div class="app-status-panel app-status-panel--error">No se ha podido cargar la plantilla: ${esc(String(err.message||err))}</div>`;}
 }
@@ -4265,7 +4379,7 @@ async function assignUnassignedRosterPlayer(teamId,contextKey){
   const button=$('#rosterAssignPlayer'),select=$('#rosterUnassignedSelect'),status=$('#rosterAssignmentStatus');
   const playerId=select?.value;
   if(!button||!playerId||!can('players.manage')||!can('structure.manage')||contextKey!==clubLoadContextKey()||teamId!==editingTeamId)return;
-  const item=remoteClubPlayers.find(v=>v.id===playerId&&v.active&&!v.assignment);
+  const item=rosterReadSnapshot?.key===fichasListContextKey()?rosterReadSnapshot.rows.find(v=>v.id===playerId&&v.active&&!v.assignment):null;
   const team=dbTeams.find(t=>t.id===teamId);
   if(!item||!team||item.inscription?.categoria_id!==team.categoryId||['pendiente_revision_inicial','devuelta_familia','cancelada'].includes(item.inscription?.estado)||dbContextSeason()?.id!==dbActiveSeason()?.id)return;
   const yes=await showAppConfirm({eyebrow:'PLANTILLA',title:'Asignar jugador',message:`¿Añadir a ${team.name} el jugador ${item.name}?`,confirmLabel:'Asignar'});
@@ -4274,7 +4388,7 @@ async function assignUnassignedRosterPlayer(teamId,contextKey){
   try{
     // Reuse backend 112: one atomic audited operation with profile, CAS and idempotency.
     await perf01aChangeTeamForInscription(item.inscription.id,teamId,'Asignación inicial desde Plantilla');
-    await loadRemoteClubData();
+    invalidateRosterRead();
     if(teamId===editingTeamId&&contextKey===clubLoadContextKey())await renderTeamRoster(teamId);
   }catch(err){if(status){status.hidden=false;status.textContent='No se ha podido asignar: '+String(err.message||err)}}finally{if(button.isConnected){button.disabled=false;select.disabled=false;button.textContent='Añadir a plantilla'}}
 }
@@ -4312,21 +4426,34 @@ async function renderCoachRosterPane(teamId,rows,key,generation){
   if(tab==='ficha'){
     const team=dbTeams.find(t=>t.id===teamId);
     panel.innerHTML=`<section class="roster-sport-group"><h3>Ficha del equipo</h3><div class="roster-facts"><div><span class="meta">Equipo</span><strong>${esc(team?.name||'')}</strong></div><div><span class="meta">Categoría</span><strong>${esc(dbCategoryName(team?.categoryId))}</strong></div><div><span class="meta">Jugadores</span><strong>${rows.length}</strong></div></div></section>`;
+    // Ficha shares the federation-backed sports presentation with Results and Calendar.
+    if(can('rffm.results.read_assigned'))await renderCoachRosterFederation(teamId,'ficha',key,generation,panel);
     return;
   }
   if(tab==='plantilla'){
     // No reliable position/dorsal fields in this authorized snapshot: do not fake goalkeeper/defense groups.
-    panel.innerHTML=`<section class="roster-sport-group"><h3>Plantilla · ${rows.length} jugadores</h3><p class="meta">Posiciones, dorsales y fotografías se incorporarán cuando dispongamos de su información deportiva validada.</p><div class="roster-player-grid roster-player-grid--sport">${rows.map(v=>rosterCardHtml(v,{coach:true})).join('')||'<div class="meta">Sin jugadores asignados.</div>'}</div></section>`;
+    panel.innerHTML=rosterSportPlayersHtml(rows);
     return;
   }
   if(!['resultados','calendario'].includes(tab)||!can('rffm.results.read_assigned'))return;
-  panel.innerHTML='<div class="meta">Recuperando información RFFM autorizada…</div>';
+  await renderCoachRosterFederation(teamId,tab,key,generation,panel);
+}
+async function renderCoachRosterFederation(teamId,tab,key,generation,panel){
+  if(!panel?.isConnected||!can('rffm.results.read_assigned')||!activeProfileCoachAssignments().some(x=>x.teamId===teamId))return;
+  const existing=panel.innerHTML;
+  if(tab!=='ficha')panel.innerHTML='<div class="meta">Recuperando información RFFM autorizada…</div>';
   try{
     await loadRffmCachedResults();
     if(key!==clubLoadContextKey()||generation!==identityContextGeneration||activeClubViewId()!=='rostersView'||coachRosterSelectedTeam!==teamId||coachRosterSelectedTab!==tab||!panel.isConnected)return;
-    const data=rffmResultsByTeam.get(teamId);
-    panel.innerHTML=!data?'<div class="rffm-empty">Sin datos RFFM guardados.</div>':data.error?`<div class="rffm-empty">${esc(data.error)}</div>`:tab==='resultados'?`${rffmClassificationHtml(data.classification)}${rffmMatchHtml(data.lastMatch,'ÚLTIMO PARTIDO')}`:`${rffmMatchHtml(data.nextMatch,'PRÓXIMO PARTIDO')}<p class="meta">Calendario completo: pendiente de integración federativa.</p>`;
-  }catch(err){if(panel.isConnected&&coachRosterSelectedTeam===teamId&&coachRosterSelectedTab===tab)panel.innerHTML=`<div class="rffm-empty">No se han podido consultar los datos federativos: ${esc(String(err.message||err))}</div>`}
+    const team=dbTeams.find(t=>t.id===teamId);
+    const content=rosterSportRffmHtml(tab,team,rffmResultsByTeam.get(teamId));
+    panel.innerHTML=tab==='ficha'?existing+content:content;
+  }catch(err){
+    if(key===clubLoadContextKey()&&generation===identityContextGeneration&&coachRosterSelectedTeam===teamId&&coachRosterSelectedTab===tab&&panel.isConnected){
+      const message=`<div class="rffm-empty">No se han podido consultar los datos federativos: ${esc(String(err.message||err))}</div>`;
+      panel.innerHTML=tab==='ficha'?existing+message:message;
+    }
+  }
 }
 let inactiveHistorySnapshot=null;
 async function renderInactiveHistory(){
@@ -4368,10 +4495,34 @@ async function renderPlayerHistoricalSeasons(playerId){
     out.innerHTML=`<div class="person-admin-card"><h3>Historial de inscripciones y equipos</h3>${(data||[]).map(i=>{const teams=assignments.filter(a=>a.inscripcion_id===i.id).sort((a,b)=>String(b.fecha_desde).localeCompare(String(a.fecha_desde)));return `<div class="history-item"><strong>${esc(dbSeasons.find(s=>s.id===i.temporada_id)?.name||'Temporada anterior')}</strong><span>${esc(dbCategoryName(i.categoria_id))} · ${esc(i.estado||'—')}</span>${teams.map(t=>`<div class="meta">${esc(teamLabels.get(t.equipo_id)||'Equipo histórico')} · ${esc(fmt(t.fecha_desde))} → ${t.fecha_hasta?esc(fmt(t.fecha_hasta)):'Actual'}</div>`).join('')}</div>`}).join('')||'<div class="meta">Sin inscripciones registradas.</div>'}</div>`;
   }catch(err){out.textContent='Error consultando trayectoria: '+String(err.message||err)}
 }
-async function openRosterPlayer(playerId){
-  setView('clubView');
-  await renderClub();
-  await openRemoteAdminPlayer(playerId);
+async function openRosterPlayer(playerId,returnTeamId=null){
+  if(!can('players.read_all')||!can('players.manage')||!can('structure.manage')||
+     activeClubViewId()!=='structureView')return;
+  const key=clubLoadContextKey(),dialog=$('#adminPlayerModal');
+  if(!dialog||dialog.open)return;
+  if(returnTeamId&&editingTeamId===returnTeamId)closeTeamModal();
+  // The full administrative detail is only loaded when Club explicitly opens
+  // a player. Keep Estructura active so closing the dialog cannot jump to Fichas.
+  const restore=()=>{
+    if(!returnTeamId||key!==clubLoadContextKey()||activeClubViewId()!=='structureView'||
+       !dbTeams.some(t=>t.id===returnTeamId)||!can('structure.manage'))return;
+    openTeamEdit(returnTeamId);setTeamConfigTab('roster');renderTeamRoster(returnTeamId);
+  };
+  try{
+    const readKey=fichasListContextKey(),serial=++fichasDetailSerial;
+    const base=rosterReadSnapshot?.key===readKey?rosterReadSnapshot.rows.find(v=>v.id===playerId):null;
+    if(!base)throw new Error('El jugador ya no figura en la plantilla autorizada. Actualiza la vista.');
+    const detail=await fetchFastFichasDetail(base);
+    if(key!==clubLoadContextKey()||readKey!==fichasListContextKey()||
+       serial!==fichasDetailSerial||activeClubViewId()!=='structureView')return;
+    fichasDetail={key:readKey,id:playerId,value:detail};fichasDetailStale=false;
+    await openRemoteAdminPlayer(playerId);
+    if(dialog.open)dialog.addEventListener('close',restore,{once:true});
+  }catch(err){console.error('Apertura de ficha desde Estructura',err);
+    if(key===clubLoadContextKey()&&activeClubViewId()==='structureView')
+      await showAppConfirm({mode:'info',tone:'warning',eyebrow:'ESTRUCTURA',
+        title:'No se pudo abrir la ficha',message:String(err.message||err),confirmLabel:'Cerrar'});
+  }
 }
 async function renderStructureUnassigned(){
   const out=$('#structureUnassignedContent');if(!out||!can('structure.manage')||!can('players.read_all'))return;
@@ -4388,6 +4539,7 @@ function setTeamConfigTab(tab){const modal=$('#teamModal');if(modal?._modalSelec
 function fillTeamRffmPane(teamId){const t=dbTeams.find(x=>x.id===teamId),x=rffmIntegrationFor(teamId),f=$('#teamRffmForm');if(!t||!f)return;selectedRffmTeamId=teamId;f.reset();f.elements.rffm_season_id.value=x?.config?.season_id||'22';f.elements.competition_id.value=x?.competition_id||'';f.elements.group_id.value=x?.group_id||'';f.elements.game_type.value=x?.game_type||(t.modality==='F11'?'1':t.modality==='F7'?'2':'4');f.elements.external_team_id.value=x?.external_team_id||'';f.elements.activo.value=x?.activo===false?'no':'yes';const status=$('#teamRffmValidationStatus');if(x?.ultima_validacion_ok===true)ModalUI.setStatus(status,{tone:'success',title:'Conexión verificada',message:`Última comprobación: ${new Date(x.ultima_validacion_at).toLocaleString('es-ES')}${x.ultima_validacion_mensaje?' · '+x.ultima_validacion_mensaje:''}`});else if(x?.ultima_validacion_ok===false)ModalUI.setStatus(status,{tone:'danger',title:'Error de conexión',message:x.ultima_validacion_mensaje||'Revisa los parámetros RFFM y vuelve a probar.'});else ModalUI.setStatus(status,{tone:'warning',title:'Pendiente de comprobar',message:'Guarda la configuración y utiliza “Probar conexión” antes de consultar resultados.'});ModalUI.setActionEnabled($('#consultTeamRffm'),x?.ultima_validacion_ok===true,'Primero valida correctamente la conexión RFFM.');const out=$('#teamRffmResult');if(out)out.innerHTML=''}
 function renderTeamRffmResult(teamId){const out=$('#teamRffmResult');if(!out)return;const d=rffmResultsByTeam.get(teamId);out.innerHTML=!d?'':d.error?`<div class="info-card">${esc(d.error)}</div>`:`<article class="rffm-result-card">${rffmClassificationHtml(d.classification)}${rffmMatchHtml(d.lastMatch,'ÚLTIMO PARTIDO')}${rffmMatchHtml(d.nextMatch,'PRÓXIMO PARTIDO')}</article>`}
 function openTeamEdit(id){
+  clubTeamRosterTab='plantilla';
   editingTeamId=id;
   const remote=dbStructureLoaded;
   const t=remote?dbTeams.find(x=>x.id===id):teams.find(x=>x.id===id);if(!t)return;
@@ -4650,8 +4802,8 @@ function mountRffmResultsModal(){
   const identity=dialog.querySelector('.app-modal__identity .meta');if(identity)identity.id='rffmStructureStatus';
 }
 mountRffmResultsModal();
-$('#rostersRefresh')?.addEventListener('click',renderAssignedRosters);
-$('#structureUnassignedRefresh')?.addEventListener('click',renderStructureUnassigned);
+$('#rostersRefresh')?.addEventListener('click',()=>{invalidateRosterRead();renderAssignedRosters()});
+$('#structureUnassignedRefresh')?.addEventListener('click',()=>{invalidateRosterRead();renderStructureUnassigned()});
 $('#historyPlayerSearch')?.addEventListener('input',()=>renderInactiveHistory());
 $('#rffmResultsNavButton')?.addEventListener('click',openRffmResultsView);
 $('#closeRffmResults')?.addEventListener('click',()=>ModalUI.close($('#rffmResultsModal')));
