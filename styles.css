@@ -1566,3 +1566,27 @@ button.ghost.small:hover{background:#f0f7fb}
   #medicalModal #medicalFeedbackSlot:not([hidden]){padding:0 16px}
   #medicalModal #medicalRecognitionEditor > .modal-actions{bottom:-24px;flex-wrap:wrap}
 }
+
+/* BIGBANG-01: roster and operational fichas components (shared app semantics). */
+.roster-team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.roster-team-card,.roster-assign-card{border:1px solid var(--border,#d9e1eb);border-radius:16px;padding:18px;background:#fff;margin-top:12px}
+.roster-team-header,.roster-summary,.roster-player-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.roster-team-header h3,.roster-assign-card h3{margin:0 0 6px}
+.roster-player-grid{display:grid;gap:8px;margin-top:12px}
+.roster-player-card{padding:10px 12px;border-radius:12px;border:1px solid #e1e6eb;background:#f9fbfd}
+.roster-player-card .meta{margin-top:4px}
+.roster-assign-controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.roster-assign-controls select{flex:1;min-width:220px}
+#historyPlayerSearch{min-width:min(100%,280px)}
+#teamRosterContent{padding:4px 0 18px}
+
+.roster-team-rffm{border-top:1px solid #e1e6eb;margin-top:16px;padding-top:16px}
+.roster-team-rffm[hidden]{display:none}
+
+@media(min-width:900px){
+  .players-table th:nth-child(1){width:20%}.players-table th:nth-child(2){width:11%}
+  .players-table th:nth-child(3){width:13%}.players-table th:nth-child(4){width:16%}
+  .players-table th:nth-child(5){width:20%}.players-table th:nth-child(6){width:11%}
+  .players-table th:nth-child(7){width:9%}
+}
+@media(max-width:760px){.roster-team-card,.roster-assign-card{padding:12px}.roster-player-card{align-items:flex-start}}

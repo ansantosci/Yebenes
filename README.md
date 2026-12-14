@@ -1,3 +1,10 @@
+## V96.6.58 - BIGBANG-01 Fichas, Plantillas e Historico
+- Fichas operativas: tramitacion, pendientes, pago, RRMM y filtros por equipo, estado y categoria.
+- Estructura: tercera pestaña de plantilla con altas sin equipo mediante RPC atomica 112, revision e idempotencia; reasignaciones existentes siguen en ficha.
+- Entrenador: Mis plantillas con alcance por equipos asignados y acceso a resultados RFFM, sin economia ni datos clinicos.
+- Historico: consulta de jugadores inactivos e inscripciones pasadas.
+- Guardrails: capacidades activas, RLS/RPC existentes y validacion antes de DEMO.
+
 # V96.6.57 - PERF-01A: trazas opt-in de fases de Fichas (DEVELOP)
 
 - Instrumentacion exclusivamente de diagnostico: activar con `?perf01a_trace=1` en DEVELOP; combinar con `?fichas_fast=1&perf01a_trace=1` para la ruta rapida, siempre bajo las capacidades vigentes.
