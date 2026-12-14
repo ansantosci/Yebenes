@@ -1613,3 +1613,29 @@ button.ghost.small:hover{background:#f0f7fb}
 .roster-facts>div{display:grid;gap:6px;min-width:150px}
 .roster-player-card .status{font-size:11px;max-width:33%;text-align:center}
 @media(max-width:680px){.roster-team-identity,.roster-sport-panel{padding:15px}.roster-sport-tabs{padding:0 6px}.roster-sport-tab{padding:12px 10px}.roster-player-avatar{width:42px;height:42px;flex-basis:42px}.roster-player-card .status{max-width:42%}}
+
+/* V96.6.60 - reusable RFFM-backed sports team fichas, fixtures and history */
+.roster-sport-group{margin-bottom:26px}
+.roster-sport-group-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.roster-sport-group-heading h3{margin:0;flex:1}
+.roster-count{background:#eff4f7;border-radius:20px;padding:5px 12px;color:#294659;font-size:13px;font-weight:700}
+.roster-sport-fixture{display:grid;grid-template-columns:minmax(90px,130px) minmax(0,1fr) minmax(64px,95px) minmax(0,1fr);align-items:center;gap:12px;padding:17px 6px;border-bottom:1px solid #dfe5ec;min-height:78px}
+.roster-fixture-day{font-size:12px;color:#677486;display:flex;flex-direction:column;gap:4px}
+.roster-fixture-day small{font-size:11px}
+.roster-fixture-team{display:flex;gap:12px;align-items:center;min-width:0}
+.roster-fixture-team strong{font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.roster-fixture-home{justify-content:flex-end;text-align:right}
+.roster-fixture-away{justify-content:flex-start}
+.roster-fixture-team .rffm-team-logo{height:30px;width:30px;object-fit:contain;flex:0 0 30px}
+.roster-fixture-score{text-align:center;font-size:19px;color:#132b3b;white-space:nowrap}
+.roster-sport-empty{padding:10px 0}
+.roster-form-overview{display:flex;flex-wrap:wrap;align-items:center;gap:24px}
+.roster-form-sequence{display:flex;flex-wrap:wrap;gap:10px;flex:1}
+.roster-form-match{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:28px;max-width:62px}
+.roster-form-match img{width:24px;height:24px;object-fit:contain}
+.roster-form-match small{font-size:9px;overflow-wrap:anywhere;text-align:center}
+.roster-form-dot{display:grid;place-items:center;width:30px;height:30px;color:white;font-weight:800;border-radius:50%;background:#666}
+.roster-form-dot--V{background:#078442}.roster-form-dot--E{background:#777}.roster-form-dot--D{background:#c52639}
+.roster-form-totals{display:grid;gap:5px;border-left:1px solid #dfe5ec;padding-left:18px;font-size:13px}
+.roster-form-totals b{font-size:18px;margin-right:5px}
+@media(max-width:670px){.roster-sport-fixture{grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);gap:7px}.roster-fixture-day{grid-column:1/-1}.roster-fixture-team strong{font-size:12px}.roster-fixture-score{font-size:15px}.roster-fixture-team .rffm-team-logo{height:24px;width:24px;flex-basis:24px}.roster-form-totals{border-left:0;padding-left:0}}

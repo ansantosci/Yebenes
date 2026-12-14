@@ -1,3 +1,9 @@
+## V96.6.61 - PERF01A plantillas autorizadas y retorno a Estructura
+- Mis plantillas y Estructura > Plantilla: lectura ligera con RPC 111 participacion_autorizada_v1 bajo concesion activa y capacidades; cache exclusivamente en memoria, por perfil, temporada y dia. No cargar todas las fichas federativas para mostrar equipos.
+- Abrir ficha desde Estructura: hidratar exclusivamente el jugador seleccionado con el lector de detalle existente; mantener activa Estructura y, al cerrar, devolver al equipo y su pestana Plantilla.
+- Cache invalidada al asignar jugadores, al solicitar actualizacion y al cambiar de contexto; no se comparten datos entre perfiles. Sin cambios de backend, RPC ni politicas de acceso.
+- Pendiente smoke real DEVELOP con Club/Entrenador y verificacion de comportamiento/permisos.
+
 ## V96.6.58 - BIGBANG-01 Fichas, Plantillas e Historico
 - Fichas operativas: tramitacion, pendientes, pago, RRMM y filtros por equipo, estado y categoria.
 - Estructura: tercera pestaña de plantilla con altas sin equipo mediante RPC atomica 112, revision e idempotencia; reasignaciones existentes siguen en ficha.
@@ -1915,6 +1921,13 @@ La raiz del repositorio debe conservar un unico `README.md`. Los README tecnicos
 - La correccion se aplica a resultados/jornadas, clasificacion y goleadores, no solo a la tarjeta visual.
 - La cache RFFM queda aislada tambien por `equipo_id`; equipos A/B del mismo grupo ya no comparten una misma entrada de cache cuando no tienen `external_team_id`.
 - No hay migracion SQL nueva; backend de esquema permanece en 102. La Edge Function debe desplegarse junto con este candidato.
+
+### V96.6.60 - Vistas deportivas respaldadas por RFFM
+- Mis plantillas: Ficha muestra proximos partidos, ultimos resultados y racha calculada solo cuando existe identificacion fiable del equipo.
+- Resultados: partidos recibidos, clasificacion y goleadores si estan disponibles; Calendario: jornadas presentes en cache RFFM.
+- Estructura > Plantilla: pestanas deportivas compartidas y asignacion existente por RPC, con comprobacion de capacidades.
+- No se inventan dorsales, posiciones, fotografias ni calendarios; sin cambios SQL ni de permisos.
+- Candidata sujeta a validacion real de perfiles, RFFM, visualizacion y accesibilidad.
 
 ### V96.6.59 - Mis plantillas, vista deportiva con pestanas
 - Navegacion por equipos autorizados y pestanas Ficha, Plantilla, Resultados, Calendario.
