@@ -427,7 +427,7 @@ jobs:
            (inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_demo.result == 'success' && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped')) ||
            (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success') ||
-           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success'))) }}
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success')) }}
     uses: ./.github/workflows/pages-multi-environment.yml
     secrets: inherit
 
