@@ -6,10 +6,10 @@ on:
         description: Promotion operation
         required: true
         type: choice
-        options: [DRY_RUN, DEVELOP_PREVIEW, DEVELOP_BACKEND_PREVIEW, DEVELOP_TO_TEST, TEST_TO_DEMO]
+        options: [DRY_RUN, DEVELOP_PREVIEW, DEVELOP_BACKEND_PREVIEW, DEVELOP_TO_TEST, TEST_TO_DEMO, FRONTEND_ONLY_TO_TEST, FRONTEND_ONLY_TO_DEMO, FRONTEND_ONLY_ALL]
         default: DRY_RUN
       confirmation:
-        description: DEVELOP_PREVIEW publishes develop only; DEVELOP_BACKEND_PREVIEW requires DEPLOY_DEVELOP_BACKEND and applies develop backend to TEST without Git promotion; DEVELOP_TO_TEST requires PROMOTE_TO_TEST; TEST_TO_DEMO requires PROMOTE_TO_DEMO.
+        description: Full promotions use PROMOTE_TO_TEST or PROMOTE_TO_DEMO. Frontend-only uses FRONTEND_TO_TEST, FRONTEND_TO_DEMO or FRONTEND_ALL; it rejects any non-frontend delta and skips Supabase contracts.
         required: false
         type: string
 
@@ -37,8 +37,8 @@ jobs:
         shell: bash
         run: |
           case '${{ inputs.mode }}' in
-            DEVELOP_PREVIEW|DEVELOP_BACKEND_PREVIEW|DEVELOP_TO_TEST) echo "ref=develop" >> "$GITHUB_OUTPUT" ;;
-            TEST_TO_DEMO) echo "ref=test" >> "$GITHUB_OUTPUT" ;;
+            DEVELOP_PREVIEW|DEVELOP_BACKEND_PREVIEW|DEVELOP_TO_TEST|FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL) echo "ref=develop" >> "$GITHUB_OUTPUT" ;;
+            TEST_TO_DEMO|FRONTEND_ONLY_TO_DEMO) echo "ref=test" >> "$GITHUB_OUTPUT" ;;
             *) echo "ref=${{ github.ref_name }}" >> "$GITHUB_OUTPUT" ;;
           esac
       - uses: actions/checkout@v5
@@ -50,12 +50,12 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: bash scripts/release/analyze-promotion.sh "$MODE"
       - name: QUAL-03A quality evidence (informative)
-        if: ${{ inputs.mode == 'DRY_RUN' || inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'TEST_TO_DEMO' }}
+        if: ${{ inputs.mode == 'DRY_RUN' || inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'TEST_TO_DEMO' || startsWith(inputs.mode, 'FRONTEND_ONLY_') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
-          QUAL_MODE: ${{ inputs.mode }}
+          QUAL_MODE: ${{ inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && 'TEST_TO_DEMO' || startsWith(inputs.mode, 'FRONTEND_ONLY_') && 'DEVELOP_TO_TEST' || inputs.mode }}
         shell: bash
         run: |
           set +e
@@ -77,7 +77,7 @@ jobs:
           fi
           exit 0
       - name: Upload QUAL-03A evidence
-        if: ${{ always() && (inputs.mode == 'DRY_RUN' || inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'TEST_TO_DEMO') }}
+        if: ${{ always() && (inputs.mode == 'DRY_RUN' || inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'TEST_TO_DEMO' || startsWith(inputs.mode, 'FRONTEND_ONLY_')) }}
         uses: actions/upload-artifact@v6
         with:
           name: qual-03-evidence
@@ -101,8 +101,8 @@ jobs:
           case '${{ inputs.mode }}' in
             DEVELOP_PREVIEW) source=origin/develop; dest=origin/develop; target=DEVELOP; destination_ref=develop ;;
             DEVELOP_BACKEND_PREVIEW) source=origin/develop; dest=origin/test; target=TEST; destination_ref=test ;;
-            DEVELOP_TO_TEST) source=origin/develop; dest=origin/test; target=TEST; destination_ref=test ;;
-            TEST_TO_DEMO) source=origin/test; dest=origin/main; target=DEMO; destination_ref=main ;;
+            DEVELOP_TO_TEST|FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL) source=origin/develop; dest=origin/test; target=TEST; destination_ref=test ;;
+            TEST_TO_DEMO|FRONTEND_ONLY_TO_DEMO) source=origin/test; dest=origin/main; target=DEMO; destination_ref=main ;;
             *) source=origin/develop; dest=origin/test; target=NONE; destination_ref=none ;;
           esac
           frontend=0; edge=0
@@ -120,12 +120,60 @@ jobs:
             echo "- Backend target: $target"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  frontend_only_delta:
+    permissions:
+      contents: read
+    name: Frontend-only - reject backend and infrastructure deltas
+    needs: analyze
+    if: ${{ startsWith(inputs.mode, 'FRONTEND_ONLY_') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && 'test' || 'develop' }}
+          fetch-depth: 0
+      - run: git fetch origin develop test main --prune
+      - name: Validate frontend-only scope before any promotion
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          DEVELOP_TEST_STATUS: ${{ needs.analyze.outputs.develop_test_status }}
+          TEST_DEMO_STATUS: ${{ needs.analyze.outputs.test_main_status }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL)
+              case "$DEVELOP_TEST_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe develop -> test: $DEVELOP_TEST_STATUS"; exit 21;; esac
+              ;;
+          esac
+          case "$MODE" in
+            FRONTEND_ONLY_TO_DEMO|FRONTEND_ONLY_ALL)
+              case "$TEST_DEMO_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe test -> main: $TEST_DEMO_STATUS"; exit 22;; esac
+              ;;
+          esac
+          case "$MODE" in
+            FRONTEND_ONLY_TO_TEST)
+              bash scripts/release/validate-frontend-only-delta.sh origin/test origin/develop
+              ;;
+            FRONTEND_ONLY_TO_DEMO)
+              bash scripts/release/validate-frontend-only-delta.sh origin/main origin/test
+              ;;
+            FRONTEND_ONLY_ALL)
+              bash scripts/release/validate-frontend-only-delta.sh origin/test origin/develop
+              bash scripts/release/validate-frontend-only-delta.sh origin/main origin/test
+              # Checks the entire intended change if TEST is behind DEVELOP.
+              bash scripts/release/validate-frontend-only-delta.sh origin/main origin/develop
+              ;;
+          esac
+
   promote_test:
     permissions:
       contents: write
     name: Promote DEVELOP to TEST
-    needs: analyze
-    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
+    needs: [analyze, frontend_only_delta]
+    if: >-
+      ${{ always() && (inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_ALL') &&
+          (inputs.mode == 'DEVELOP_TO_TEST' || needs.frontend_only_delta.result == 'success') && needs.analyze.result == 'success' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
@@ -137,7 +185,12 @@ jobs:
           ANALYZED_STATUS: ${{ needs.analyze.outputs.develop_test_status }}
         run: |
           set -euo pipefail
-          [ "$CONFIRMATION" = "PROMOTE_TO_TEST" ] || { echo "::error::Type PROMOTE_TO_TEST to confirm."; exit 2; }
+          case '${{ inputs.mode }}' in
+            DEVELOP_TO_TEST) expected=PROMOTE_TO_TEST ;;
+            FRONTEND_ONLY_TO_TEST) expected=FRONTEND_TO_TEST ;;
+            FRONTEND_ONLY_ALL) expected=FRONTEND_ALL ;;
+          esac
+          [ "$CONFIRMATION" = "$expected" ] || { echo "::error::Type $expected to confirm."; exit 2; }
           case "$ANALYZED_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe DEVELOP -> TEST relation: $ANALYZED_STATUS"; exit 3;; esac
       - run: bash scripts/release/validate-frontend-version.sh origin/test origin/develop
       - run: bash scripts/release/promote-branch.sh develop test
@@ -151,8 +204,13 @@ jobs:
     permissions:
       contents: write
     name: Promote TEST to DEMO
-    needs: analyze
-    if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
+    needs: [analyze, frontend_only_delta, promote_test, architecture_test]
+    if: >-
+      ${{ always() && needs.analyze.result == 'success' &&
+          ((inputs.mode == 'TEST_TO_DEMO') ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' &&
+            needs.promote_test.result == 'success' && needs.architecture_test.result == 'success')) }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
@@ -164,7 +222,18 @@ jobs:
           ANALYZED_STATUS: ${{ needs.analyze.outputs.test_main_status }}
         run: |
           set -euo pipefail
-          [ "$CONFIRMATION" = "PROMOTE_TO_DEMO" ] || { echo "::error::Type PROMOTE_TO_DEMO to confirm."; exit 2; }
+          case '${{ inputs.mode }}' in
+            TEST_TO_DEMO) expected=PROMOTE_TO_DEMO ;;
+            FRONTEND_ONLY_TO_DEMO) expected=FRONTEND_TO_DEMO ;;
+            FRONTEND_ONLY_ALL) expected=FRONTEND_ALL ;;
+          esac
+          [ "$CONFIRMATION" = "$expected" ] || { echo "::error::Type $expected to confirm."; exit 2; }
+          if [ '${{ inputs.mode }}' = 'FRONTEND_ONLY_ALL' ]; then
+            # The first promotion has just modified TEST: classify against the new TEST ref.
+            git fetch origin test main --prune
+            ANALYZED_STATUS="$(bash scripts/release/analyze-promotion.sh PAIR test main)"
+            bash scripts/release/validate-frontend-only-delta.sh origin/main origin/test
+          fi
           case "$ANALYZED_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe TEST -> DEMO relation: $ANALYZED_STATUS"; exit 3;; esac
       - run: bash scripts/release/validate-frontend-version.sh origin/main origin/test
       - run: bash scripts/release/promote-branch.sh test main
@@ -265,7 +334,7 @@ jobs:
       id-token: write
     name: Architecture guardrails (TEST)
     needs: [analyze, promote_test]
-    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
+    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_ALL' }}
     uses: ./.github/workflows/architecture-guardrails.yml
     with:
       source_ref: test
@@ -278,6 +347,7 @@ jobs:
       id-token: write
     name: Migrations and contracts (TEST)
     needs: architecture_test
+    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
     uses: ./.github/workflows/supabase-migrations-deploy.yml
     with:
       source_ref: test
@@ -292,7 +362,7 @@ jobs:
       id-token: write
     name: Edge Functions (TEST)
     needs: [analyze, migrations_test]
-    if: ${{ needs.analyze.outputs.edge_changed == '1' }}
+    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.edge_changed == '1' }}
     uses: ./.github/workflows/supabase-test-edge-functions-deploy.yml
     with:
       source_ref: test
@@ -307,7 +377,7 @@ jobs:
       id-token: write
     name: Architecture guardrails (DEMO)
     needs: [analyze, promote_demo]
-    if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
+    if: ${{ inputs.mode == 'TEST_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_ALL' }}
     uses: ./.github/workflows/architecture-guardrails.yml
     with:
       source_ref: main
@@ -320,6 +390,7 @@ jobs:
       id-token: write
     name: Migrations and contracts (DEMO)
     needs: architecture_demo
+    if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
     uses: ./.github/workflows/supabase-migrations-deploy.yml
     with:
       source_ref: main
@@ -335,7 +406,7 @@ jobs:
       id-token: write
     name: Edge Functions (DEMO)
     needs: [analyze, migrations_demo]
-    if: ${{ needs.analyze.outputs.edge_changed == '1' }}
+    if: ${{ inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.edge_changed == '1' }}
     uses: ./.github/workflows/supabase-test-edge-functions-deploy.yml
     with:
       source_ref: main
@@ -349,11 +420,14 @@ jobs:
       pages: write
       id-token: write
     name: Publish frontend (only when changed)
-    needs: [analyze, migrations_test, migrations_demo, edge_test, edge_demo]
+    needs: [analyze, frontend_only_delta, architecture_test, architecture_demo, promote_test, promote_demo, migrations_test, migrations_demo, edge_test, edge_demo]
     if: >-
-      ${{ always() && needs.analyze.outputs.frontend_changed == '1' &&
-          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
-           (inputs.mode == 'TEST_TO_DEMO' && needs.migrations_demo.result == 'success' && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped'))) }}
+      ${{ always() &&
+          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
+           (inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_demo.result == 'success' && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped')) ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success'))) }}
     uses: ./.github/workflows/pages-multi-environment.yml
     secrets: inherit
 
@@ -361,7 +435,7 @@ jobs:
     permissions:
       contents: read
     name: Promotion summary
-    needs: [analyze, frontend_develop_preview, backend_preview_gate, architecture_develop_backend_preview, migrations_develop_backend_preview, edge_develop_backend_preview, promote_test, promote_demo, architecture_test, migrations_test, edge_test, architecture_demo, migrations_demo, edge_demo, frontend]
+    needs: [analyze, frontend_only_delta, frontend_develop_preview, backend_preview_gate, architecture_develop_backend_preview, migrations_develop_backend_preview, edge_develop_backend_preview, promote_test, promote_demo, architecture_test, migrations_test, edge_test, architecture_demo, migrations_demo, edge_demo, frontend]
     if: ${{ always() && inputs.mode != 'DRY_RUN' }}
     runs-on: ubuntu-26.04
     steps:
@@ -369,10 +443,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo '## Promotion V2.5.2 summary' >> "$GITHUB_STEP_SUMMARY"
+          echo '## Promotion V2.7.0 summary' >> "$GITHUB_STEP_SUMMARY"
           echo '- Git promotion: handled by selected operation' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Migrations/contracts: always executed idempotently' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Edge Functions: conditional on source diff' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Migrations/contracts: full promotions only; frontend-only modes skip them' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Edge Functions: full promotions only, conditional on source diff' >> "$GITHUB_STEP_SUMMARY"
           echo '- Frontend/Pages: conditional on frontend diff' >> "$GITHUB_STEP_SUMMARY"
           if [ '${{ inputs.mode }}' = 'DEVELOP_PREVIEW' ]; then
             [ '${{ needs.frontend_develop_preview.result }}' = success ]
@@ -387,9 +461,29 @@ jobs:
             [ '${{ needs.architecture_test.result }}' = success ]
             [ '${{ needs.migrations_test.result }}' = success ]
             echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
-          else
+          elif [ '${{ inputs.mode }}' = 'TEST_TO_DEMO' ]; then
             [ '${{ needs.promote_demo.result }}' = success ]
             [ '${{ needs.architecture_demo.result }}' = success ]
             [ '${{ needs.migrations_demo.result }}' = success ]
             echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            [ '${{ needs.frontend_only_delta.result }}' = success ]
+            case '${{ inputs.mode }}' in
+              FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL)
+                [ '${{ needs.promote_test.result }}' = success ]
+                [ '${{ needs.architecture_test.result }}' = success ]
+                ;;
+            esac
+            case '${{ inputs.mode }}' in
+              FRONTEND_ONLY_TO_DEMO|FRONTEND_ONLY_ALL)
+                [ '${{ needs.promote_demo.result }}' = success ]
+                [ '${{ needs.architecture_demo.result }}' = success ]
+                ;;
+            esac
+            [ '${{ needs.migrations_test.result }}' = skipped ]
+            [ '${{ needs.migrations_demo.result }}' = skipped ]
+            [ '${{ needs.edge_test.result }}' = skipped ]
+            [ '${{ needs.edge_demo.result }}' = skipped ]
+            [ '${{ needs.frontend.result }}' = success ]
+            echo '✅ Frontend-only promotion published. Supabase migrations/contracts and Edge Functions skipped.' >> "$GITHUB_STEP_SUMMARY"
           fi
