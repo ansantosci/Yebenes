@@ -89,6 +89,13 @@ jobs:
             test -s supabase/seed/test-data/scenarios/notifications-v1.sql
             test -s supabase/seed/test-data/scenarios/completo-v1.sql
           fi
+      - name: V290.6 RRMM schema preflight BEFORE reset (fail closed)
+        if: ${{ inputs.action == 'RESET' }}
+        env:
+          DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/datasets/rrmm-outcomes-pre-reset.sql
       - name: Recover TEST database from any DEMO rehearsal residue
         if: ${{ inputs.action == 'RESET' }}
         env:
@@ -163,6 +170,13 @@ jobs:
             exit 1
           fi
           echo 'Protected TEST Auth mappings preserved. New mappings are allowed.'
+      - name: V290.6 RRMM dataset outcome contract
+        if: ${{ inputs.action == 'RESET' }}
+        env:
+          DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v dataset_scope=TEST-S -f supabase/tests/datasets/rrmm-outcomes-contract.sql
       - name: Validate dataset
         if: ${{ inputs.action == 'RESET' }}
         env:

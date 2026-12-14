@@ -1,4 +1,83 @@
-# V96.6.40 - Coordinacion conservadora de cargas de fichas (PERF-01)
+## V96.6.58 - BIGBANG-01 Fichas, Plantillas e Historico
+- Fichas operativas: tramitacion, pendientes, pago, RRMM y filtros por equipo, estado y categoria.
+- Estructura: tercera pestaña de plantilla con altas sin equipo mediante RPC atomica 112, revision e idempotencia; reasignaciones existentes siguen en ficha.
+- Entrenador: Mis plantillas con alcance por equipos asignados y acceso a resultados RFFM, sin economia ni datos clinicos.
+- Historico: consulta de jugadores inactivos e inscripciones pasadas.
+- Guardrails: capacidades activas, RLS/RPC existentes y validacion antes de DEMO.
+
+# V96.6.57 - PERF-01A: trazas opt-in de fases de Fichas (DEVELOP)
+
+- Instrumentacion exclusivamente de diagnostico: activar con `?perf01a_trace=1` en DEVELOP; combinar con `?fichas_fast=1&perf01a_trace=1` para la ruta rapida, siempre bajo las capacidades vigentes.
+- Mensajes de consola `[PERF01A-TRACE]` con tiempo incremental y acumulado por etapa: legacy (consultas por grupo y preparacion), fast (RPC participacion, relaciones y modelo), render (espera de carga, filtrado, tabla DOM, KPI y dos fotogramas de pintura). No se vuelcan datos personales, IDs, JWT ni payloads.
+- Las fases no son duraciones puras de red: incluyen procesamiento y esperas entre checkpoints, y no deben sumarse al temporizador anterior `[PERF01A] fichas-load ms` que permanece intacto. Los dos fotogramas son aproximacion del pintado, no metrica de interactividad.
+- No se agregan consultas ni se modifican RPC, RLS, capacidades, orden/filtros, rutas de carga, datos persistentes o acciones del usuario. Preview rapido continua OFF por defecto; no habilitar en otros entornos.
+- BASE: fotografia DEVELOP 96.6.56, commit `19dd699`. Solo validaciones estaticas locales; falta comprobar trazas y equivalencia real en navegador, permisos, cambios de perfil, QA y tiempos comparables. PERF-01B permanece en observacion.
+
+# V96.6.49 - PERF-01A: equivalencia docsLabel del detalle (DEVELOP)
+
+- V141 en V96.6.48 (Club 2026/2027) PASS_LIST_EQUIVALENCE: 386/386 fichas, 1.470/1.470 requisitos efectivos, 72 casos de filtros, 0 diferencias; tiempo hasta tabla 4.806 ms, una muestra, sin declararlo mejora estable.
+- V142 en V96.6.48: DIFFERENCES_DETAIL en dos de seis muestras, ambas solo `docsLabel`. La ruta heredada devolvia `En revisión` y el helper `fichasDocsLabel` del preview `En revision`. Los datos/documentos/representaciones/economia/fechas restantes de esas muestras coincidieron; categorias no representadas en dataset NO TESTED.
+- Correccion MINIMA: utilizar exactamente `En revisión` en el helper de la ruta ligera, sin modificar estados de BBDD, tratamiento de requisitos, consultas ni controles de autorizacion.
+- PREVIEW OFF por defecto, limitado a DEVELOP con capacidades efectivas. Backend 111, RLS, Edge Functions, SQL, workflows y TEST/DEMO intactos.
+- GATE SIGUIENTE: ejecutar V143, repeticion de V142 ajustada a 96.6.49, y exigir `PASS_DETAIL_EQUIVALENCE_SAMPLED` en las seis muestras disponibles; despues validar ediciones sin guardar, cambio de perfil, concurrencia y QUAL-02/03 antes de cualquier promocion. No equiparar 6 muestras a cobertura completa.
+
+# V96.6.48 - PERF-01A: FICHAS-LISTA-01 preview aislado (DEVELOP)
+
+- V140R en V96.6.47 (Club 2026/2027) fue PASS: 386/386 fichas, 1550 requisitos brutos, 1470/1470 efectivos, 0 diferencias, 72 casos de filtros. Lectura candidata 3649 ms; no equivale aun a tiempo de render integrado.
+- Preview desactivado por defecto. Activar solo en DEVELOP con `window.YEBENES_FICHAS_FAST_PREVIEW=true` desde la consola y volver a abrir Fichas. Se desactiva al recargar la pagina y nunca se persiste.
+- Lista independiente por concesion JWT y capacidades efectivas: RPC 111 y lecturas paralelas necesarias para indicadores, estados, filtros y orden deportivo; requisitos federativos paginados completos, sin limite truncado.
+- `remoteClubPlayers` conserva su contrato heredado para los demas consumidores. La ficha completa de un jugador se obtiene a demanda al abrir su fila; los controles de edicion utilizan el detalle efimero autorizado. Sin duplicar el HTML de filtros/listado ni alterar la ventana canonica.
+- Protecciones: contexto de identidad, concesion, temporada, version/fecha y seriales; publ. atomica; no reemplazar modal con ediciones pendientes; sin caché persistente ni fallback local.
+- Alcance FRONT only: app.js, index.html, version.json, sw.js y README.md. Sin SQL, RLS, Edge, workflows ni promocion.
+- GATES PENDIENTES: smoke real DEVELOP Club (listado/modal/ediciones/cambio perfil), prueba multiusuario, medicion end-to-end, QUAL-02/03 y DRY_RUN; no se declara PASS de esas pruebas.
+
+# V96.6.47 — PERF-01A: corrección de integridad de requisitos federativos (snapshot de Fichas y Familia)
+
+- Corrige la lectura truncada de `requisitos_federativos_inscripcion`: en DEVELOP V96.6.46 solo se veían 951 de 1.470 requisitos efectivos, afectando al progreso documental de 137 jugadores (diagnóstico V136, temporada 2026/2027).
+- Incorpora lectura completa por grupos de hasta 100 inscripciones, con peticiones concurrentes, cuenta exacta, paginación si una partición supera 500 filas, detección de respuestas parciales y duplicados y orden determinista por `created_at,id`.
+- Reutiliza el lector en Fichas y Familia; mantiene inalterados los cálculos, permisos, pantallas, filtros, formularios, RPC backend 111 y workflows. El snapshot de Fichas se publica solo después de comprobar la integridad de la lectura; un fallo no se interpreta como una lista vacía.
+- No activa todavía el preview rápido de Fichas ni el de RRMM. Esta intervención corrige integridad; el rendimiento global de Fichas sigue pendiente de modernizar y medir.
+- PRUEBA OBLIGATORIA en DEVELOP tras auto-preview: repetir V136 con Club y esperar 1.550 requisitos brutos, 1.470 efectivos, 0 faltantes, 0 discrepancias de progreso; revisar Fichas/Familia y comparar las mediciones de carga. Esas cifras son referencias del corte observado, no constantes de código.
+- No altera SQL, Edge Functions, RLS ni YAML. No promocionar a TEST/DEMO sin QUAL-01/02/03 y pruebas reales de integridad, filtros y autorización.
+
+# V96.6.46 — PERF-01A: detalle RRMM independiente y guardas de selección
+
+- El listado rápido RRMM de DEVELOP conserva el preview desactivado por defecto.
+- Abrir una ficha RRMM ya no invoca `loadRemoteClubData()`: lee únicamente los reconocimientos y citas del jugador seleccionado, y las notificaciones de la cita vigente cuando procede.
+- Respuesta inmediata al clic (`Abriendo ficha…`) e invalidación de aperturas obsoletas por clic nuevo, filtro, paginación, cambio de vista o cambio de perfil.
+- Se preservan el modal, históricos, gestión de citas, escritura médica y autorización vigente; los perfiles Entrenador mantienen la ruta anterior.
+- No se cambia backend 111, RLS, migraciones, Edge Functions, workflows ni el orden deportivo de V96.6.45.
+- Pendiente de comprobación en DEVELOP: equivalencia de detalles y guardado, cancelación de clics obsoletos, rendimiento y validación de CI.
+
+# V96.6.45 - PERF-01A: orden deportivo comun en Fichas y RRMM
+
+- Fichas y RRMM (ruta heredada y preview rapido) se ordenan antes de paginar por la misma jerarquia que Resultados RFFM: AFICIONADO, JUVENIL, CADETE, INFANTIL, ALEVÍN, BENJAMÍN, PREBENJAMÍN, DEBUTANTE, VETERANOS; dentro de cada categoria, equipo alfabetico; dentro de cada equipo, nombre y apellidos en castellano. Jugadores inscritos sin equipo, al final de su categoria. La ordenacion tiene desempate estable por identificador.
+- Centraliza la normalizacion de categorias con Resultados sin cambiar su clasificacion ni los datos persistidos. Los filtros y recuentos se mantienen; solo se ordenan las filas de presentacion, antes de paginar.
+- La lectura ligera de RRMM incorpora `equipo_nombre` ya devuelto por backend 111 (sin peticiones nuevas) y conserva el preview desactivado por defecto. Sin modificaciones de SQL, RLS, workflows ni Edge Functions.
+- Pendiente de validar en DEVELOP: orden visual con categorias/equipos, equivalencia entre RRMM antiguo y rapido, filtros, paginacion, modal, perfiles y mejora de rendimiento. No promocionar antes de los controles de calidad y las regresiones.
+
+# V96.6.44 - PERF-01A: RRMM listado independiente en preview seguro (DEVELOP)
+
+- Se incorpora la lectura independiente de RRMM para Club/Administrador autorizado: participacion_autorizada_v1 (backend 111), reconocimientos (solo fechas) y citas programadas (campos de lista). No carga inicialmente los dominios federativo/economico/documental.
+- **La nueva ruta esta DESACTIVADA por defecto**, incluso en DEVELOP. Para la prueba controlada, activar temporalmente en consola `window.YEBENES_RRMM_FAST_PREVIEW=true` y volver a abrir RRMM. Se desactiva al recargar la pagina; nunca se persiste el flag.
+- Los modales y operaciones historicas conservan el cargador completo, bajo demanda al abrir una fila de la ruta nueva. Entrenadores siguen sin acceso a datos clinicos por esta ruta; AUTH-01C permanece como contrato independiente.
+- La lectura medica mantiene identidad, temporada, concesion del perfil, seriales y publicacion atomica, sin alterar remoteClubPlayers ni las migraciones existentes.
+- **Pendiente de validacion en DEVELOP**: igualdad de IDs, orden, indicadores, filtros, modal, cambios de perfil, actualizaciones entre usuarios y latencia. No promocionar ni habilitar por defecto hasta superar los gates.
+- HEAD de partida: develop 1a26c0e. Solo cambian app.js, index.html, version.json, sw.js y README.md; sin cambios en workflow, SQL o RLS.
+
+# V96.6.43 - PERF-01A: aislar relaciones opcionales de snapshot
+
+- Extrae la resolución de relaciones económicas y Cluber del callback de ensamblado.
+- Conserva índices Map, permisos, consultas, orden y semántica de registros.
+- Pendiente QUAL-01/02, validación funcional y medición real en DEVELOP; no promocionar.
+
+# V96.6.43 - PERF-01A: extraccion de indices temporales y reduccion de complejidad
+
+- Extrae la preparacion de indices Map a `buildRemoteClubSnapshotIndexes` sin cambiar consultas, RBAC ni orden de seleccion.
+- Corrige la regresion ciclomática detectada en V96.6.41; pendiente de certificacion QUAL-01/02 en DEVELOP.
+- Conserva el ensamblado de datos y el alcance funcional de la fase A.
+
+# V96.6.41 - Coordinacion conservadora de cargas de fichas (PERF-01)
 
 - Coalescencia de consultas equivalentes en curso para el mismo contexto de identidad, perfil y temporada.
 - Publicacion atomica de datos de jugadores, RRMM y configuracion economica al completar las consultas, evitando vaciar el listado antes de tiempo.
