@@ -1915,3 +1915,10 @@ La raiz del repositorio debe conservar un unico `README.md`. Los README tecnicos
 - La correccion se aplica a resultados/jornadas, clasificacion y goleadores, no solo a la tarjeta visual.
 - La cache RFFM queda aislada tambien por `equipo_id`; equipos A/B del mismo grupo ya no comparten una misma entrada de cache cuando no tienen `external_team_id`.
 - No hay migracion SQL nueva; backend de esquema permanece en 102. La Edge Function debe desplegarse junto con este candidato.
+
+### V96.6.59 - Mis plantillas, vista deportiva con pestanas
+- Navegacion por equipos autorizados y pestanas Ficha, Plantilla, Resultados, Calendario.
+- Plantilla visual con avatar neutro, sin deducir posicion, dorsal o fotografia.
+- Datos RFFM bajo demanda y solo si existe capacidad del perfil activo.
+- Estructura > Plantilla reutiliza el estilo deportivo para filas.
+- Sin modificaciones de backend o autorizacion.

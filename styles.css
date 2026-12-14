@@ -1590,3 +1590,26 @@ button.ghost.small:hover{background:#f0f7fb}
   .players-table th:nth-child(7){width:9%}
 }
 @media(max-width:760px){.roster-team-card,.roster-assign-card{padding:12px}.roster-player-card{align-items:flex-start}}
+
+/* V96.6.59 - shared sports roster presentation, keeping capability-gated data flows. */
+.roster-team-grid:has(.roster-team-card--sport){display:block}
+.roster-team-switch{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.roster-switch-btn,.roster-sport-tab{background:#f4f6f9;border:1px solid #dfe4ea;color:#18324b;border-radius:8px;cursor:pointer;font-weight:700;padding:11px 16px}
+.roster-switch-btn.active,.roster-sport-tab.active{background:#fff;color:#c90032;border-color:#c90032}
+.roster-team-card--sport{padding:0;overflow:hidden;max-width:100%;margin-top:0}
+.roster-team-identity{padding:24px 24px 18px;background:#fff}
+.roster-team-identity h2{margin:6px 0;font-size:clamp(23px,3vw,34px)}
+.roster-sport-tabs{display:flex;flex-wrap:wrap;gap:3px;padding:0 20px;border-bottom:1px solid #d7dce4}
+.roster-sport-tab{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:14px 18px;color:#465467}
+.roster-sport-tab.active{border:0;border-bottom:3px solid #d40030;border-radius:0;color:#c90032;background:transparent}
+.roster-sport-panel{padding:24px;min-height:160px}
+.roster-sport-group h3{margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #cbd2da;letter-spacing:.04em;text-transform:uppercase;font-size:15px}
+.roster-player-grid--sport{margin-top:12px;gap:0}
+.roster-player-grid--sport .roster-player-card{border:0;border-bottom:1px solid #e0e5eb;border-radius:0;background:#fff;padding:12px 4px;flex-wrap:nowrap}
+.roster-player-avatar{width:52px;height:52px;flex:0 0 52px;border-radius:50%;display:grid;place-items:center;background:#e8eef5;color:#145276;font-weight:800;border:1px solid #d8e1eb}
+.roster-player-copy{flex:1;min-width:0;display:grid;gap:4px}
+.roster-player-copy small{color:#697688}
+.roster-facts{display:flex;flex-wrap:wrap;gap:24px}
+.roster-facts>div{display:grid;gap:6px;min-width:150px}
+.roster-player-card .status{font-size:11px;max-width:33%;text-align:center}
+@media(max-width:680px){.roster-team-identity,.roster-sport-panel{padding:15px}.roster-sport-tabs{padding:0 6px}.roster-sport-tab{padding:12px 10px}.roster-player-avatar{width:42px;height:42px;flex-basis:42px}.roster-player-card .status{max-width:42%}}
