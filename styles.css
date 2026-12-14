@@ -1506,3 +1506,87 @@ button.ghost.small:hover{background:#f0f7fb}
 #accountProfileModal.modal-ui-shell #accountPasswordForm{padding:0;margin:0;max-height:none;overflow:visible;display:block}
 #accountProfileModal.modal-ui-shell .entity-tab-panel{min-width:0}
 @media(max-width:720px){#accountProfileModal.modal-ui-shell[open]{width:calc(100vw - 12px)}#accountProfileModal.modal-ui-shell .account-tabs{padding:10px 16px}}
+
+/* V96.6.52: RRMM composes the existing ModalUI shell sizing/scroll behavior.
+   The tabs and heading stay visible; only the active panel scrolls. */
+#medicalModal[open]{
+  max-height:calc(100dvh - 24px);
+  overflow:hidden;
+}
+#medicalModal[open] > #medicalForm{
+  display:grid;
+  grid-template-rows:auto auto auto minmax(0,1fr);
+  height:auto;
+  max-height:calc(100dvh - 24px);
+  min-height:0;
+  overflow:hidden;
+  padding:0;
+}
+#medicalModal[open] > #medicalForm > .modal-head{
+  padding:18px 22px 10px;
+  min-width:0;
+}
+#medicalModal[open] > #medicalForm > .medical-tabs{
+  position:relative;
+  top:auto;
+  margin:0;
+  padding:8px 22px 12px;
+  min-width:0;
+}
+#medicalModal[open] > #medicalForm > .entity-tab-panel.active{
+  grid-row:4;
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  max-height:calc(100dvh - 215px);
+  overscroll-behavior:contain;
+  padding:18px 22px 28px;
+}
+#medicalModal #medicalFeedbackSlot[hidden]{display:none!important}
+#medicalModal #medicalFeedbackSlot:not([hidden]){padding:0 22px}
+#medicalModal #medicalSaveFeedback:not([hidden]){margin-bottom:8px}
+#medicalModal #medicalAppointmentActions{display:flex;align-items:stretch;gap:8px}
+#medicalModal #medicalAppointmentActions button{min-height:44px;min-width:145px;margin-top:0}
+#medicalModal #medicalAppointmentActions .appointment-cancel{min-width:145px}
+@media(max-width:640px){#medicalModal #medicalAppointmentActions{flex-wrap:wrap}#medicalModal #medicalAppointmentActions button{flex:1 1 155px}}
+#medicalModal #medicalRecognitionEditor > .modal-actions{
+  position:sticky;
+  bottom:-28px;
+  z-index:4;
+  background:#fff;
+  padding:12px 0 16px;
+  border-top:1px solid #e8edf1;
+}
+@media (max-width:720px){
+  #medicalModal[open]{max-height:calc(100dvh - 12px)}
+  #medicalModal[open] > #medicalForm{height:auto;max-height:calc(100dvh - 12px)}
+  #medicalModal[open] > #medicalForm > .modal-head{padding:14px 16px 8px}
+  #medicalModal[open] > #medicalForm > .medical-tabs{padding:8px 16px 10px}
+  #medicalModal[open] > #medicalForm > .entity-tab-panel.active{max-height:calc(100dvh - 185px);padding:14px 16px 24px}
+  #medicalModal #medicalFeedbackSlot:not([hidden]){padding:0 16px}
+  #medicalModal #medicalRecognitionEditor > .modal-actions{bottom:-24px;flex-wrap:wrap}
+}
+
+/* BIGBANG-01: roster and operational fichas components (shared app semantics). */
+.roster-team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.roster-team-card,.roster-assign-card{border:1px solid var(--border,#d9e1eb);border-radius:16px;padding:18px;background:#fff;margin-top:12px}
+.roster-team-header,.roster-summary,.roster-player-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.roster-team-header h3,.roster-assign-card h3{margin:0 0 6px}
+.roster-player-grid{display:grid;gap:8px;margin-top:12px}
+.roster-player-card{padding:10px 12px;border-radius:12px;border:1px solid #e1e6eb;background:#f9fbfd}
+.roster-player-card .meta{margin-top:4px}
+.roster-assign-controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.roster-assign-controls select{flex:1;min-width:220px}
+#historyPlayerSearch{min-width:min(100%,280px)}
+#teamRosterContent{padding:4px 0 18px}
+
+.roster-team-rffm{border-top:1px solid #e1e6eb;margin-top:16px;padding-top:16px}
+.roster-team-rffm[hidden]{display:none}
+
+@media(min-width:900px){
+  .players-table th:nth-child(1){width:20%}.players-table th:nth-child(2){width:11%}
+  .players-table th:nth-child(3){width:13%}.players-table th:nth-child(4){width:16%}
+  .players-table th:nth-child(5){width:20%}.players-table th:nth-child(6){width:11%}
+  .players-table th:nth-child(7){width:9%}
+}
+@media(max-width:760px){.roster-team-card,.roster-assign-card{padding:12px}.roster-player-card{align-items:flex-start}}

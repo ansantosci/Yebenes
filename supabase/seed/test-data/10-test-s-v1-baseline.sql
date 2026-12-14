@@ -360,12 +360,26 @@ where s.inscripcion_id=c.inscripcion_id;
 
 -- RRMM matrix on first 10 players, relative to load date to preserve semantic states.
 with p as (select e.codigo,g,row_number() over(order by e.codigo,g)n from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa' order by e.codigo,g limit 10)
-insert into public.reconocimientos_medicos(id,jugador_id,persona_id,fecha_reconocimiento,fecha_valido_hasta,centro_medico,observaciones)
+insert into public.reconocimientos_medicos(id,jugador_id,persona_id,fecha_reconocimiento,fecha_valido_hasta,centro_medico,observaciones,resultado)
 select private.test_uuid('rrmm:'||codigo||':'||g),private.test_s_player_id(codigo,g),private.test_s_player_person_id(codigo,g),current_date-400,
  case n when 1 then current_date+200 when 2 then current_date+80 when 3 then current_date+20 when 4 then current_date-10 else current_date+300 end,
- 'Centro Medico TEST','TEST-S RRMM' from p where n<=5
-on conflict(id) do update set fecha_valido_hasta=excluded.fecha_valido_hasta;
+ 'Centro Medico TEST','TEST-S RRMM','superado' from p where n<=5
+on conflict(id) do update set fecha_reconocimiento=excluded.fecha_reconocimiento,fecha_valido_hasta=excluded.fecha_valido_hasta,resultado=excluded.resultado;
 insert into private.test_dataset_entities select 'TEST-S','reconocimientos_medicos',private.test_uuid('rrmm:'||codigo||':'||g),now() from (select e.codigo,g,row_number() over(order by e.codigo,g)n from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa')x where n<=5 on conflict do nothing;
+
+-- V290.6 RESULTADO RRMM: dos secuencias deterministas para probar precedencia temporal.
+-- n=1: positivo vigente anterior + negativo mas reciente => NO APTO.
+-- n=2: negativo anterior + positivo vigente posterior => APTO.
+with p as (select e.codigo,g,row_number() over(order by e.codigo,g)n from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa' order by e.codigo,g limit 2)
+insert into public.reconocimientos_medicos(id,jugador_id,persona_id,fecha_reconocimiento,fecha_valido_hasta,centro_medico,observaciones,resultado)
+select private.test_uuid('rrmm:outcome:'||codigo||':'||g),private.test_s_player_id(codigo,g),private.test_s_player_person_id(codigo,g),
+ case n when 1 then current_date-10 else current_date-450 end,
+ case n when 1 then current_date-10 else current_date-450 end,
+ 'Centro Medico TEST','TEST-S precedencia resultado','no_superado' from p
+on conflict(id) do update set fecha_reconocimiento=excluded.fecha_reconocimiento,fecha_valido_hasta=excluded.fecha_valido_hasta,resultado=excluded.resultado;
+insert into private.test_dataset_entities(dataset_id,table_name,entity_id,created_at)
+select 'TEST-S','reconocimientos_medicos',private.test_uuid('rrmm:outcome:'||codigo||':'||g),now() from (select e.codigo,g,row_number() over(order by e.codigo,g)n from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa' order by e.codigo,g limit 2) p
+on conflict do nothing;
 
 -- Citas: future, past-pending, cancelled, no-show.
 with p as (select e.codigo,g,row_number() over(order by e.codigo,g)n from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa' order by e.codigo,g limit 10)
