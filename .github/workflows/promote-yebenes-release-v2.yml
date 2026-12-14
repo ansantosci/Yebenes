@@ -334,7 +334,7 @@ jobs:
       id-token: write
     name: Architecture guardrails (TEST)
     needs: [analyze, promote_test]
-    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_ALL' }}
+    if: ${{ always() && needs.promote_test.result == 'success' && (inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_ALL') }}
     uses: ./.github/workflows/architecture-guardrails.yml
     with:
       source_ref: test
@@ -347,7 +347,7 @@ jobs:
       id-token: write
     name: Migrations and contracts (TEST)
     needs: architecture_test
-    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' }}
+    if: ${{ always() && inputs.mode == 'DEVELOP_TO_TEST' && needs.architecture_test.result == 'success' }}
     uses: ./.github/workflows/supabase-migrations-deploy.yml
     with:
       source_ref: test
@@ -362,7 +362,7 @@ jobs:
       id-token: write
     name: Edge Functions (TEST)
     needs: [analyze, migrations_test]
-    if: ${{ inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.edge_changed == '1' }}
+    if: ${{ always() && inputs.mode == 'DEVELOP_TO_TEST' && needs.migrations_test.result == 'success' && needs.analyze.outputs.edge_changed == '1' }}
     uses: ./.github/workflows/supabase-test-edge-functions-deploy.yml
     with:
       source_ref: test
@@ -377,7 +377,7 @@ jobs:
       id-token: write
     name: Architecture guardrails (DEMO)
     needs: [analyze, promote_demo]
-    if: ${{ inputs.mode == 'TEST_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_ALL' }}
+    if: ${{ always() && needs.promote_demo.result == 'success' && (inputs.mode == 'TEST_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_ALL') }}
     uses: ./.github/workflows/architecture-guardrails.yml
     with:
       source_ref: main
@@ -390,7 +390,7 @@ jobs:
       id-token: write
     name: Migrations and contracts (DEMO)
     needs: architecture_demo
-    if: ${{ inputs.mode == 'TEST_TO_DEMO' }}
+    if: ${{ always() && inputs.mode == 'TEST_TO_DEMO' && needs.architecture_demo.result == 'success' }}
     uses: ./.github/workflows/supabase-migrations-deploy.yml
     with:
       source_ref: main
@@ -406,7 +406,7 @@ jobs:
       id-token: write
     name: Edge Functions (DEMO)
     needs: [analyze, migrations_demo]
-    if: ${{ inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.edge_changed == '1' }}
+    if: ${{ always() && inputs.mode == 'TEST_TO_DEMO' && needs.migrations_demo.result == 'success' && needs.analyze.outputs.edge_changed == '1' }}
     uses: ./.github/workflows/supabase-test-edge-functions-deploy.yml
     with:
       source_ref: main
@@ -443,7 +443,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo '## Promotion V2.7.0 summary' >> "$GITHUB_STEP_SUMMARY"
+          echo '## Promotion V2.7.2 summary' >> "$GITHUB_STEP_SUMMARY"
           echo '- Git promotion: handled by selected operation' >> "$GITHUB_STEP_SUMMARY"
           echo '- Migrations/contracts: full promotions only; frontend-only modes skip them' >> "$GITHUB_STEP_SUMMARY"
           echo '- Edge Functions: full promotions only, conditional on source diff' >> "$GITHUB_STEP_SUMMARY"
