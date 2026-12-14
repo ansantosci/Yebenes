@@ -1,3 +1,11 @@
+# V96.6.57 - PERF-01A: trazas opt-in de fases de Fichas (DEVELOP)
+
+- Instrumentacion exclusivamente de diagnostico: activar con `?perf01a_trace=1` en DEVELOP; combinar con `?fichas_fast=1&perf01a_trace=1` para la ruta rapida, siempre bajo las capacidades vigentes.
+- Mensajes de consola `[PERF01A-TRACE]` con tiempo incremental y acumulado por etapa: legacy (consultas por grupo y preparacion), fast (RPC participacion, relaciones y modelo), render (espera de carga, filtrado, tabla DOM, KPI y dos fotogramas de pintura). No se vuelcan datos personales, IDs, JWT ni payloads.
+- Las fases no son duraciones puras de red: incluyen procesamiento y esperas entre checkpoints, y no deben sumarse al temporizador anterior `[PERF01A] fichas-load ms` que permanece intacto. Los dos fotogramas son aproximacion del pintado, no metrica de interactividad.
+- No se agregan consultas ni se modifican RPC, RLS, capacidades, orden/filtros, rutas de carga, datos persistentes o acciones del usuario. Preview rapido continua OFF por defecto; no habilitar en otros entornos.
+- BASE: fotografia DEVELOP 96.6.56, commit `19dd699`. Solo validaciones estaticas locales; falta comprobar trazas y equivalencia real en navegador, permisos, cambios de perfil, QA y tiempos comparables. PERF-01B permanece en observacion.
+
 # V96.6.49 - PERF-01A: equivalencia docsLabel del detalle (DEVELOP)
 
 - V141 en V96.6.48 (Club 2026/2027) PASS_LIST_EQUIVALENCE: 386/386 fichas, 1.470/1.470 requisitos efectivos, 72 casos de filtros, 0 diferencias; tiempo hasta tabla 4.806 ms, una muestra, sin declararlo mejora estable.

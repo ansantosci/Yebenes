@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.56';
+const APP_VERSION='96.6.57';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1452,6 +1452,20 @@ async function requestNewFederationVersion(v,reqId){
   if(!confirm('¿Solicitar una nueva versión de este documento validado? La versión actual seguirá conservada hasta que la familia aporte la nueva.'))return;
   try{const {error}=await sb.rpc('solicitar_nueva_version_requisito',{p_requisito_id:reqId,p_motivo:reason.trim()});if(error)throw error;await renderRemoteClub();await openRemoteAdminPlayer(v.id)}catch(err){alert(`No se ha podido solicitar una nueva versión: ${err.message||err}`)}
 }
+// PERF-01A diagnostic: explicit DEVELOP opt-in; phase timings only (no identifiers or payloads).
+const PERF01A_TRACE=window.YEBENES_ENVIRONMENT==='develop'&&new URLSearchParams(location.search).get('perf01a_trace')==='1';
+function perf01aCheckpoint(trace,label){
+  if(!trace)return;
+  const now=performance.now();
+  console.info('[PERF01A-TRACE]',trace.mode,label,Math.round(now-trace.last)+'ms',
+    'elapsed='+Math.round(now-trace.start)+'ms');
+  trace.last=now;
+}
+function perf01aStart(mode){
+  if(!PERF01A_TRACE)return null;
+  const now=performance.now();return {mode,start:now,last:now};
+}
+
 // PERF-01: coalesce equivalent in-flight reads without exposing partially loaded state.
 let clubLoadInFlight=null;
 let clubLoadSerial=0;
@@ -1493,6 +1507,7 @@ function resolveRemoteClubSnapshotRelations({ins,assignment,rep,playerId,economi
 }
 
 async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
+  const perfTrace=perf01aStart('legacy');
   const loadGeneration=identityContextGeneration,loadRole=currentRole;
   if(!sb||!currentUser||!canAny('players.read_all','players.read_assigned','medical.read_all','medical.read_assigned'))return remoteClubPlayers;
   if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;
@@ -1503,7 +1518,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   }
   const season=dbActiveSeason();if(!season)return remoteClubPlayers;
   const {data:insRows,error:insErr}=await sb.from('inscripciones').select('id,jugador_id,temporada_id,categoria_id,fecha_solicitud,estado,observaciones,documento_identidad_usado_id,representacion_usada_id').eq('temporada_id',season.id);
-  if(insErr)throw insErr;
+  if(insErr)throw insErr;perf01aCheckpoint(perfTrace,'inscripciones');
   const playerIds=[...new Set((insRows||[]).map(x=>x.jugador_id))];
   if(!playerIds.length){
     if(loadKey===clubLoadContextKey()&&loadSerial===clubLoadSerial){
@@ -1511,7 +1526,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
     }
     return remoteClubPlayers;
   }
-  const {data:playerRows,error:pErr}=await sb.from('jugadores').select('id,persona_id,activo,fecha_alta,fecha_baja,motivo_baja').in('id',playerIds);if(pErr)throw pErr;
+  const {data:playerRows,error:pErr}=await sb.from('jugadores').select('id,persona_id,activo,fecha_alta,fecha_baja,motivo_baja').in('id',playerIds);if(pErr)throw pErr;perf01aCheckpoint(perfTrace,'jugadores');
   const personIds=[...new Set((playerRows||[]).map(x=>x.persona_id))];
   let personRows=[];
   const assignedIdentityOnly=!can('players.read_all')&&can('players.read_assigned');
@@ -1524,20 +1539,24 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
     if(error)throw error;
     personRows=data||[];
   }
+  perf01aCheckpoint(perfTrace,'identidad_personas');
   let clubIdentityRows=[];if(personIds.length&&can('players.manage')){const ir=await sb.from('documentos_identidad').select('persona_id,tipo,numero,es_principal,activo,created_at').in('persona_id',personIds).eq('activo',true).order('created_at',{ascending:false});if(!ir.error)clubIdentityRows=ir.data||[];}
-  const {data:repRows,error:repErr}=await sb.from('representaciones_jugador').select('id,jugador_id,representante_persona_id,fecha_desde,fecha_hasta,motivo_alta,motivo_fin,excepcion_representacion_adulto').in('jugador_id',playerIds);if(repErr)throw repErr;
+  const {data:repRows,error:repErr}=await sb.from('representaciones_jugador').select('id,jugador_id,representante_persona_id,fecha_desde,fecha_hasta,motivo_alta,motivo_fin,excepcion_representacion_adulto').in('jugador_id',playerIds);if(repErr)throw repErr;perf01aCheckpoint(perfTrace,'representaciones');
   const repPersonIds=[...new Set((repRows||[]).map(x=>x.representante_persona_id).filter(Boolean))];
   const {data:repPersons,error:repPersonErr}=repPersonIds.length&&can('players.manage')?await sb.from('personas').select('id,nombre,primer_apellido,segundo_apellido').in('id',repPersonIds):{data:[],error:null};if(repPersonErr)throw repPersonErr;
+  perf01aCheckpoint(perfTrace,'representantes');
   const insIds=(insRows||[]).map(x=>x.id);
-  const {data:assignRows,error:aErr}=insIds.length?await sb.from('asignaciones_jugador_equipo').select('id,inscripcion_id,equipo_id,fecha_desde,fecha_hasta,motivo_cambio').in('inscripcion_id',insIds):{data:[],error:null};if(aErr)throw aErr;
+  const {data:assignRows,error:aErr}=insIds.length?await sb.from('asignaciones_jugador_equipo').select('id,inscripcion_id,equipo_id,fecha_desde,fecha_hasta,motivo_cambio').in('inscripcion_id',insIds):{data:[],error:null};if(aErr)throw aErr;perf01aCheckpoint(perfTrace,'asignaciones');
   const reqRows=await loadCompleteRemoteFederationRequirements(insIds);
-  const {data:fedDocRows,error:fedDocErr}=insIds.length?await sb.from('documentos_federativos').select('id,requisito_id,inscripcion_id,storage_path,nombre_original,mime_type,subtipo,estado,motivo_rechazo,aportado_at,revisado_at').in('inscripcion_id',insIds).order('aportado_at',{ascending:false}):{data:[],error:null};if(fedDocErr)throw fedDocErr;
-  const {data:medicalRows,error:mErr}=await sb.from('reconocimientos_medicos').select(['admin','club'].includes(currentRole)?'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,resultado,centro_medico,observaciones,created_at':'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,centro_medico,observaciones,created_at').in('jugador_id',playerIds).order('fecha_reconocimiento',{ascending:false});if(mErr)throw mErr;
+  perf01aCheckpoint(perfTrace,'requisitos');
+  const {data:fedDocRows,error:fedDocErr}=insIds.length?await sb.from('documentos_federativos').select('id,requisito_id,inscripcion_id,storage_path,nombre_original,mime_type,subtipo,estado,motivo_rechazo,aportado_at,revisado_at').in('inscripcion_id',insIds).order('aportado_at',{ascending:false}):{data:[],error:null};if(fedDocErr)throw fedDocErr;perf01aCheckpoint(perfTrace,'documentos_federativos');
+  const {data:medicalRows,error:mErr}=await sb.from('reconocimientos_medicos').select(['admin','club'].includes(currentRole)?'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,resultado,centro_medico,observaciones,created_at':'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,centro_medico,observaciones,created_at').in('jugador_id',playerIds).order('fecha_reconocimiento',{ascending:false});if(mErr)throw mErr;perf01aCheckpoint(perfTrace,'reconocimientos');
   if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;
   const loadedMedicalRows=medicalRows||[];
-  const {data:appointmentRows,error:apptErr}=await sb.from('citas_reconocimiento_medico').select('id,jugador_id,fecha_hora,lugar,direccion,indicaciones,estado,comunicada_at,created_at,updated_at').in('jugador_id',playerIds).order('fecha_hora',{ascending:false});if(apptErr)throw apptErr;if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;const loadedMedicalAppointments=appointmentRows||[];
+  const {data:appointmentRows,error:apptErr}=await sb.from('citas_reconocimiento_medico').select('id,jugador_id,fecha_hora,lugar,direccion,indicaciones,estado,comunicada_at,created_at,updated_at').in('jugador_id',playerIds).order('fecha_hora',{ascending:false});if(apptErr)throw apptErr;if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;const loadedMedicalAppointments=appointmentRows||[];perf01aCheckpoint(perfTrace,'citas');
   const appointmentIds=(appointmentRows||[]).map(x=>x.id);let notificationRows=[];
   if(appointmentIds.length&&can('medical.manage')){const nr=await sb.from('notificaciones_salida').select('id,cita_id,destinatario_tipo,destinatario_email,estado,intentos,enviado_at,ultimo_error,created_at').in('cita_id',appointmentIds).order('created_at',{ascending:false});if(!nr.error)notificationRows=nr.data||[];}
+  perf01aCheckpoint(perfTrace,'notificaciones');
   let economicRows=[],paymentRows=[],clubberRows=[],economicConfigRows=[];
   if(can('players.manage')&&insIds.length){
     const [er,pr,cr]=await Promise.all([
@@ -1548,6 +1567,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
     if(er.error)throw er.error;if(pr.error)throw pr.error;if(cr.error)throw cr.error;economicRows=er.data||[];paymentRows=pr.data||[];economicConfigRows=cr.data||[];
     const vr=await sb.from('vinculos_clubber').select('id,tipo,persona_id,jugador_id,clubber_id,activo').eq('activo',true);if(!vr.error)clubberRows=vr.data||[];
   }
+  perf01aCheckpoint(perfTrace,'economia_y_clubber');
   const clubIdentityByPerson=new Map();for(const d of clubIdentityRows){if(!clubIdentityByPerson.has(d.persona_id)||d.es_principal)clubIdentityByPerson.set(d.persona_id,d)}
   const personsById=new Map((personRows||[]).map(x=>[x.id,x])),repPersonsById=new Map((repPersons||[]).map(x=>[x.id,x])),insByPlayer=new Map((insRows||[]).map(x=>[x.jugador_id,x]));
   const {repByPlayer,assignByInscription,reqByInscription,fedDocsByInscription,medicalByPlayer,appointmentsByPlayer,notificationsByAppointment,paymentsByInscription,teamById,economicByInscription,economicConfigByTeam,clubberByPlayer,clubberByTutor}=buildRemoteClubSnapshotIndexes({repRows,assignRows,reqRows,fedDocRows,medicalRows,appointmentRows,notificationRows,paymentRows,dbTeams,economicRows,economicConfigRows,clubberRows});
@@ -1563,6 +1583,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
     const latestRemoteMedical=medicalsForPlayer[0]||null;
     const appointments=(appointmentsByPlayer.get(p.id)||[]).slice().sort((a,b)=>String(b.fecha_hora||'').localeCompare(String(a.fecha_hora||'')));const appointment=appointments.find(a=>a.estado==='programada')||null;const appointmentNotifications=appointment?(notificationsByAppointment.get(appointment.id)||[]):[];const {economic,economicConfig,payments,clubberPlayer,clubberTutor}=resolveRemoteClubSnapshotRelations({ins,assignment,rep,playerId:p.id,economicByInscription,economicConfigByTeam,paymentsByInscription,clubberByPlayer,clubberByTutor});const identity=clubIdentityByPerson.get(p.persona_id)||null;return {id:p.id,personId:p.persona_id,name:[person.nombre,person.primer_apellido,person.segundo_apellido].filter(Boolean).join(' '),birth:person.fecha_nacimiento||'',playerEmail:person.email_contacto||'',playerPhone:person.telefono||'',childDocumentType:identity?.tipo||'',childDocumentNumber:identity?.numero||'',active:p.activo!==false,inscription:ins,categoryName:ins?dbCategoryName(ins.categoria_id):'—',representation:rep,representationHistory,tutorName:assignedIdentityOnly?'—':(repPerson?[repPerson.nombre,repPerson.primer_apellido,repPerson.segundo_apellido].filter(Boolean).join(' '):(person.fecha_nacimiento&&ageOn(person.fecha_nacimiento)>=18?'Autorrepresentación':'Sin representante')),assignment,teamName:team?.name||'Sin equipo',requirements,fedDocs,docsLabel:docsComplete?'Completa':requirements.some(r=>r.estado==='rechazado'||r.estado==='nueva_version_solicitada')?'Revisar':requirements.some(r=>['aportado','declarado_realizado'].includes(r.estado))?'En revisión':'Pendiente',medicals:medicalsForPlayer,medical:latestRemoteMedical,appointments,appointment,appointmentNotifications,economic,economicConfig,payments,clubberPlayer,clubberTutor};
   });
+  perf01aCheckpoint(perfTrace,'preparacion_modelo');
   if(loadGeneration!==identityContextGeneration||loadRole!==currentRole)return remoteClubPlayers;
   let scopedClubPlayers=loadedClubPlayers;
   const canReadAllPlayers=can('players.read_all');
@@ -1580,6 +1601,7 @@ async function loadRemoteClubDataSnapshot(loadKey,loadSerial){
   remoteMedicalAppointments=loadedMedicalAppointments;
   if(can('players.manage'))dbEconomicConfigs=economicConfigRows;
   remoteClubPlayers=scopedClubPlayers;
+  perf01aCheckpoint(perfTrace,'publicacion_snapshot');
   return remoteClubPlayers;
 }
 
@@ -1677,18 +1699,21 @@ async function fichasReadListRelations(part,season){
     economics:fichasFirstBy(economics,'inscripcion_id'),configs:fichasFirstBy(configs,'equipo_id')};
 }
 async function loadFastFichasListSnapshot(key,serial){
+  const perfTrace=perf01aStart('fast-preview');
   const season=dbActiveSeason(),grantId=activeProfileForRole()?.grantId;
   if(!sb||!season||!grantId||!canUseFastFichas())return null;
   const {data:participation,error}=await sb.rpc('participacion_autorizada_v1',{
     p_temporada_id:season.id,p_persona_rol_id:grantId
   });
-  if(error)throw error;
+  if(error)throw error;perf01aCheckpoint(perfTrace,'rpc_participaciones');
   if(!fichasListReadCurrent(key,serial))return null;
   const part=participation||[];
   if(!part.length){fichasListSnapshot={key,rows:[]};return fichasListSnapshot}
   const relations=await fichasReadListRelations(part,season);
+  perf01aCheckpoint(perfTrace,'relaciones');
   if(!fichasListReadCurrent(key,serial))return null;
   fichasListSnapshot={key,rows:part.map(p=>fichasBuildListRow(p,relations))};
+  perf01aCheckpoint(perfTrace,'preparacion_modelo');
   return fichasListSnapshot;
 }
 
@@ -1816,10 +1841,11 @@ async function openFastFichasDetail(id){
 }
 async function renderRemoteClub(options={}){
   const silent=Boolean(options?.silent),refresh=options?.refresh!==false,useFast=canUseFastFichas();
+  const perfRenderTrace=perf01aStart(useFast?'fast-preview-render':'legacy-render');
   const renderContext=useFast?fichasListContextKey():clubLoadContextKey(),renderSerial=++clubRenderSerial;
   if(refresh&&!silent)$('#adminTable').innerHTML='<tr><td colspan="10">Cargando fichas desde Supabase…</td></tr>';
   try{
-    if(refresh){const t0=performance.now();if(useFast){await loadFastFichasList();fichasDetailStale=true}else await loadRemoteClubData();console.info('[PERF01A] fichas-load ms',Math.round(performance.now()-t0),'mode='+(useFast?'fast-preview':'legacy'));if(renderContext!==(useFast?fichasListContextKey():clubLoadContextKey())||renderSerial!==clubRenderSerial)return;markListMetric('club','remoteRefreshes')}
+    if(refresh){const t0=performance.now();if(useFast){await loadFastFichasList();fichasDetailStale=true}else await loadRemoteClubData();console.info('[PERF01A] fichas-load ms',Math.round(performance.now()-t0),'mode='+(useFast?'fast-preview':'legacy'));if(renderContext!==(useFast?fichasListContextKey():clubLoadContextKey())||renderSerial!==clubRenderSerial)return;markListMetric('club','remoteRefreshes');perf01aCheckpoint(perfRenderTrace,'await_cargador')}
     if(renderContext!==(useFast?fichasListContextKey():clubLoadContextKey())||renderSerial!==clubRenderSerial)return;
     if(useFast&&activeClubViewId()!=='clubView')return;
     const listPlayers=useFast?fichasListSnapshot?.rows||[]:remoteClubPlayers;
@@ -1827,12 +1853,16 @@ async function renderRemoteClub(options={}){
     const catSel=$('#clubCategoryFilter');if(catSel){const prev=catSel.value||'all';catSel.innerHTML='<option value="all">Todas las categorías</option>'+dbCategories.filter(c=>c.active).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');if([...catSel.options].some(o=>o.value===prev))catSel.value=prev}
     const q=$('#searchInput').value.trim().toLowerCase(),f=$('#statusFilter').value,cf=$('#clubCategoryFilter')?.value||'all',af=$('#clubActiveFilter')?.value||'active';
     const rows=listPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const statusGroup=readiness.isReady?'complete':'pending';const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&(['pendiente_revision_inicial','devuelta_familia'].includes(v.inscription?.estado)||(v.requirements||[]).some(r=>['aportado','declarado_realizado'].includes(r.estado))))||(clubQuickFilter==='medical90'&&remoteMedicalEvaluation(v).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&(f==='all'||statusGroup===f)&&(cf==='all'||v.inscription?.categoria_id===cf)&&(af==='all'||(af==='active')===v.active)&&v.name.toLowerCase().includes(q)});
+    perf01aCheckpoint(perfRenderTrace,'filtrado_indicadores');
     const sortedRows=sportingListSort(rows,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
     const pageRows=pagedRows('club',sortedRows);
     $('#adminTable').innerHTML=pageRows.items.length?pageRows.items.map(v=>`<tr class="admin-row ${!v.active?'inactive-row':''}" data-id="${esc(v.id)}" tabindex="0"><td><strong>${esc(v.name)}</strong>${!v.active?'<div class="meta inactive-note">Jugador inactivo</div>':''}${v.inscription?.estado==='devuelta_familia'?`<div class="meta return-note">${remotePlayerIsAdult(v)&&!v.representation?'Correcciones solicitadas al jugador':'Devuelto a familia'}</div>`:''}</td><td>${esc(v.tutorName)}</td><td>${esc(v.categoryName)}</td><td><strong>${esc(v.teamName)}</strong></td><td><span class="status ${v.active?'complete':'returned'}">${v.active?'Activo':'Inactivo'}</span></td><td>${(()=>{const m=remoteMedicalEvaluation(v);const cls=medicalVisualClass(m);return `<span class="status ${cls}">${esc(m.label)}</span>${v.medical?.fecha_valido_hasta?`<div class="meta">Hasta ${fmt(v.medical.fecha_valido_hasta)}</div>`:''}`})()}</td><td><span class="dot ${remoteDataValidated(v)?'ok':'warn'}">${remoteDataValidated(v)?'✓ Completo':'⚠ Pendiente'}</span></td><td>${(()=>{const p=federationDocsProgress(v);return `${p.pct}% · ${p.valid}/${p.total}`})()}</td>${can('players.manage')?`<td>${(()=>{const e=economicState(v);return `<span class="status ${e.ok?'complete':'pending'}">${esc(e.label)}</span>`})()}</td>`:''}<td><span class="workflow-pill ${esc(v.inscription?.estado||'')}">${esc(remotePlayerStateLabel(v))}</span></td></tr>`).join(''):'<tr><td colspan="10">No hay jugadores que coincidan con los filtros.</td></tr>';
+    perf01aCheckpoint(perfRenderTrace,'tabla_dom');
     $$('.admin-row').forEach(r=>{r.onclick=()=>useFast?openFastFichasDetail(r.dataset.id):openRemoteAdminPlayer(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(useFast)openFastFichasDetail(r.dataset.id);else openRemoteAdminPlayer(r.dataset.id)}}});
     renderListPagination('club',rows.length,listPlayers.length,()=>renderRemoteClub({silent:true,refresh:false}));
     const operational=listPlayers.filter(v=>v.active);$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>remoteFederationReadiness(v).isReady).length;$('#statDocs').textContent=operational.filter(v=>!federationDocsComplete(v)).length;$('#statReview').textContent=operational.filter(v=>['pendiente_revision_inicial','devuelta_familia'].includes(v.inscription?.estado)||(v.requirements||[]).some(r=>['aportado','declarado_realizado'].includes(r.estado))).length;$('#statMedical90').textContent=operational.filter(v=>remoteMedicalEvaluation(v).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;return d!==null&&d>=0&&d<=30}).length;if(currentRole!=='coach')$('#statPaymentPending').textContent=operational.filter(v=>!economicState(v).ok).length;updateQuickFilterUI();
+    perf01aCheckpoint(perfRenderTrace,'paginacion_y_kpis');
+    if(perfRenderTrace)requestAnimationFrame(()=>requestAnimationFrame(()=>perf01aCheckpoint(perfRenderTrace,'pintado_dos_frames')));
   }catch(err){console.error('Carga fichas Supabase',err);if(!silent)$('#adminTable').innerHTML=`<tr><td colspan="10">No se pudieron cargar las fichas: ${esc(err.message||err)}</td></tr>`}
 }
 
