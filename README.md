@@ -1,3 +1,11 @@
+## V96.6.64 - Escudo oficial local
+
+- Incorpora el escudo aportado por el usuario como `assets/club-shield.png` con transparencia.
+- Sustituye enlaces hardcoded del escudo externo en cabeceras, pantalla publica, favicon y apple-touch-icon.
+- El tema visual conserva un logo personalizado; si la base de datos mantiene exactamente la URL externa historica, se sustituye por la copia local.
+- El PDF de resultados usa el mismo `visualTheme.logo_url` local.
+- Se mantiene `assets/jugador-yebenes.png`; no se modifican datos ni permisos.
+
 ## V96.6.63 - Avatar local de plantilla y etiquetas deportivas
 - Nuevo PNG transparente en assets/jugador-yebenes.png, con uniforme del club y patrocinador Cabify.
 - Vista Plantilla de Club y Entrenador: avatar circular, iniciales y dorsal (solo cuando el origen autorizado lo proporcione).
