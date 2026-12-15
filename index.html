@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-window.YEBENES_APP_VERSION = '96.6.61';
+window.YEBENES_APP_VERSION = '96.6.62';
     (async function checkRemoteVersion(){
       try {
         const response = await fetch(`version.json?ts=${Date.now()}`, {cache: 'no-store'});
@@ -31,7 +31,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
   </script>
   <title>Los Yébenes San Bruno · Gestión de inscripciones</title>
   <link rel="manifest" href="manifest.webmanifest" />
-<link rel="stylesheet" href="styles.css?v=96.6.61" />
+<link rel="stylesheet" href="styles.css?v=96.6.62" />
   <link rel="icon" href="https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png" />
   <link rel="apple-touch-icon" href="https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png" />
 </head>
@@ -45,7 +45,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
     </div>
   </div>
   <div id="authScreen" class="auth-screen hidden">
-<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.61" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
+<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.62" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
     <div class="auth-card">
       <div class="auth-brand">
         <img src="https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png" alt="Escudo C.D. Los Yébenes San Bruno" />
@@ -114,7 +114,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
         <div class="club-motto-row" aria-hidden="true"><span id="clubMotto">De Madrid al cielo</span></div>
         <div class="season season-context-row"><span id="seasonContextStatic">Temporada <span id="currentSeasonLabel">2026/2027</span></span><label id="seasonContextControl" class="season-context-control hidden"><span class="sr-only">Temporada de trabajo</span><select id="seasonContextSelect" aria-label="Temporada de trabajo"></select><span id="seasonContextBadge" class="season-context-badge"></span></label><span class="season-role-separator">·</span> <span id="currentRoleLabel"></span></div>
       </div>
-<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.61" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
+<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.62" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
     </header>
 
     <main>
@@ -132,7 +132,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
           <div id="familyActionBanner" class="family-action-banner hidden"></div>
           <div class="family-context-layout">
             <aside class="family-player-sidebar" aria-label="Selector de jugador">
-              <div class="family-player-sidebar-title">Mis hijos</div>
+              <div class="family-player-sidebar-title" id="familyPlayerSidebarTitle">Mis hijos</div>
               <div id="familyPlayerSelector" class="family-player-selector"></div>
               <nav id="familyContextNav" class="family-context-nav" aria-label="Secciones del jugador seleccionado">
                 <button type="button" class="family-context-nav-item active" data-family-context-tab="summary"><span>⌂</span>Resumen</button>
@@ -388,7 +388,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
     <div class="entity-tab-panel" data-player-panel="data">
       <section class="workflow-box"><span class="eyebrow dark">Estado del jugador</span><div class="representation-summary"><div><strong id="playerOperationalStatus">Activo</strong><div class="meta">Los jugadores inactivos se conservan en el histórico pero quedan fuera de la operación diaria por defecto.</div></div><button type="button" class="return-button" id="togglePlayerActive">Marcar como inactivo</button></div></section>
       <section class="workflow-box"><span class="eyebrow dark">Representación</span><div id="representationSummary" class="representation-summary"></div><div class="workflow-actions"><button class="secondary" id="changeTutorButton" type="button">Cambiar tutor</button><button class="primary" id="selfRepresentationButton" type="button">Preparar autorrepresentación</button></div></section>
-      <section class="workflow-box"><span class="eyebrow dark">Asignación deportiva</span><label>Equipo<select id="adminTeam"><option value="">Sin equipo asignado</option></select></label><div class="meta" id="teamAssignHint"></div><div class="workflow-actions"><button class="primary" id="saveTeamAssignment" type="button">Guardar equipo</button></div><div id="teamAssignmentHistory" class="mini-history"></div></section>
+      <section class="workflow-box"><span class="eyebrow dark">Asignación deportiva</span><label>Equipo<select id="adminTeam"><option value="">Sin equipo asignado</option></select></label><div class="meta" id="teamAssignHint"></div><div class="workflow-actions"><button type="button" class="secondary small" id="teamAssignValidationShortcut" hidden>Ir a validar datos personales</button></div><div class="workflow-actions"><button class="primary" id="saveTeamAssignment" type="button">Guardar equipo</button></div><div id="teamAssignmentHistory" class="mini-history"></div></section>
     </div>
     <div class="entity-tab-panel" data-player-panel="docs"><section class="workflow-box"><span class="eyebrow dark">Requisitos para ficha RFFM</span><div class="meta">Fotografía e identificación se aportan aquí. La autorización del tutor y la firma online se realizan en la RFFM: tutor/jugador comunica que las ha realizado y el club las verifica.</div><div id="adminFederationRequirements" class="federation-requirements"></div></section></div>
     <div class="entity-tab-panel" data-player-panel="medical"><section class="workflow-box"><span class="eyebrow dark">Reconocimiento médico</span><div id="adminMedicalTabSummary"></div><div class="workflow-actions"><button type="button" class="primary" id="openMedicalFromPlayer">Gestionar RRMM / cita</button></div></section></div>
@@ -458,7 +458,7 @@ window.YEBENES_APP_VERSION = '96.6.61';
         : 'demo';
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=96.6.61"></script>
-<script src="app.js?v=96.6.61"></script>
+<script src="config.js?v=96.6.62"></script>
+<script src="app.js?v=96.6.62"></script>
 </body>
 </html>
