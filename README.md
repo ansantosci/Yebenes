@@ -1,4 +1,8 @@
-## V96.6.64 - Escudo oficial local
+## V96.6.65 - Asignacion de equipo: fachada autorizada (migracion 115)
+
+El frontend invoca perf01a_cambiar_equipo_autorizado_v2; mantiene cerrada a authenticated la RPC transaccional v1 de migracion 112. Requiere desplegar y verificar backend 115 y contrato 115 en TEST antes de comprobar el guardado con JWT real. Sin acceso directo a tablas ni ampliacion de permisos de v1.
+
+## V96.6.65 - Escudo oficial local
 
 - Incorpora el escudo aportado por el usuario como `assets/club-shield.png` con transparencia.
 - Sustituye enlaces hardcoded del escudo externo en cabeceras, pantalla publica, favicon y apple-touch-icon.
