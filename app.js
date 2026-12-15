@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.62';
+const APP_VERSION='96.6.64';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png',
+  logo_url:'assets/club-shield.png?v=96.6.64',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -239,7 +239,11 @@ async function loadVisualTheme(){
   if(!sb)return visualTheme;
   try{
     const {data,error}=await sb.from('configuracion_visual_club').select('nombre_club,logo_url,color_primario,color_primario_oscuro,color_acento,color_secundario,color_secundario_oscuro,color_fondo,color_tarjeta,color_texto,lema_cabecera,mostrar_lema').eq('id',1).maybeSingle();
-    if(!error&&data)visualTheme={...visualTheme,...data};
+    if(!error&&data){
+      visualTheme={...visualTheme,...data};
+      // El valor historico del tema apunta al antiguo escudo externo: usar la copia oficial local.
+      if(visualTheme.logo_url==='https://losyebenessanbruno.es/wp-content/uploads/2023/03/cvncvn.png')visualTheme.logo_url=DEFAULT_VISUAL_THEME.logo_url;
+    }
   }catch(err){console.warn('Tema visual remoto no disponible',err)}
   const root=document.documentElement;
   root.style.setProperty('--red',visualTheme.color_primario||DEFAULT_VISUAL_THEME.color_primario);
@@ -4295,8 +4299,21 @@ function rosterStatus(v){return v.inscription?.estado?remotePlayerStateLabel(v):
 function rosterInitials(name){return String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';}
 // Sports-style list component shared by Team > Plantilla and Coach > Mis plantillas.
 // Position, shirt number and portrait are not inferred from the player's name or category.
+// Avatar deportivo compartido: el PNG local es el respaldo, nunca una foto ficticia.
+// La foto se utiliza solo si llega en el propio registro autorizado de plantilla;
+// participacion_autorizada_v1 (migracion 111) aun no publica fotos ni dorsales.
+function rosterTrustedPortrait(v){
+  const url=v?.photoUrl||v?.foto_url||null;
+  if(typeof url!=='string')return null;
+  const value=url.trim();
+  if(value.startsWith('assets/'))return value;
+  try{const parsed=new URL(value,location.href);return parsed.protocol==='https:'?parsed.href:null}catch{return null}
+}
 function rosterCardHtml(v,{coach=false}={}){
-  return `<article class="roster-player-card"><span class="roster-player-avatar" aria-hidden="true">${esc(rosterInitials(v.name))}</span><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
+  const dorsal=v.dorsal??v.numero_camiseta??null;
+  const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.64')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.64'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
