@@ -50,11 +50,15 @@ jobs:
     steps:
       - name: Validate target guardrails
         shell: bash
+        env:
+          REQUEST_SOURCE_REF: ${{ inputs.source_ref }}
+          REQUEST_TARGET: ${{ inputs.target }}
+          REQUEST_DEMO_CONFIRMATION: ${{ inputs.demo_confirmation }}
         run: |
           set -euo pipefail
-          ref='${{ inputs.source_ref }}'
-          target='${{ inputs.target }}'
-          confirm='${{ inputs.demo_confirmation }}'
+          ref="$REQUEST_SOURCE_REF"
+          target="$REQUEST_TARGET"
+          confirm="$REQUEST_DEMO_CONFIRMATION"
           if [ "$target" = 'TEST' ]; then
             case "$ref" in develop|test) ;; *) echo 'TEST migrations may only run from develop or test.' >&2; exit 1;; esac
           else
@@ -96,9 +100,10 @@ jobs:
         env:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
           DEMO_DB_URL: ${{ secrets.SUPABASE_DEMO_DB_URL }}
+          REQUEST_TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          if [ '${{ inputs.target }}' = 'TEST' ]; then DB_URL="$TEST_DB_URL"; else DB_URL="$DEMO_DB_URL"; fi
+          if [ "$REQUEST_TARGET" = 'TEST' ]; then DB_URL="$TEST_DB_URL"; else DB_URL="$DEMO_DB_URL"; fi
           [ -n "$DB_URL" ] || { echo 'Database URL secret is empty.' >&2; exit 1; }
           echo "db_url=$DB_URL" >> "$GITHUB_OUTPUT"
 

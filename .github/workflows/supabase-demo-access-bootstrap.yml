@@ -33,11 +33,15 @@ jobs:
     steps:
       - name: Validate environment guardrail and checkout source
         shell: bash
+        env:
+          REQUEST_TARGET: ${{ inputs.target }}
+          REQUEST_SOURCE_REF: ${{ inputs.source_ref }}
+          REQUEST_CONFIRMATION: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          target='${{ inputs.target }}'
-          ref='${{ inputs.source_ref }}'
-          confirm='${{ inputs.confirmation }}'
+          target="$REQUEST_TARGET"
+          ref="$REQUEST_SOURCE_REF"
+          confirm="$REQUEST_CONFIRMATION"
           if [ "$target" = 'TEST' ]; then
             case "$ref" in develop|test) ;; *) echo 'TEST rehearsal requires develop or test.' >&2; exit 1;; esac
             [ "$confirm" = 'BOOTSTRAP_TEST_DEMO_ACCESS' ] || { echo 'Type BOOTSTRAP_TEST_DEMO_ACCESS to continue.' >&2; exit 1; }

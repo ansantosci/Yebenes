@@ -45,10 +45,13 @@ jobs:
     steps:
       - name: Validate target guardrails
         shell: bash
+        env:
+          REQUEST_SOURCE_REF: ${{ inputs.source_ref }}
+          REQUEST_TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          ref='${{ inputs.source_ref }}'
-          target='${{ inputs.target }}'
+          ref="$REQUEST_SOURCE_REF"
+          target="$REQUEST_TARGET"
           if [ "$target" = 'TEST' ]; then
             case "$ref" in develop|test) ;; *) echo 'TEST Edge Functions may only run from develop or test.' >&2; exit 1;; esac
           else
@@ -71,9 +74,10 @@ jobs:
         env:
           TEST_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
           DEMO_REF: ${{ secrets.SUPABASE_DEMO_PROJECT_REF }}
+          REQUEST_TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          if [ '${{ inputs.target }}' = 'TEST' ]; then PROJECT_REF="$TEST_REF"; else PROJECT_REF="$DEMO_REF"; fi
+          if [ "$REQUEST_TARGET" = 'TEST' ]; then PROJECT_REF="$TEST_REF"; else PROJECT_REF="$DEMO_REF"; fi
           [ -n "$PROJECT_REF" ] || { echo 'Target Supabase project ref secret is empty.' >&2; exit 1; }
           echo "project_ref=$PROJECT_REF" >> "$GITHUB_OUTPUT"
 
@@ -112,6 +116,9 @@ jobs:
         run: supabase functions deploy rffm-resultados --remote="$PROJECT_REF" --yes
 
       - name: Deployment completed
+        env:
+          REQUEST_TARGET: ${{ inputs.target }}
+          REQUEST_SOURCE_REF: ${{ inputs.source_ref }}
         run: |
-          echo "Edge Functions deployment completed for ${{ inputs.target }} from ${{ inputs.source_ref }}."
+          echo "Edge Functions deployment completed for $REQUEST_TARGET from $REQUEST_SOURCE_REF."
           echo 'No Cron jobs are created or enabled by this workflow.'
