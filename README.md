@@ -1,3 +1,9 @@
+## V96.6.62 - Ficha de adulto autorrepresentado y acceso a validacion previa al equipo
+- Perfil Jugador: la cabecera del selector dice "Mi ficha" en lugar de "Mis hijos". Se actualiza tras inicio, regreso al perfil y renderizado de su ficha; el perfil Tutor conserva "Mis hijos".
+- Club > Fichas > jugador > Datos: si la inscripcion esta pendiente de revision inicial, se explica por que el selector de equipo esta bloqueado y aparece "Ir a validar datos personales" hacia Resumen > Tramitacion.
+- No se elude el requisito de validar datos antes de asignar equipo; no se modifican RPC, RLS, capacidades ni estado de inscripcion. La correccion es de interfaz y comunicacion del circuito.
+- Verificaciones locales de sintaxis/arquitectura; pruebas autenticadas en DEVELOP pendientes.
+
 ## V96.6.61 - PERF01A plantillas autorizadas y retorno a Estructura
 - Mis plantillas y Estructura > Plantilla: lectura ligera con RPC 111 participacion_autorizada_v1 bajo concesion activa y capacidades; cache exclusivamente en memoria, por perfil, temporada y dia. No cargar todas las fichas federativas para mostrar equipos.
 - Abrir ficha desde Estructura: hidratar exclusivamente el jugador seleccionado con el lector de detalle existente; mantener activa Estructura y, al cerrar, devolver al equipo y su pestana Plantilla.
