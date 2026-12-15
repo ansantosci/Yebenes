@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.64';
+const APP_VERSION='96.6.65';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.64',
+  logo_url:'assets/club-shield.png?v=96.6.65',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -1968,7 +1968,7 @@ async function openRemoteAdminPlayer(id){
   setAdminPlayerTab(activeAdminPlayerTab||'summary');if(!$('#adminPlayerModal').open)$('#adminPlayerModal').showModal();
 }
 function openAdminPlayer(id){if(currentUser?.source==='supabase')return openRemoteAdminPlayer(id);alert('Esta ficha pertenece al prototipo local.');}
-// Backend 112 is the canonical atomic assignment API: optimistic revision,
+// Backend 115 authorized facade delegates to the canonical 112 atomic assignment API: optimistic revision,
 // idempotency, active-grant validation, auditing and interval exclusivity.
 async function perf01aChangeTeamForInscription(inscriptionId,teamId,motive){
   if(!can('players.manage')||!activeProfileForRole()?.grantId||!inscriptionId)throw new Error('No autorizado para asignar equipo');
@@ -1976,7 +1976,7 @@ async function perf01aChangeTeamForInscription(inscriptionId,teamId,motive){
   const {data:ins,error:readError}=await sb.from('inscripciones').select('perf01a_revision').eq('id',inscriptionId).single();
   if(readError)throw readError;
   if(context!==clubLoadContextKey()||grant!==activeProfileForRole()?.grantId)throw new Error('Ha cambiado el perfil o la temporada. Reabre la ficha.');
-  const {data,error}=await sb.rpc('perf01a_cambiar_equipo_v1',{
+  const {data,error}=await sb.rpc('perf01a_cambiar_equipo_autorizado_v2',{
     p_inscripcion_id:inscriptionId,p_equipo_nuevo_id:teamId||null,
     p_revision_esperada:ins.perf01a_revision,p_persona_rol_id:grant,
     p_idempotency_key:crypto.randomUUID(),p_motivo:motive||'Cambio de equipo'
@@ -4313,7 +4313,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.64')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.64'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.65')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.65'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
