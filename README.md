@@ -1,3 +1,10 @@
+## V96.6.63 - Avatar local de plantilla y etiquetas deportivas
+- Nuevo PNG transparente en assets/jugador-yebenes.png, con uniforme del club y patrocinador Cabify.
+- Vista Plantilla de Club y Entrenador: avatar circular, iniciales y dorsal (solo cuando el origen autorizado lo proporcione).
+- Foto individual sustituye al avatar solo cuando la lista autorizada aporte una URL de retrato; la RPC 111 actual no incluye foto ni dorsal. Sin nuevas lecturas de documentacion federativa ni ampliacion de permisos.
+- Auditoria de assets: lema y fondo son locales; escudo cabecera y favicon siguen externos hasta disponer de copia oficial del escudo.
+- Sin cambios SQL, roles, RLS o contratos.
+
 ## V96.6.62 - Ficha de adulto autorrepresentado y acceso a validacion previa al equipo
 - Perfil Jugador: la cabecera del selector dice "Mi ficha" en lugar de "Mis hijos". Se actualiza tras inicio, regreso al perfil y renderizado de su ficha; el perfil Tutor conserva "Mis hijos".
 - Club > Fichas > jugador > Datos: si la inscripcion esta pendiente de revision inicial, se explica por que el selector de equipo esta bloqueado y aparece "Ir a validar datos personales" hacia Resumen > Tramitacion.
