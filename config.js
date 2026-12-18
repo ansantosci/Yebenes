@@ -60,10 +60,10 @@ if (!selectedConfig) {
   );
 }
 
-// Opt-in benchmark only. No default activation; never available in TEST/DEMO
-// frontends and never grants permissions. Compare ?fichas_fast=1 vs no param.
-window.YEBENES_FICHAS_FAST_PREVIEW = requestedEnvironment === 'develop' &&
-  new URLSearchParams(window.location.search).get('fichas_fast') === '1';
+// PERF-01A: FAST is the standard Fichas loader for eligible Club/Admin profiles.
+// This flag is a feature switch, never an authorization grant.
+// Other roles retain their existing scoped loader until FAST is adapted for them.
+window.YEBENES_FICHAS_FAST_PREVIEW = true;
 
 window.YEBENES_ENVIRONMENT = requestedEnvironment;
 window.YEBENES_CONFIG = selectedConfig;
