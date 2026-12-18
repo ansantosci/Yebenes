@@ -1632,6 +1632,14 @@ Se incorpora un bloque **Preparación para tramitar ficha** con porcentaje y cua
 
 ## Edge Functions
 
+### SEC-NOTIF-A — candidata 17/12/2026 (NO desplegada)
+
+- `procesar-notificaciones` acepta solo `POST` interno con `x-cron-secret` válido; la autorización se valida antes de cargar service_role, leer tablas o preparar SMTP. Las llamadas JWT de usuarios dejan de estar admitidas.
+- El frontend deja de invocar directamente la Edge Function al iniciar sesión, restaurar sesión o guardar datos. Las RPC de negocio conservan su responsabilidad de encolar notificaciones; la UI informa de registro y procesamiento automático, **no** de envío inmediato.
+- PRECONDICIÓN DE DESPLIEGUE: acreditar primero un programador autónomo para TEST, su secreto de llamada, su aislamiento Mailtrap y el circuito cola -> Cron -> Edge -> SMTP. En DEMO se conserva el Cron existente, sin crear otro. No desplegar la candidata antes de superar el gate de TEST.
+- SEC-NOTIF-B sigue pendiente: el selector actual no reserva filas atómicamente ni recupera automáticamente las filas en estado `error`. Un HTTP 200 del Cron no certifica ausencia de duplicados ni política de reintentos.
+- Supabase Auth utiliza su SMTP propio; no depende de esta Edge Function. No almacenar credenciales en el repositorio.
+
 ### `procesar-notificaciones` — V2
 Procesa `notificaciones_salida` desde backend, usa Mailtrap Sandbox durante desarrollo, actualiza `enviado_at`, intentos y errores y trata los 429 como reintentables.
 

@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.65';
+const APP_VERSION='96.6.66';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.65',
+  logo_url:'assets/club-shield.png?v=96.6.66',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -2005,7 +2005,7 @@ async function saveRemoteTeamAssignment(){
 }
 async function advanceRemoteSelected(){const v=fichasDetailFor(selectedRemotePlayerId);if(!v||!can('players.manage'))return;const order=['pendiente_revision_inicial','datos_validados','documentacion_validada','lista_para_federar','ficha_tramitada'];let ix=order.indexOf(v.inscription.estado);if(v.inscription.estado==='devuelta_familia')ix=0;const next=order[Math.min(Math.max(ix,0)+1,order.length-1)];const gate=validateRemoteFederationGate(v,next);if(gate){alert(gate);return}try{await updateRemoteInscriptionState(v,next,`Estado avanzado por ${currentUser.name}`,next==='datos_validados'?'':v.inscription.observaciones);await renderRemoteClub();await openRemoteAdminPlayer(v.id)}catch(err){alert(`No se ha podido avanzar el estado: ${err.message||err}`)}}
 async function setRemoteWorkflowSelected(){const v=fichasDetailFor(selectedRemotePlayerId);if(!v||!can('players.manage'))return;const next=$('#adminWorkflow').value;if(!next)return;const gate=validateRemoteFederationGate(v,next);if(gate){alert(gate);$('#adminWorkflow').value=v.inscription.estado;return}try{await updateRemoteInscriptionState(v,next,`Estado cambiado manualmente por ${currentUser.name}`,next==='devuelta_familia'?v.inscription.observaciones||'Revisión solicitada por el club':'');await renderRemoteClub();await openRemoteAdminPlayer(v.id)}catch(err){alert(`No se ha podido guardar el estado: ${err.message||err}`)}}
-async function returnRemoteSelected(){const v=fichasDetailFor(selectedRemotePlayerId);if(!v||!can('players.manage'))return;const msg=$('#returnMessage').value.trim(),adultSelf=remotePlayerIsAdult(v)&&!v.representation;if(!msg){alert(adultSelf?'Indica qué debe revisar el jugador.':'Indica qué debe revisar la familia.');return}if(!v.representation&&!adultSelf){alert('El jugador no tiene tutor activo ni puede autorrepresentarse.');return}const button=$('#returnToFamily');if(button?.disabled)return;const oldText=button?.textContent||'';if(button){button.disabled=true;button.textContent='Enviando…'}try{const {error}=await sb.rpc('solicitar_correcciones_inscripcion',{p_inscripcion_id:v.inscription.id,p_mensaje:msg});if(error)throw error;await tryProcessNotifications();$('#adminPlayerModal').close();await renderRemoteClub();alert(adultSelf?'Solicitud enviada al jugador.':'Solicitud enviada a la familia.')}catch(err){alert(`No se han podido solicitar las correcciones: ${err.message||err}`)}finally{if(button){button.disabled=false;button.textContent=oldText}}}
+async function returnRemoteSelected(){const v=fichasDetailFor(selectedRemotePlayerId);if(!v||!can('players.manage'))return;const msg=$('#returnMessage').value.trim(),adultSelf=remotePlayerIsAdult(v)&&!v.representation;if(!msg){alert(adultSelf?'Indica qué debe revisar el jugador.':'Indica qué debe revisar la familia.');return}if(!v.representation&&!adultSelf){alert('El jugador no tiene tutor activo ni puede autorrepresentarse.');return}const button=$('#returnToFamily');if(button?.disabled)return;const oldText=button?.textContent||'';if(button){button.disabled=true;button.textContent='Guardando…'}try{const {error}=await sb.rpc('solicitar_correcciones_inscripcion',{p_inscripcion_id:v.inscription.id,p_mensaje:msg});if(error)throw error;$('#adminPlayerModal').close();await renderRemoteClub();alert(adultSelf?'Solicitud registrada. El aviso al jugador se gestionará automáticamente.':'Solicitud registrada. El aviso a la familia se gestionará automáticamente.')}catch(err){alert(`No se han podido solicitar las correcciones: ${err.message||err}`)}finally{if(button){button.disabled=false;button.textContent=oldText}}}
 async function toggleRemotePlayerActive(){const v=fichasDetailFor(selectedRemotePlayerId);if(!v||!can('players.manage'))return;try{const next=!v.active;const patch={activo:next};if(!next){patch.fecha_baja=isoToday();patch.motivo_baja='Baja operativa desde panel del club'}else{patch.fecha_baja=null;patch.motivo_baja=null}const {error}=await sb.from('jugadores').update(patch).eq('id',v.id);if(error)throw error;await renderRemoteClub();await openRemoteAdminPlayer(v.id)}catch(err){alert(`No se ha podido cambiar el estado del jugador: ${err.message||err}`)}}
 function playerEmailIsRequired(birth,personId=''){const age=ageOn(birth);return (age!==null&&age>=16&&age<18)||familyCoachConsentsFor(personId).some(x=>['pendiente_email','pendiente','aceptada'].includes(x.estado))}
 function playerDocumentIsRequired(birth){const age=ageOn(birth);return age!==null&&age>=14&&age<18}
@@ -2164,8 +2164,6 @@ async function restoreSupabaseSession(){
     hideSessionRestoring();
     if(roles.length>1&&!savedRole){showRoleChooser();}else{showApp({preserveView:true});await restoreNavigationSnapshot(true);}
     restorePerfMark('total',t0);
-    // Tareas no críticas fuera del camino de entrada: no deben bloquear la UI restaurada.
-    Promise.resolve().then(()=>tryProcessNotifications()).catch(()=>{});
   }catch(err){
     authDiag('RESTORE_ERROR',{error:String(err?.message||err),storage:authStorageSummary()});console.error('Supabase session error',err);
     currentUser=null;currentRole=null;hideSessionRestoring();showAuth('login');alert(`No se ha podido cargar tu perfil: ${err.message||err}`);
@@ -3096,7 +3094,7 @@ function setMedicalAppointmentEditor(v,edit=false){
     const resultButton=$('#registerMedicalAppointmentResult');if(resultButton){resultButton.hidden=true;resultButton.style.display='none';}
     f.elements.appointmentDateTime.value=ap?localDateTimeInputValue(ap.fecha_hora):'';
     f.elements.appointmentPlace.value=ap?.lugar||'';f.elements.appointmentAddress.value=ap?.direccion||'';f.elements.appointmentNotes.value=ap?.indicaciones||'';
-    save.textContent=ap?'Guardar cambios y comunicar':'Guardar y comunicar cita';
+    save.textContent=ap?'Guardar cambios y preparar aviso':'Guardar y preparar aviso';
   }
   $('#medicalAppointmentNotification').textContent=medicalAppointmentNotificationHtml(v);
 }
@@ -3146,10 +3144,6 @@ async function refreshRemoteMedicalContext(){
   if(selectedMedicalContext==='coach'&&selectedMedicalCoachId)return openRemoteCoachMedical(selectedMedicalCoachId);
   if(selectedMedicalPlayerId)return openRemoteMedical(selectedMedicalPlayerId);
 }
-async function tryProcessNotifications(){
-  if(!sb||!currentUser||!canAny('medical.manage','players.manage'))return null;
-  try{const {data,error}=await sb.functions.invoke('procesar-notificaciones',{body:{limit:20}});if(error)throw error;return data}catch(err){console.warn('Procesador de notificaciones no disponible',err);return null}
-}
 async function saveRemoteMedicalAppointment(){
   if(!can('medical.manage'))return;
   const button=$('#saveMedicalAppointment');
@@ -3157,27 +3151,20 @@ async function saveRemoteMedicalAppointment(){
   const f=$('#medicalForm');
   const dt=f.elements.appointmentDateTime.value,place=f.elements.appointmentPlace.value.trim(),address=f.elements.appointmentAddress.value.trim(),notes=f.elements.appointmentNotes.value.trim();
   if(!dt||!place){alert('Indica fecha/hora y lugar de la cita.');return}
-  const previousText=button?.textContent||'Guardar y comunicar cita';
-  if(button){button.disabled=true;button.textContent='Guardando y notificando…';button.setAttribute('aria-busy','true')}
+  const previousText=button?.textContent||'Guardar y preparar aviso';
+  if(button){button.disabled=true;button.textContent='Guardando cita…';button.setAttribute('aria-busy','true')}
   try{
     const v=currentRemoteMedicalTarget(),ap=v?.appointment;
     const reprogram=!!(ap&&editingMedicalAppointment&&appointmentIsPast(ap));const fn=ap&&editingMedicalAppointment&&!reprogram?'modificar_cita_rrmm':'programar_cita_rrmm_persona';
     const args=fn==='modificar_cita_rrmm'?{p_cita_id:ap.id,p_fecha_hora:new Date(dt).toISOString(),p_lugar:place,p_direccion:address||null,p_indicaciones:notes||null}:{p_persona_id:selectedMedicalPersonId,p_fecha_hora:new Date(dt).toISOString(),p_lugar:place,p_direccion:address||null,p_indicaciones:notes||null};
     const {error}=await sb.rpc(fn,args);if(error)throw error;
-    const sent=await tryProcessNotifications();
-    if(sent?.sent>0){
-      alert(`Cita guardada y ${sent.sent} notificación${sent.sent===1?'':'es'} enviada${sent.sent===1?'':'s'}.`);
-    }else if(sent?.deferred>0){
-      alert('Cita guardada. El envío ha quedado pendiente de reintento automático por límite temporal del proveedor de correo.');
-    }else{
-      alert('Cita guardada. La notificación ha quedado preparada para su envío.');
-    }
+    alert('Cita guardada. Los avisos aplicables se procesarán automáticamente.');
     await refreshRemoteMedicalContext();await renderRemoteFamily?.();
   }catch(err){
     alert(`No se ha podido guardar la cita: ${err.message||err}`)
   }finally{
     const b=$('#saveMedicalAppointment');
-    if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Guardando y notificando…')b.textContent=previousText}
+    if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Guardando cita…')b.textContent=previousText}
   }
 }
 async function cancelRemoteMedicalAppointment(){
@@ -3185,7 +3172,7 @@ async function cancelRemoteMedicalAppointment(){
   const button=$('#cancelMedicalAppointment');if(button?.disabled)return;
   const v=currentRemoteMedicalTarget(),ap=v?.appointment;if(!ap)return;const noShow=ap.estado==='programada'&&appointmentIsPast(ap);if(!confirm(noShow?'¿Marcar que no asistió a esta cita? Se conservará en el histórico.':'¿Cancelar esta cita? Se conservará en el histórico y se preparará un aviso de cancelación.'))return;
   const previousText=button?.textContent||'Cancelar cita';if(button){button.disabled=true;button.textContent='Cancelando…';button.setAttribute('aria-busy','true')}
-  try{const {error}=await sb.rpc(noShow?'marcar_no_asiste_cita_rrmm':'cancelar_cita_rrmm',{p_cita_id:ap.id});if(error)throw error;await tryProcessNotifications();await refreshRemoteMedicalContext();await renderRemoteFamily?.()}catch(err){alert(`No se ha podido cancelar la cita: ${err.message||err}`)}finally{const b=$('#cancelMedicalAppointment');if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Cancelando…')b.textContent=previousText}}
+  try{const {error}=await sb.rpc(noShow?'marcar_no_asiste_cita_rrmm':'cancelar_cita_rrmm',{p_cita_id:ap.id});if(error)throw error;await refreshRemoteMedicalContext();await renderRemoteFamily?.()}catch(err){alert(`No se ha podido cancelar la cita: ${err.message||err}`)}finally{const b=$('#cancelMedicalAppointment');if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Cancelando…')b.textContent=previousText}}
 }
 async function refreshRemoteMedicalAfterWrite(){
   const t0=performance.now();
@@ -3548,7 +3535,7 @@ async function saveRemoteCoach(form){
   const person=dbPersons.find(x=>x.id===personId);const personEmail=String(person?.email_contacto||old?.email||fd.get('email')||'').trim().toLowerCase();if(fd.get('active')==='yes'&&!personEmail){alert('Todo entrenador activo necesita un correo electrónico propio antes de completar el alta.');return}
   if(btn){btn.disabled=true;btn.textContent='Guardando…'}
   try{
-    const {data:coachId,error}=await sb.rpc('asignar_rol_entrenador',{p_persona_id:personId,p_licencia_tipo:old?.legacyLicenseType||null,p_licencia_numero:old?.legacyLicenseNumber||null,p_curso_delegado:old?.legacyDelegateCourse===true,p_activo:fd.get('active')==='yes',p_observaciones:old?.legacyNotes||null});if(error)throw error;await tryProcessNotifications();
+    const {data:coachId,error}=await sb.rpc('asignar_rol_entrenador',{p_persona_id:personId,p_licencia_tipo:old?.legacyLicenseType||null,p_licencia_numero:old?.legacyLicenseNumber||null,p_curso_delegado:old?.legacyDelegateCourse===true,p_activo:fd.get('active')==='yes',p_observaciones:old?.legacyNotes||null});if(error)throw error;
     const linkedAuthUserId=person?.auth_user_id||old?.userId||null;
     if(isNewCoach&&!linkedAuthUserId&&fd.get('active')==='yes')await invokeAccessManager({action:'invite_coach_user',persona_id:personId,redirect_to:AUTH_REDIRECT_URL});
     const payload=pendingCoachAssignments.map(a=>({team_id:a.teamId,funcion:a.coachRole,fecha_desde:a.startDate,fecha_hasta:a.endDate||null,reemplazar_principal:a.replacePrincipal===true}));
@@ -3679,7 +3666,7 @@ async function createRemotePerson(form){
   const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Creando…'}
   try{
     const {data,error}=await sb.rpc('guardar_persona_admin',{p_persona_id:null,p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('lastName1')||'').trim(),p_segundo_apellido:String(fd.get('lastName2')||'').trim()||null,p_email:email||null,p_telefono:String(fd.get('phone')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||'')||null,p_activo:true});if(error)throw error;
-    if(roleAdmin||roleClub||roleCoach){const rr=await sb.rpc('actualizar_perfiles_persona_admin',{p_persona_id:data,p_administrador:roleAdmin,p_club:roleClub,p_entrenador:roleCoach,p_jugador:null});if(rr.error)throw rr.error;await tryProcessNotifications()}
+    if(roleAdmin||roleClub||roleCoach){const rr=await sb.rpc('actualizar_perfiles_persona_admin',{p_persona_id:data,p_administrador:roleAdmin,p_club:roleClub,p_entrenador:roleCoach,p_jugador:null});if(rr.error)throw rr.error;}
     if(sendInvite){await invokeAccessManager({action:'invite_internal_user',persona_id:data,redirect_to:AUTH_REDIRECT_URL})}
     form.reset();$('#personModal').close();await loadSupabasePersons();await loadSupabaseCoaches();await renderRemotePersons();renderCoaches();renderStructure();await openPersonAdmin(data,'access');
     if(sendInvite)alert('Persona creada e invitación enviada. El usuario establecerá su propia contraseña.');
@@ -3697,7 +3684,7 @@ async function savePersonAdminRoles(){
   const p=dbPersons.find(x=>x.id===selectedPersonAdminId);if(!p)return;const b=$('#savePersonRoles'),feedback=$('#personRoleSaveFeedback');b.disabled=true;b.textContent='Guardando…';if(feedback){feedback.hidden=true;feedback.textContent=''}
   try{
     const wantsCoach=$('#personRoleCoach').checked;
-    const args={p_persona_id:p.id,p_administrador:$('#personRoleAdmin').checked,p_club:$('#personRoleClub').checked,p_entrenador:wantsCoach,p_jugador:null};const {error}=await sb.rpc('actualizar_perfiles_persona_admin',args);if(error)throw error;await tryProcessNotifications();
+    const args={p_persona_id:p.id,p_administrador:$('#personRoleAdmin').checked,p_club:$('#personRoleClub').checked,p_entrenador:wantsCoach,p_jugador:null};const {error}=await sb.rpc('actualizar_perfiles_persona_admin',args);if(error)throw error;
     let message='Perfiles actualizados correctamente.';
     if(wantsCoach&&p.fecha_nacimiento){const d=new Date();d.setFullYear(d.getFullYear()-18);if(p.fecha_nacimiento>d.toISOString().slice(0,10)){const {data}=await sb.from('autorizaciones_menor').select('estado,tutor_persona_id').eq('persona_menor_id',p.id).eq('tipo','entrenador_menor').in('estado',['pendiente','aceptada']).maybeSingle();if(data?.estado==='pendiente'){let tutorName='su tutor';const tp=dbPersons.find(x=>x.id===data.tutor_persona_id);if(tp)tutorName=remotePersonName(tp);message=`Perfil Entrenador añadido. Pendiente de autorización de ${tutorName}.`}else if(data?.estado==='aceptada')message='Perfil Entrenador activo y autorización del tutor vigente.'}}
     await loadSupabasePersons();await loadSupabaseCoaches();await openPersonAdmin(p.id,'access');renderPersons();renderCoaches();renderStructure();
@@ -4313,7 +4300,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.65')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.65'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.66')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.66'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
@@ -4623,7 +4610,7 @@ function syncCoachUserFields(){const role=$('#clubUserRole'),fields=$('#coachUse
 $('#showLogin').onclick=()=>showAuth('login');$('#showFamilySignup').onclick=()=>showAuth('signup');
 function syncSignupMode(){const self=document.querySelector('input[name="signupMode"]:checked')?.value==='self';$('#selfSignupFields').classList.toggle('hidden',!self);$('#guardianSignupFields').classList.toggle('hidden',self);const f=$('#familySignupForm'),tutorDni=f?.elements?.tutorDni,tutorType=f?.elements?.tutorDocumentType,selfDni=f?.elements?.selfDni,selfType=f?.elements?.selfDocumentType;if(tutorDni){tutorDni.required=!self;tutorDni.disabled=self}if(tutorType)tutorType.disabled=self;if(selfDni)selfDni.disabled=!self;if(selfType)selfType.disabled=!self;refreshCalculatedCategory(f)}
 $$('input[name="signupMode"]').forEach(r=>r.onchange=syncSignupMode);syncSignupMode();
-$('#loginForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;if(!sb){alert('No se ha podido cargar Supabase. Comprueba tu conexión.');return}const fd=new FormData(form),email=String(fd.get('email')||'').trim(),password=String(fd.get('password')||'');const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Entrando…'}clearConfirmationContext();authDiag('LOGIN_ATTEMPT');try{const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;resetSensitiveContextForIdentityChange('Cargando datos del usuario…');authDiag('LOGIN_SUCCESS',{session:authSessionSummary(data?.session),storage:authStorageSummary()});clearAppSessionPolicy();persistSessionActivity(Date.now(),true);const readyUser=await prepareAuthenticatedUser(data.user);if(!readyUser)return;currentUser=await loadIdentityWithPending(readyUser);await loadSupabaseStructure();await tryProcessNotifications();const avail=availableRoles(currentUser);if(!avail.length){await tracedSignOut('login_no_active_roles');currentUser=null;throw new Error('Tu cuenta no tiene ningún perfil activo en el club.')}currentRole=avail.length===1?avail[0]:null;form.reset();if(currentRole){localStorage.setItem(K.sessionRole,currentRole);showApp();await restoreNavigationSnapshot()}else{localStorage.removeItem(K.sessionRole);showRoleChooser()}}catch(err){console.error('Login Supabase',err);const msg=String(err?.message||err||'');if(/email.*not.*confirm|not.*confirmed|confirm.*email/i.test(msg)){setConfirmationContext(email,'Tu cuenta todavía no está confirmada. Revisa el correo de alta o solicita uno nuevo.');alert('Tu cuenta todavía no está confirmada. Revisa tu correo o utiliza “Reenviar correo de confirmación”.')}else{alert(msg==='Invalid login credentials'?'Correo o contraseña incorrectos.':`No se ha podido iniciar sesión: ${msg}`)}}finally{if(submit){submit.disabled=false;submit.textContent='Entrar'}}};
+$('#loginForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;if(!sb){alert('No se ha podido cargar Supabase. Comprueba tu conexión.');return}const fd=new FormData(form),email=String(fd.get('email')||'').trim(),password=String(fd.get('password')||'');const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Entrando…'}clearConfirmationContext();authDiag('LOGIN_ATTEMPT');try{const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;resetSensitiveContextForIdentityChange('Cargando datos del usuario…');authDiag('LOGIN_SUCCESS',{session:authSessionSummary(data?.session),storage:authStorageSummary()});clearAppSessionPolicy();persistSessionActivity(Date.now(),true);const readyUser=await prepareAuthenticatedUser(data.user);if(!readyUser)return;currentUser=await loadIdentityWithPending(readyUser);await loadSupabaseStructure();const avail=availableRoles(currentUser);if(!avail.length){await tracedSignOut('login_no_active_roles');currentUser=null;throw new Error('Tu cuenta no tiene ningún perfil activo en el club.')}currentRole=avail.length===1?avail[0]:null;form.reset();if(currentRole){localStorage.setItem(K.sessionRole,currentRole);showApp();await restoreNavigationSnapshot()}else{localStorage.removeItem(K.sessionRole);showRoleChooser()}}catch(err){console.error('Login Supabase',err);const msg=String(err?.message||err||'');if(/email.*not.*confirm|not.*confirmed|confirm.*email/i.test(msg)){setConfirmationContext(email,'Tu cuenta todavía no está confirmada. Revisa el correo de alta o solicita uno nuevo.');alert('Tu cuenta todavía no está confirmada. Revisa tu correo o utiliza “Reenviar correo de confirmación”.')}else{alert(msg==='Invalid login credentials'?'Correo o contraseña incorrectos.':`No se ha podido iniciar sesión: ${msg}`)}}finally{if(submit){submit.disabled=false;submit.textContent='Entrar'}}};
 $('#familySignupForm').onsubmit=async e=>{
   e.preventDefault();const form=e.currentTarget;if(!sb){alert('No se ha podido cargar Supabase.');return}
   const fd=new FormData(form),mode=String(fd.get('signupMode')||'guardian'),password=String(fd.get('password')||''),password2=String(fd.get('password2')||''),email=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase(),birth=String(fd.get('birth')||'');
