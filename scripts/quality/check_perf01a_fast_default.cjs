@@ -1,0 +1,10 @@
+const fs=require('fs');const assert=require('assert');
+const config=fs.readFileSync('config.js','utf8');const app=fs.readFileSync('app.js','utf8');
+assert.match(config,/YEBENES_FICHAS_FAST_PREVIEW\s*=\s*true/);
+assert.doesNotMatch(config,/get\(['"]fichas_fast['"]\)/);
+const gate=app.match(/function canUseFastFichas\(\)\{([\s\S]*?)\n\}/)?.[1];assert.ok(gate,'missing gate');
+assert.doesNotMatch(gate,/YEBENES_ENVIRONMENT/);
+for(const required of ['activeProfileForRole()?.grantId','players.read_all','players.manage','medical.read_all','economy.read_all',"['admin','club']", "currentUser?.source==='supabase'"])assert.ok(gate.includes(required),`missing gate ${required}`);
+assert.ok(app.includes('loadRemoteClubData()'),'legacy fallback retained');
+assert.ok(app.includes('loadFastFichasList()'),'fast list retained');
+console.log('PASS PERF-01A FAST default; role and capability guards preserved; legacy fallback retained');

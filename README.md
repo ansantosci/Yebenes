@@ -1975,3 +1975,7 @@ La raiz del repositorio debe conservar un unico `README.md`. Los README tecnicos
 - Datos RFFM bajo demanda y solo si existe capacidad del perfil activo.
 - Estructura > Plantilla reutiliza el estilo deportivo para filas.
 - Sin modificaciones de backend o autorizacion.
+
+### PERF-01A — FAST por defecto (candidata 18/12/2026)
+
+La lista de Fichas usa el cargador FAST de forma predeterminada en DEVELOP, TEST y DEMO para perfiles Supabase de Club/Administrador con concesión activa y todas las capacidades requeridas (`players.read_all`, `players.manage`, `medical.read_all`, `economy.read_all`). El parámetro `?fichas_fast=1` deja de ser necesario. Los perfiles sin ese conjunto de capacidades conservan temporalmente su ruta de carga anterior; no se amplían permisos. RRMM FAST es independiente y no se modifica. Validar funcionalmente en TEST antes de promocionar a DEMO.
