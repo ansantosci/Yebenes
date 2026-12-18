@@ -1,3 +1,10 @@
+## Backend 116 - SEC-NOTIF-TEST: extensiones de programacion (candidata)
+
+- Habilita `pg_cron` (`pg_catalog`) y `pg_net` (`extensions`) con `CREATE EXTENSION IF NOT EXISTS`; comprueba su esquema efectivo.
+- Contrato 116 de solo lectura, compatible con TEST y DEMO; no programa trabajos, no guarda secretos, no envia correo y no cambia frontend ni Edge Functions.
+- Primera instalacion prevista: workflow existente `INTERNAL - Supabase migrations and contracts`, `source_ref=develop`, `target=TEST`, tras comprobar que no hay otras migraciones pendientes. No ejecutado ni certificado en Supabase al preparar esta candidata.
+- El aprovisionamiento seguro de `CRON_SECRET` TEST en Vault/Edge y los dos jobs Cron son pasos posteriores independientes.
+
 ## V96.6.65 - Asignacion de equipo: fachada autorizada (migracion 115)
 
 El frontend invoca perf01a_cambiar_equipo_autorizado_v2; mantiene cerrada a authenticated la RPC transaccional v1 de migracion 112. Requiere desplegar y verificar backend 115 y contrato 115 en TEST antes de comprobar el guardado con JWT real. Sin acceso directo a tablas ni ampliacion de permisos de v1.
