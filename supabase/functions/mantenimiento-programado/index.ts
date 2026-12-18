@@ -57,41 +57,29 @@ Deno.serve(async (req) => {
       "procesar_mayorias_edad",
     );
 
-    // 3. Vacía la cola de notificaciones sin depender
-    //    del login o navegación de un usuario.
-    const mailResponse = await fetch(
-      `${supabaseUrl}/functions/v1/procesar-notificaciones`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-cron-secret": cronSecret,
-        },
-        body: JSON.stringify({
-          limit: 50,
-        }),
-      },
-    );
-
-    const mailBody = await mailResponse
-      .json()
-      .catch(() => ({}));
-
+    // El envío de correos lo realiza exclusivamente el Cron
+    // independiente notificaciones-operativas-cada-minuto.
+    // Evitamos una segunda invocación concurrente a la cola.
     const errors = [
       preparationResult.error?.message,
       adultResult.error?.message,
     ].filter(Boolean);
 
+    const ok = errors.length === 0;
+    if (!ok) {
+      console.error("[mantenimiento-programado] Error en RPC", {
+        preparacion_error: !!preparationResult.error,
+        mayorias_error: !!adultResult.error,
+      });
+    }
+
     return json({
-      ok:
-        !preparationResult.error &&
-        !adultResult.error &&
-        mailResponse.ok,
+      ok,
       preparacion: preparationResult.data,
       mayorias: adultResult.data,
-      correo: mailBody,
+      correo: { delegado: true, procesador: "cron-notificaciones" },
       errors,
-    });
+    }, ok ? 200 : 500);
   } catch (error) {
     return json(
       {

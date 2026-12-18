@@ -1,20 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@10.1.7";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-cron-secret",
-};
-
-
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
-      ...corsHeaders,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
@@ -88,11 +78,22 @@ function brandedEmailHtml(
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+  // SEC-NOTIF-A: solo invocaciones servidor-servidor con el secreto de Cron.
+  // Rechazar antes de acceder a service_role, a la BBDD o a SMTP.
+  if (req.method !== "POST") {
+    return json({ error: "Metodo no permitido" }, 405);
   }
 
   try {
+    const cronSecret = Deno.env.get("CRON_SECRET");
+    if (!cronSecret) {
+      console.error("[procesar-notificaciones] CRON_SECRET no configurado");
+      return json({ error: "Configuracion interna incompleta" }, 500);
+    }
+    if (req.headers.get("x-cron-secret") !== cronSecret) {
+      return json({ error: "No autorizado" }, 401);
+    }
+
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey =
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
@@ -116,8 +117,6 @@ Deno.serve(async (req) => {
     const mailFrom = Deno.env.get("MAIL_FROM") || "no-reply@yebenes.test";
     const mailFromName =
       Deno.env.get("MAIL_FROM_NAME") || "C.D. Los Yebenes San Bruno";
-    const cronSecret = Deno.env.get("CRON_SECRET");
-
     const missingMailConfig = [
       ["MAIL_HOST", mailHost],
       ["MAIL_USERNAME", mailUsername],
@@ -197,51 +196,6 @@ Deno.serve(async (req) => {
       .order("fecha_inicio", { ascending: false })
       .limit(1)
       .maybeSingle();
-
-    const internalRequest =
-      !!cronSecret && req.headers.get("x-cron-secret") === cronSecret;
-
-    if (!internalRequest) {
-      const authHeader = req.headers.get("Authorization") || "";
-      const jwt = authHeader.startsWith("Bearer ")
-        ? authHeader.slice(7)
-        : "";
-
-      if (!jwt) {
-        return json({ error: "No autenticado" }, 401);
-      }
-
-      const { data: userData, error: userError } =
-        await admin.auth.getUser(jwt);
-
-      if (userError || !userData.user) {
-        return json({ error: "Sesion no valida" }, 401);
-      }
-
-      const { data: persona, error: personaError } = await admin
-        .from("personas")
-        .select("id")
-        .eq("auth_user_id", userData.user.id)
-        .eq("activo", true)
-        .maybeSingle();
-
-      if (personaError || !persona) {
-        return json({ error: "Persona no vinculada" }, 403);
-      }
-
-      const userClient = createClient(supabaseUrl, serviceRoleKey, {
-        global: { headers: { Authorization: `Bearer ${jwt}` } },
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      const { data: capabilityRows, error: capabilityError } = await userClient.rpc("mis_capacidades");
-      if (capabilityError) throw capabilityError;
-      const capabilities = new Set(
-        (capabilityRows || []).map((row: any) => String(row?.capacidad_codigo || "")),
-      );
-      if (!capabilities.has("medical.manage") && !capabilities.has("players.manage")) {
-        return json({ error: "No autorizado" }, 403);
-      }
-    }
 
     let body: any = {};
 
@@ -398,7 +352,7 @@ Deno.serve(async (req) => {
       sent,
       deferred,
       failed,
-      internal: internalRequest,
+      internal: true,
       environment: mailEnvironment,
       transport: mailTransport,
     });

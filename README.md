@@ -1,3 +1,10 @@
+## Backend 116 - SEC-NOTIF-TEST: extensiones de programacion (candidata)
+
+- Habilita `pg_cron` (`pg_catalog`) y `pg_net` (`extensions`) con `CREATE EXTENSION IF NOT EXISTS`; comprueba su esquema efectivo.
+- Contrato 116 de solo lectura, compatible con TEST y DEMO; no programa trabajos, no guarda secretos, no envia correo y no cambia frontend ni Edge Functions.
+- Primera instalacion prevista: workflow existente `INTERNAL - Supabase migrations and contracts`, `source_ref=develop`, `target=TEST`, tras comprobar que no hay otras migraciones pendientes. No ejecutado ni certificado en Supabase al preparar esta candidata.
+- El aprovisionamiento seguro de `CRON_SECRET` TEST en Vault/Edge y los dos jobs Cron son pasos posteriores independientes.
+
 ## V96.6.65 - Asignacion de equipo: fachada autorizada (migracion 115)
 
 El frontend invoca perf01a_cambiar_equipo_autorizado_v2; mantiene cerrada a authenticated la RPC transaccional v1 de migracion 112. Requiere desplegar y verificar backend 115 y contrato 115 en TEST antes de comprobar el guardado con JWT real. Sin acceso directo a tablas ni ampliacion de permisos de v1.
@@ -1625,6 +1632,14 @@ Se incorpora un bloque **Preparación para tramitar ficha** con porcentaje y cua
 
 ## Edge Functions
 
+### SEC-NOTIF-A — candidata 17/12/2026 (NO desplegada)
+
+- `procesar-notificaciones` acepta solo `POST` interno con `x-cron-secret` válido; la autorización se valida antes de cargar service_role, leer tablas o preparar SMTP. Las llamadas JWT de usuarios dejan de estar admitidas.
+- El frontend deja de invocar directamente la Edge Function al iniciar sesión, restaurar sesión o guardar datos. Las RPC de negocio conservan su responsabilidad de encolar notificaciones; la UI informa de registro y procesamiento automático, **no** de envío inmediato.
+- PRECONDICIÓN DE DESPLIEGUE: acreditar primero un programador autónomo para TEST, su secreto de llamada, su aislamiento Mailtrap y el circuito cola -> Cron -> Edge -> SMTP. En DEMO se conserva el Cron existente, sin crear otro. No desplegar la candidata antes de superar el gate de TEST.
+- SEC-NOTIF-B sigue pendiente: el selector actual no reserva filas atómicamente ni recupera automáticamente las filas en estado `error`. Un HTTP 200 del Cron no certifica ausencia de duplicados ni política de reintentos.
+- Supabase Auth utiliza su SMTP propio; no depende de esta Edge Function. No almacenar credenciales en el repositorio.
+
 ### `procesar-notificaciones` — V2
 Procesa `notificaciones_salida` desde backend, usa Mailtrap Sandbox durante desarrollo, actualiza `enviado_at`, intentos y errores y trata los 429 como reintentables.
 
@@ -1960,3 +1975,7 @@ La raiz del repositorio debe conservar un unico `README.md`. Los README tecnicos
 - Datos RFFM bajo demanda y solo si existe capacidad del perfil activo.
 - Estructura > Plantilla reutiliza el estilo deportivo para filas.
 - Sin modificaciones de backend o autorizacion.
+
+### PERF-01A — FAST por defecto (candidata 18/12/2026)
+
+La lista de Fichas usa el cargador FAST de forma predeterminada en DEVELOP, TEST y DEMO para perfiles Supabase de Club/Administrador con concesión activa y todas las capacidades requeridas (`players.read_all`, `players.manage`, `medical.read_all`, `economy.read_all`). El parámetro `?fichas_fast=1` deja de ser necesario. Los perfiles sin ese conjunto de capacidades conservan temporalmente su ruta de carga anterior; no se amplían permisos. RRMM FAST es independiente y no se modifica. Validar funcionalmente en TEST antes de promocionar a DEMO.
