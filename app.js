@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.67';
+const APP_VERSION='96.6.68';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -49,11 +49,11 @@ function renderListPagination(key,total,totalAll,rerender){
       // V94.3.1: solo el paginador inferior reposiciona al inicio del listado.
       if(source==='bottom')top?.scrollIntoView({behavior:'smooth',block:'start'});
       listPaginationTransitioning[key]=false;
-    })));
+    }))).catch(error=>console.error('No se pudo completar el cambio de pagina',error));
   };
   roots.forEach(root=>{
     const source=root===bottom?'bottom':'top';
-    root.querySelector('.pagination-size')?.addEventListener('change',e=>{if(listPaginationTransitioning[key])return;const n=Number(e.target.value);if(!LIST_PAGE_SIZES.includes(n))return;listPageSize=n;localStorage.setItem(LIST_PAGE_SIZE_KEY,String(n));Object.keys(listPages).forEach(resetListPage);setBusy(true);Promise.resolve(rerender()).finally(()=>requestAnimationFrame(()=>{listPaginationTransitioning[key]=false}))});
+    root.querySelector('.pagination-size')?.addEventListener('change',e=>{if(listPaginationTransitioning[key])return;const n=Number(e.target.value);if(!LIST_PAGE_SIZES.includes(n))return;listPageSize=n;localStorage.setItem(LIST_PAGE_SIZE_KEY,String(n));Object.keys(listPages).forEach(resetListPage);setBusy(true);Promise.resolve(rerender()).finally(()=>requestAnimationFrame(()=>{listPaginationTransitioning[key]=false})).catch(error=>console.error('No se pudo cambiar el tamano de pagina',error))});
     root.querySelector('.prev')?.addEventListener('click',()=>changePage(listPages[key]-1,source));
     root.querySelector('.next')?.addEventListener('click',()=>changePage(listPages[key]+1,source));
     root.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>changePage(Number(b.dataset.page)||1,source)));
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.67',
+  logo_url:'assets/club-shield.png?v=96.6.68',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -416,7 +416,7 @@ function authStorageAreaSummary(areaName,storage){
       all_keys.push(k);
       if(k.startsWith('sb-')||/auth|session|token/i.test(k))relevant.push({key:k,length:String(storage.getItem(k)||'').length});
     }
-    all_keys.sort();
+    all_keys.sort((a,b)=>a.localeCompare(b));
     return {area:areaName,total_keys:storage.length,all_keys,count:relevant.length,keys:relevant};
   }catch(err){return {area:areaName,error:String(err?.message||err)}}
 }
@@ -2749,8 +2749,8 @@ function renderFamily(){
 }
 function quickFilterLabel(kind,value){const maps={club:{all:'Todos los jugadores',complete:'Completos',docs:'Documentos pendientes',review:'Por revisar',medical90:'RRMM vence ≤ 90 días',adult30:'Mayoría de edad ≤ 30 días',payment:'Pago pendiente'},medical:{all:'Todos los jugadores',ok:'Vigente > 90 días',soon:'Vence ≤ 90 días',expired_or_missing:'Vencidos / sin RRMM'}};return maps[kind]?.[value]||value}
 function updateQuickFilterUI(){
-  $$('[data-club-quick]').forEach(x=>x.classList.toggle('active-filter',x.dataset.clubQuick===clubQuickFilter));
-  $$('[data-medical-quick]').forEach(x=>x.classList.toggle('active-filter',x.dataset.medicalQuick===medicalQuickFilter));
+  $$('[data-club-quick]').forEach(x=>{const active=x.dataset.clubQuick===clubQuickFilter;x.classList.toggle('active-filter',active);x.setAttribute('aria-pressed',String(active));});
+  $$('[data-medical-quick]').forEach(x=>{const active=x.dataset.medicalQuick===medicalQuickFilter;x.classList.toggle('active-filter',active);x.setAttribute('aria-pressed',String(active));});
   const c=$('#clubQuickFilterChip');if(c){c.classList.toggle('hidden',clubQuickFilter==='all');c.innerHTML=clubQuickFilter==='all'?'':`Filtro rápido: <strong>${esc(quickFilterLabel('club',clubQuickFilter))}</strong> <button type="button" aria-label="Quitar filtro">×</button>`;const b=c.querySelector('button');if(b)b.onclick=()=>{clubQuickFilter='all';renderClub()}}
   const m=$('#medicalQuickFilterChip');if(m){m.classList.toggle('hidden',medicalQuickFilter==='all');m.innerHTML=medicalQuickFilter==='all'?'':`Filtro rápido: <strong>${esc(quickFilterLabel('medical',medicalQuickFilter))}</strong> <button type="button" aria-label="Quitar filtro">×</button>`;const b=m.querySelector('button');if(b)b.onclick=()=>{medicalQuickFilter='all';if(canUseIndependentMedicalList())renderRemoteMedical({refresh:false});else renderMedical()}}
 }
@@ -3948,7 +3948,7 @@ function rffmCategoryGroups(){
 }
 function rffmPersonKey(value){
   let s=String(value||'').trim();if(s.includes(',')){const [sur,...rest]=s.split(',');s=`${rest.join(' ')} ${sur}`}
-  return normalizeRffmText(s).replace(/[^A-Z0-9 ]+/g,' ').split(/\s+/).filter(Boolean).sort().join('|');
+  return normalizeRffmText(s).replace(/[^A-Z0-9 ]+/g,' ').split(/\s+/).filter(Boolean).sort((a,b)=>a.localeCompare(b)).join('|');
 }
 function rffmMatchedPlayer(teamId,scorerName){
   const key=rffmPersonKey(scorerName);if(!key)return null;
@@ -4300,7 +4300,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.67')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.67'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.68')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.68'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.

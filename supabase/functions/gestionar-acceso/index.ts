@@ -28,6 +28,15 @@ async function activeCapabilities(supabase: any) {
   return new Set((data || []).map((row: any) => String(row?.capacidad_codigo || '')).filter(Boolean))
 }
 
+// Equivalente a /^[^\s@]+@[^\s@]+\.[^\s@]+$/ sin backtracking superlineal.
+function isValidContactEmail(email: string): boolean {
+  const parts = email.split('@')
+  if (parts.length !== 2 || parts[0].length === 0 || /\s/.test(email)) return false
+  const domain = parts[1]
+  const dot = domain.indexOf('.', 1)
+  return dot >= 1 && dot < domain.length - 1
+}
+
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     try {
@@ -64,7 +73,7 @@ export default {
       if (action === 'change_person_email') {
         const personaId = String(body?.persona_id || callerPerson.id)
         const newEmail = String(body?.new_email || '').trim().toLowerCase()
-        if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+        if (!isValidContactEmail(newEmail)) {
           return Response.json({ error: 'Indica un correo electrónico válido' }, { status: 400 })
         }
 
