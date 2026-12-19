@@ -1,3 +1,7 @@
+# V96.6.68 — QUAL-03A consolidado, correcciones locales verificables
+
+Se incluyen accesibilidad de filtros, semantica de controles de teclado, sintaxis shell segura, ajustes de ordenacion, manejo de rechazo en paginacion, validacion lineal de correo en gestionar-acceso y arreglo de test SEC-NOTIF-A. **NO** se da por superado el Quality Gate ni por resueltas las 153 incidencias. Consultar `docs/quality/QUAL-03A-CONSOLIDADO-V29199.md` antes de promocionar. No hay migraciones SQL nuevas.
+
 ## Backend 116 - SEC-NOTIF-TEST: extensiones de programacion (candidata)
 
 - Habilita `pg_cron` (`pg_catalog`) y `pg_net` (`extensions`) con `CREATE EXTENSION IF NOT EXISTS`; comprueba su esquema efectivo.

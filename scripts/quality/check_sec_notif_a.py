@@ -21,7 +21,7 @@ checks = {
     'Frontend conserva RPC de correcciones': "sb.rpc('solicitar_correcciones_inscripcion'" in app,
     'Frontend conserva RPC de RRMM': "sb.rpc(fn,args)" in app and "'cancelar_cita_rrmm'" in app,
     'UI no afirma envio SMTP inmediato en RRMM': 'Los avisos aplicables se procesarán automáticamente' in app,
-    'Version frontend coherente': all('96.6.66' in f for f in (app, index, version, sw)),
+    'Version frontend coherente': all(__import__('json').loads(version)['version'] in f for f in (app, index, sw)),
 }
 for name, passed in checks.items():
     print(('PASS' if passed else 'FAIL') + '  ' + name)
