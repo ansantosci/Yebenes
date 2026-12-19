@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-window.YEBENES_APP_VERSION = '96.6.67';
+window.YEBENES_APP_VERSION = '96.6.68';
     (async function checkRemoteVersion(){
       try {
         const response = await fetch(`version.json?ts=${Date.now()}`, {cache: 'no-store'});
@@ -31,9 +31,9 @@ window.YEBENES_APP_VERSION = '96.6.67';
   </script>
   <title>Los Yébenes San Bruno · Gestión de inscripciones</title>
   <link rel="manifest" href="manifest.webmanifest" />
-<link rel="stylesheet" href="styles.css?v=96.6.67" />
-  <link rel="icon" href="assets/club-shield.png?v=96.6.67" />
-  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.67" />
+<link rel="stylesheet" href="styles.css?v=96.6.68" />
+  <link rel="icon" href="assets/club-shield.png?v=96.6.68" />
+  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.68" />
 </head>
 <body>
   <div id="environmentBadge" class="environment-badge" aria-live="polite"></div>
@@ -45,10 +45,10 @@ window.YEBENES_APP_VERSION = '96.6.67';
     </div>
   </div>
   <div id="authScreen" class="auth-screen hidden">
-<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.67" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.67" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
+<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.68" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.68" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
     <div class="auth-card">
       <div class="auth-brand">
-        <img src="assets/club-shield.png?v=96.6.67" alt="Escudo C.D. Los Yébenes San Bruno" />
+        <img src="assets/club-shield.png?v=96.6.68" alt="Escudo C.D. Los Yébenes San Bruno" />
         <div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span id="authSeasonLabel">2026/2027</span></span></div>
       </div>
       <div class="auth-tabs">
@@ -108,13 +108,13 @@ window.YEBENES_APP_VERSION = '96.6.67';
   <div class="app-shell hidden" id="appShell">
     <header class="topbar">
       <button type="button" class="sidebar-menu-button hidden" id="sidebarMenuButton" aria-label="Abrir menú" aria-controls="clubSidebar" aria-expanded="false">☰</button>
-      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.67" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
+      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.68" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
       <div class="brand-copy">
         <div class="club-name">C.D. Los Yébenes San Bruno</div>
         <div class="club-motto-row" aria-hidden="true"><span id="clubMotto">De Madrid al cielo</span></div>
         <div class="season season-context-row"><span id="seasonContextStatic">Temporada <span id="currentSeasonLabel">2026/2027</span></span><label id="seasonContextControl" class="season-context-control hidden"><span class="sr-only">Temporada de trabajo</span><select id="seasonContextSelect" aria-label="Temporada de trabajo"></select><span id="seasonContextBadge" class="season-context-badge"></span></label><span class="season-role-separator">·</span> <span id="currentRoleLabel"></span></div>
       </div>
-<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.67" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
+<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.68" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
     </header>
 
     <main>
@@ -161,15 +161,15 @@ window.YEBENES_APP_VERSION = '96.6.67';
           <p id="clubHeroText">Revisa documentación, asigna equipos y prepara los datos para la RFFM.</p>
         </div>
         <section class="stats-grid">
-          <article class="stat quick-filter" data-club-quick="all" tabindex="0"><strong id="statPlayers">0</strong><span>Jugadores</span></article>
-          <article class="stat quick-filter" data-club-quick="complete" tabindex="0"><strong id="statComplete">0</strong><span>Completos</span></article>
-          <article class="stat quick-filter" data-club-quick="docs" tabindex="0"><strong id="statDocs">0</strong><span>Documentos pendientes</span></article>
-          <article class="stat quick-filter" data-club-quick="review" tabindex="0"><strong id="statReview">0</strong><span>Por revisar</span></article><article class="stat alert-stat quick-filter" data-club-quick="medical90" tabindex="0"><strong id="statMedical90">0</strong><span>RRMM vence ≤ 90 días</span></article><article class="stat alert-stat quick-filter" data-club-quick="adult30" tabindex="0"><strong id="statAdult30">0</strong><span>Mayoría edad ≤ 30 días</span></article><article class="stat danger-stat quick-filter" data-club-quick="payment" tabindex="0" id="paymentPendingStat"><strong id="statPaymentPending">0</strong><span>Pago pendiente</span></article>
+          <article class="stat quick-filter" data-club-quick="all" tabindex="0" role="button"><strong id="statPlayers">0</strong><span>Jugadores</span></article>
+          <article class="stat quick-filter" data-club-quick="complete" tabindex="0" role="button"><strong id="statComplete">0</strong><span>Completos</span></article>
+          <article class="stat quick-filter" data-club-quick="docs" tabindex="0" role="button"><strong id="statDocs">0</strong><span>Documentos pendientes</span></article>
+          <article class="stat quick-filter" data-club-quick="review" tabindex="0" role="button"><strong id="statReview">0</strong><span>Por revisar</span></article><article class="stat alert-stat quick-filter" data-club-quick="medical90" tabindex="0" role="button"><strong id="statMedical90">0</strong><span>RRMM vence ≤ 90 días</span></article><article class="stat alert-stat quick-filter" data-club-quick="adult30" tabindex="0" role="button"><strong id="statAdult30">0</strong><span>Mayoría edad ≤ 30 días</span></article><article class="stat danger-stat quick-filter" data-club-quick="payment" tabindex="0" role="button" id="paymentPendingStat"><strong id="statPaymentPending">0</strong><span>Pago pendiente</span></article>
         </section>
         <section class="section">
           <div class="section-head stacked-mobile">
             <div><span class="eyebrow dark">Gestión</span><h2>Jugadores de la temporada</h2></div>
-            <div class="filters"><input id="searchInput" type="search" placeholder="Buscar jugador..." /><select id="clubCategoryFilter"><option value="all">Todas las categorías</option></select><select id="clubTeamFilter" aria-label="Filtrar por equipo"><option value="all">Todos los equipos</option><option value="unassigned">Sin equipo</option></select><select id="clubActiveFilter" hidden aria-label="Actividad"><option value="active">Solo activos</option></select><select id="clubPaymentFilter" aria-label="Filtrar pago"><option value="all">Pago: todos</option><option value="pending">Pago pendiente</option><option value="paid">Pago al día</option></select><select id="clubMedicalFilter" aria-label="Filtrar RRMM"><option value="all">RRMM: todos</option><option value="alert">RRMM: alertas</option></select><select id="statusFilter"><option value="all">Todos los estados</option><option value="complete">Completos</option><option value="pending">Pendientes</option></select></div>
+            <div class="filters"><input id="searchInput" type="search" placeholder="Buscar jugador..." aria-label="Buscar jugador" /><select id="clubCategoryFilter" aria-label="Filtrar fichas por categoria"><option value="all">Todas las categorías</option></select><select id="clubTeamFilter" aria-label="Filtrar por equipo"><option value="all">Todos los equipos</option><option value="unassigned">Sin equipo</option></select><select id="clubActiveFilter" hidden aria-label="Actividad"><option value="active">Solo activos</option></select><select id="clubPaymentFilter" aria-label="Filtrar pago"><option value="all">Pago: todos</option><option value="pending">Pago pendiente</option><option value="paid">Pago al día</option></select><select id="clubMedicalFilter" aria-label="Filtrar RRMM"><option value="all">RRMM: todos</option><option value="alert">RRMM: alertas</option></select><select id="statusFilter" aria-label="Filtrar fichas por estado"><option value="all">Todos los estados</option><option value="complete">Completos</option><option value="pending">Pendientes</option></select></div>
           </div>
           <div id="clubQuickFilterChip" class="quick-filter-chip hidden"></div><div id="clubPaginationTop" class="list-pagination list-pagination-top" aria-label="Paginación superior de fichas"></div><div class="table-wrap players-table-wrap"><table class="players-table"><thead><tr><th>Jugador</th><th>Categoría</th><th>Equipo</th><th>Trámite de ficha</th><th>Pendientes</th><th id="paymentTableHead">Pago</th><th>RRMM</th></tr></thead><tbody id="adminTable"></tbody></table></div><div id="clubPagination" class="list-pagination" aria-label="Paginación de fichas"></div>
         </section>
@@ -222,13 +222,13 @@ window.YEBENES_APP_VERSION = '96.6.67';
           <p>Controla la fecha del último reconocimiento, su validez y los vencimientos próximos.</p>
         </div>
         <section class="stats-grid medical-stats">
-          <article class="stat quick-filter" data-medical-quick="all" tabindex="0"><strong id="medicalTotal">0</strong><span>Jugadores</span></article>
-          <article class="stat quick-filter" data-medical-quick="ok" tabindex="0"><strong id="medicalOk">0</strong><span>Vigente &gt; 90 días</span></article>
-          <article class="stat alert-stat quick-filter" data-medical-quick="soon" tabindex="0"><strong id="medicalSoon">0</strong><span>Vence ≤ 90 días</span></article>
-          <article class="stat danger-stat quick-filter" data-medical-quick="expired_or_missing" tabindex="0"><strong id="medicalExpired">0</strong><span>Vencidos / sin fecha</span></article>
+          <article class="stat quick-filter" data-medical-quick="all" tabindex="0" role="button"><strong id="medicalTotal">0</strong><span>Jugadores</span></article>
+          <article class="stat quick-filter" data-medical-quick="ok" tabindex="0" role="button"><strong id="medicalOk">0</strong><span>Vigente &gt; 90 días</span></article>
+          <article class="stat alert-stat quick-filter" data-medical-quick="soon" tabindex="0" role="button"><strong id="medicalSoon">0</strong><span>Vence ≤ 90 días</span></article>
+          <article class="stat danger-stat quick-filter" data-medical-quick="expired_or_missing" tabindex="0" role="button"><strong id="medicalExpired">0</strong><span>Vencidos / sin fecha</span></article>
         </section>
         <section class="section">
-          <div class="section-head stacked-mobile"><div><span class="eyebrow dark">Seguimiento</span><h2>Reconocimientos de jugadores</h2></div><div class="filters"><input id="medicalSearch" type="search" placeholder="Buscar jugador..." /><select id="medicalFilter"><option value="all">Todos</option><option value="ok">Vigente &gt; 90 días</option><option value="soon">Vence ≤ 90 días</option><option value="appointment_pending">Cita pendiente</option><option value="appointment_scheduled">Cita gestionada</option><option value="expired">Vencidos</option><option value="missing">Sin RRMM</option></select></div></div>
+          <div class="section-head stacked-mobile"><div><span class="eyebrow dark">Seguimiento</span><h2>Reconocimientos de jugadores</h2></div><div class="filters"><input id="medicalSearch" type="search" placeholder="Buscar jugador..." aria-label="Buscar jugador por reconocimiento medico" /><select id="medicalFilter" aria-label="Filtrar reconocimientos"><option value="all">Todos</option><option value="ok">Vigente &gt; 90 días</option><option value="soon">Vence ≤ 90 días</option><option value="appointment_pending">Cita pendiente</option><option value="appointment_scheduled">Cita gestionada</option><option value="expired">Vencidos</option><option value="missing">Sin RRMM</option></select></div></div>
           <div id="medicalQuickFilterChip" class="quick-filter-chip hidden"></div><div id="medicalPaginationTop" class="list-pagination list-pagination-top" aria-label="Paginación superior de reconocimientos"></div><div class="table-wrap"><table><thead><tr><th>Jugador</th><th>Categoría</th><th>Último RRMM</th><th>Válido hasta</th><th>Estado</th></tr></thead><tbody id="medicalTable"></tbody></table></div><div id="medicalPagination" class="list-pagination" aria-label="Paginación de reconocimientos"></div>
         </section>
         <section class="section compact"><div class="info-card"><strong>Regla del aviso</strong><p>La app marca en ámbar los reconocimientos que vencen en los próximos 90 días y en rojo los ya vencidos. La fecha de validez se guarda por jugador para ajustarse al dato oficial de RFFM.</p></div></section>
@@ -246,17 +246,17 @@ window.YEBENES_APP_VERSION = '96.6.67';
         </section>
         <section class="section">
           <div class="section-head stacked-mobile"><div><span class="eyebrow dark">Cuerpo técnico</span><h2>Entrenadores de la temporada</h2></div><button class="primary small" id="openCoachModal">+ Añadir entrenador</button></div>
-          <div class="coach-search-row"><input id="coachSearch" type="search" placeholder="Buscar por nombre, correo, equipo, titulación o licencia…" /></div>
+          <div class="coach-search-row"><input id="coachSearch" type="search" placeholder="Buscar por nombre, correo, equipo, titulación o licencia…" aria-label="Buscar entrenador" /></div>
           <div class="coach-filters">
-            <select id="coachCategoryFilter"><option value="all">Todas las categorías</option></select>
-            <select id="coachTeamFilter"><option value="all">Todos los equipos</option></select>
-            <select id="coachRoleFilter"><option value="all">Todas las funciones</option><option value="first">Entrenador principal</option><option value="second">Segundo entrenador</option><option value="goalkeeper">Entrenador de porteros</option><option value="fitness">Preparador físico</option></select>
-            <select id="coachMedicalFilter"><option value="all">RRMM: todos</option><option value="ok">Vigente</option><option value="soon">Próximo a vencer</option><option value="expired">Vencido</option><option value="missing">Sin informar</option></select>
-            <select id="coachDelegateFilter"><option value="all">Delegado: todos</option><option value="yes">Curso realizado</option><option value="no">Curso no realizado</option><option value="progress">Curso en curso</option></select>
-            <select id="coachLicenseFilter"><option value="all">Licencia: todas</option><option value="yes">RFFM acreditada</option><option value="no">Sin licencia acreditada</option></select>
-            <select id="coachBenchFilter"><option value="all">Banquillo: todos</option><option value="acreditada">Habilitación acreditada</option><option value="pendiente">Pendiente de licencia RFFM</option><option value="sin_habilitacion">Sin habilitación</option></select>
-            <select id="coachPlayerFilter"><option value="all">Perfil jugador: todos</option><option value="yes">También es jugador</option><option value="no">No es jugador</option></select>
-            <select id="coachStatusFilter"><option value="all">Estado: todos</option><option value="activo">Activo</option><option value="sin_asignacion">Sin asignación actual</option><option value="baja">Baja como entrenador</option></select>
+            <select id="coachCategoryFilter" aria-label="Filtrar entrenadores por categoria"><option value="all">Todas las categorías</option></select>
+            <select id="coachTeamFilter" aria-label="Filtrar entrenadores por equipo"><option value="all">Todos los equipos</option></select>
+            <select id="coachRoleFilter" aria-label="Filtrar entrenadores por funcion"><option value="all">Todas las funciones</option><option value="first">Entrenador principal</option><option value="second">Segundo entrenador</option><option value="goalkeeper">Entrenador de porteros</option><option value="fitness">Preparador físico</option></select>
+            <select id="coachMedicalFilter" aria-label="Filtrar entrenadores por reconocimiento medico"><option value="all">RRMM: todos</option><option value="ok">Vigente</option><option value="soon">Próximo a vencer</option><option value="expired">Vencido</option><option value="missing">Sin informar</option></select>
+            <select id="coachDelegateFilter" aria-label="Filtrar entrenadores por curso de delegado"><option value="all">Delegado: todos</option><option value="yes">Curso realizado</option><option value="no">Curso no realizado</option><option value="progress">Curso en curso</option></select>
+            <select id="coachLicenseFilter" aria-label="Filtrar entrenadores por licencia"><option value="all">Licencia: todas</option><option value="yes">RFFM acreditada</option><option value="no">Sin licencia acreditada</option></select>
+            <select id="coachBenchFilter" aria-label="Filtrar entrenadores por banquillo"><option value="all">Banquillo: todos</option><option value="acreditada">Habilitación acreditada</option><option value="pendiente">Pendiente de licencia RFFM</option><option value="sin_habilitacion">Sin habilitación</option></select>
+            <select id="coachPlayerFilter" aria-label="Filtrar entrenadores por perfil jugador"><option value="all">Perfil jugador: todos</option><option value="yes">También es jugador</option><option value="no">No es jugador</option></select>
+            <select id="coachStatusFilter" aria-label="Filtrar entrenadores por estado"><option value="all">Estado: todos</option><option value="activo">Activo</option><option value="sin_asignacion">Sin asignación actual</option><option value="baja">Baja como entrenador</option></select>
           </div>
           <div id="coachesPaginationTop" class="list-pagination list-pagination-top" aria-label="Paginación superior de entrenadores"></div><div class="table-wrap"><table><thead><tr><th>Entrenador</th><th>Equipos y función</th><th>Indicadores</th><th>Estado</th></tr></thead><tbody id="coachesTable"></tbody></table></div><div id="coachesPagination" class="list-pagination" aria-label="Paginación de entrenadores"></div>
         </section>
@@ -383,7 +383,7 @@ window.YEBENES_APP_VERSION = '96.6.67';
           </div>
         </details>
       </section>
-      <section class="return-box" id="playerReturnSection"><span class="eyebrow dark" id="returnSectionTitle">Solicitar correcciones</span><p id="returnSectionText">Indica exactamente qué información debe corregir o completar.</p><textarea id="returnMessage" rows="4" placeholder="Ej.: Falta completar el segundo apellido y revisar el DNI/NIE."></textarea><div class="meta" id="returnHint"></div><button class="return-button" id="returnToFamily" type="button">↩ Solicitar correcciones</button></section>
+      <section class="return-box" id="playerReturnSection"><span class="eyebrow dark" id="returnSectionTitle">Solicitar correcciones</span><p id="returnSectionText">Indica exactamente qué información debe corregir o completar.</p><textarea id="returnMessage" rows="4" placeholder="Ej.: Falta completar el segundo apellido y revisar el DNI/NIE." aria-label="Mensaje de solicitud de correcciones"></textarea><div class="meta" id="returnHint"></div><button class="return-button" id="returnToFamily" type="button">↩ Solicitar correcciones</button></section>
     </div>
     <div class="entity-tab-panel" data-player-panel="data">
       <section class="workflow-box"><span class="eyebrow dark">Estado del jugador</span><div class="representation-summary"><div><strong id="playerOperationalStatus">Activo</strong><div class="meta">Los jugadores inactivos se conservan en el histórico pero quedan fuera de la operación diaria por defecto.</div></div><button type="button" class="return-button" id="togglePlayerActive">Marcar como inactivo</button></div></section>
@@ -458,7 +458,7 @@ window.YEBENES_APP_VERSION = '96.6.67';
         : 'demo';
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=96.6.67"></script>
-<script src="app.js?v=96.6.67"></script>
+<script src="config.js?v=96.6.68"></script>
+<script src="app.js?v=96.6.68"></script>
 </body>
 </html>
