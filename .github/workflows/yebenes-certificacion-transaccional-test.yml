@@ -1,0 +1,27 @@
+name: Yebenes | Certificacion transaccional TEST (preflight seguro)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.14.0'
+      - name: Validate fail-closed contract
+        run: node --test e2e/transactional/preflight.test.cjs
+      - name: Generate readiness evidence without credentials or network
+        run: node e2e/transactional/preflight.cjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: yebenes-v291107-readiness-${{ github.run_number }}
+          path: e2e/transactional-report/**
+          if-no-files-found: warn
+          retention-days: 7
