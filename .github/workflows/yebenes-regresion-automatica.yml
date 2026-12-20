@@ -57,6 +57,15 @@ jobs:
           mkdir -p e2e/diagnostic-report
           set -o pipefail
           node e2e/automation/diagnosticar-conexion.cjs 2>&1 | tee e2e/diagnostic-report/conexion-test.txt
+      - name: Compare TEST database connection routes (read only)
+        continue-on-error: true
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+        run: |
+          mkdir -p e2e/diagnostic-report
+          node e2e/automation/diagnosticar-rutas-test.cjs | tee e2e/diagnostic-report/rutas-test.txt
       - name: Run automatic TEST regression and Sonar read-only audit
         env:
           E2E_TEST_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
