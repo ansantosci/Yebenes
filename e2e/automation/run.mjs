@@ -79,6 +79,7 @@ async function dbSuite(){
    ['DB-MINUTE','Historial reciente de procesamiento cada minuto','SEC-NOTIF-A'],
    ['DB-HTTP','Cuerpos HTTP y efectos RPC del Cron diario','RELEASE-OPS']])
     add(id,'Supabase TEST','NO EJECUTADO',title,'Falta YEB_TEST_READONLY_DATABASE_URL de una cuenta de solo lectura (o --no-network)',backlog);
+  for(const [id,b] of [['RPC115-READ-EVIDENCE','REL-115'],['DAILY-RPC-READ-EVIDENCE','SEC-NOTIF-DAILY'],['DAILY-RUN-READ-EVIDENCE','SEC-NOTIF-DAILY']]) add(id,'Supabase TEST','NO EJECUTADO','Diagnóstico de evidencia remota','Sin conexión de auditoría de solo lectura',b);
   return;
  }
  let client;
@@ -146,12 +147,43 @@ async function dbSuite(){
    add(id,'Supabase TEST',s,title,
     `Ejecuciones recuperadas en 72h para este trabajo: ${rows.length}; última ${latest?new Date(latest.start_time).toISOString():'ninguna'}; estado ${latest?.status||'sin datos'}; fallos en ventana ${windowRows.filter(x=>x.status!=='succeeded').length}. Si no hay filas, revisar retención y correlación con Edge; succeeded NO acredita RPC/SMTP.`,backlog);
   }
+  // V291.106: evidence-only checks. Never execute business RPCs from the reader.
+  const assignNames=['perf01a_cambiar_equipo_autorizado_v2','perf01a_cambiar_equipo_v1'];
+  const definitions=await client.query(`SELECT p.proname, pg_get_functiondef(p.oid) AS definition
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname=ANY($1::text[])`,[assignNames]);
+  const defMap=new Map(definitions.rows.map(r=>[r.proname,String(r.definition||'')]));
+  const v2=defMap.get(assignNames[0])||'';
+  const v1=defMap.get(assignNames[1])||'';
+  const checks={jwt:/auth\.uid\s*\(/i.test(v2+v1),cas:/version|expected|esperad|compare|concurren/i.test(v1),
+    idempotency:/idempoten|request_id|solicitud_id|operacion_id/i.test(v1),
+    history:/histor|audit|bitacora/i.test(v1),economy:/cuota|econom|pago|cargo|importe/i.test(v1)};
+  add('RPC115-READ-EVIDENCE','Supabase TEST','DIAGNOSTICO',
+    'RPC 115: inventario de señales en definiciones SQL vigentes',
+    `Definiciones ${definitions.rows.length}/2; señales textuales (no pruebas de comportamiento): ${Object.entries(checks).map(([k,v])=>k+'='+v).join(', ')}. CAS/idempotencia/permisos/histórico/economía requieren transacción reversible y verificación independiente.`,
+    'REL-115,ACL-ASSIGN');
+  const dailyNames=['procesar_preparacion_mayoria_edad','procesar_mayorias_edad'];
+  const dailyDefs=await client.query(`SELECT p.proname, pg_get_functiondef(p.oid) AS definition
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname=ANY($1::text[])`,[dailyNames]);
+  const dailyFound=new Set(dailyDefs.rows.map(r=>r.proname));
+  add('DAILY-RPC-READ-EVIDENCE','Supabase TEST','DIAGNOSTICO',
+    'Mayoría de edad: presencia y definición legible de ambas RPC en TEST',
+    `Definiciones ${dailyDefs.rows.length}/2; faltantes: ${dailyNames.filter(n=>!dailyFound.has(n)).join(', ')||'ninguna'}. No se ejecutan RPC ni se infieren cambios de roles/representaciones.`,
+    'SEC-NOTIF-DAILY,RELEASE-OPS');
+  const dailyRuns=hist.rows.filter(r=>r.jobname==='mantenimiento-diario-club');
+  const latestDaily=dailyRuns[0];
+  add('DAILY-RUN-READ-EVIDENCE','Supabase TEST',latestDaily?'DIAGNOSTICO':'NO EJECUTADO',
+    'Mantenimiento: última ejecución individual y límite de evidencia',
+    `Última ejecución ${latestDaily?.start_time||'sin registro'}; estado ${latestDaily?.status||'desconocido'}; runid ${latestDaily?.runid||'no disponible'}. Cron succeeded no acredita efectos ni HTTP por RPC.`,
+    'SEC-NOTIF-DAILY,RELEASE-OPS');
   add('DB-HTTP','Supabase TEST','NO IMPLEMENTADO','Correlación fuerte cuerpo HTTP diario y ambas RPC',
    'cron.job_run_details no expone el cuerpo de las dos RPC y pg_net no vincula de modo inequívoco cada respuesta al job diario. Se requieren trazas Edge correlacionables; no certificar con HTTP 200 genérico.','RELEASE-OPS');
   await client.query('ROLLBACK');
  }catch(err){
   try{await client?.query('ROLLBACK')}catch{}
   const ex=redact(err.message);
+  for(const id of ['RPC115-READ-EVIDENCE','DAILY-RPC-READ-EVIDENCE','DAILY-RUN-READ-EVIDENCE']) if(!results.some(x=>x.id===id)) add(id,'Supabase TEST','NO EJECUTADO','Diagnóstico de evidencia no completado',ex,'REL-115,SEC-NOTIF-DAILY');
   for(const id of ['DB-RPC','DB-JOBS','DB-DAILY','DB-MINUTE','DB-HTTP']) if(!results.some(x=>x.id===id))
    add(id,'Supabase TEST','NO EJECUTADO','Consulta protegida de catálogo y Cron no completada',`Error de acceso o permiso: ${ex}`,'REL-115,RELEASE-OPS');
  }finally{try{await client?.end()}catch{}}

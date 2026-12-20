@@ -69,3 +69,14 @@ Si una comprobación falla, proceso sale con exit code 1. En GitHub Actions, `np
 ## Seguimiento de backlog V291.105
 
 Cada ejecución genera `regression-report/backlog-cobertura.json` y `BACKLOG_COBERTURA.md` con los 36 IDs del maestro, evidencia asociada y siguiente acción. No cambia el gate certificado ni ejecuta escrituras. Los estados de backlog son conservadores: un PASS de catálogo no certifica una transacción. Adjuntar el ZIP del artefacto de Actions para analizar los fallos y preparar el siguiente test.
+
+
+### V291.106 - evidencias de RPC 115 y mantenimiento diario
+
+Se añaden tres casos diagnósticos al informe existente: `RPC115-READ-EVIDENCE`,
+`DAILY-RPC-READ-EVIDENCE` y `DAILY-RUN-READ-EVIDENCE`. Consultan únicamente
+catálogo SQL y `cron.job_run_details` a través del snapshot de auditoría TEST.
+No ejecutan RPC de negocio, no escriben datos y no forman parte del gate certificado.
+Las coincidencias textuales en definiciones no demuestran CAS, idempotencia ni efectos.
+Para certificar transacciones se requiere una fixture aislada y autorización explícita.
+Ejecutar comprobación local: `node --test e2e/automation/read-evidence.test.cjs`.
