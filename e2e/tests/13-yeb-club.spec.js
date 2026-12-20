@@ -1,0 +1,107 @@
+const {test,expect}=require('../config/fixtures');
+const {available,loginAs,openView,openSidebar,visibleNav}=require('../config/auth');
+const desktop=t=>t.skip(t.project.name!=='desktop','Funcionales autenticadas solo desktop');
+async function club(page){await loginAs(page,'club');await expect(page.locator('#clubView')).toBeVisible();}
+test.describe('TEST-ACCESS Club (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin E2E_TEST_PASSWORD; no certificar Club');
+ test('YEB-CLB-01 @auth @dataset: Club carga Fichas y muestra jugadores del dataset',async({page},t)=>{desktop(t);await club(page);
+  await expect(page.locator('#adminTable tr').first()).toBeVisible({timeout:30000});
+  await expect(page.locator('#adminTable')).not.toContainText(/No se (han podido|puede) cargar|Cargando datos|Sin permisos/i);
+  await expect.poll(async()=>await page.locator('#adminTable tr.admin-row[data-id]').count(),{timeout:25000}).toBeGreaterThan(0);
+ });
+ test('YEB-CLB-02 @auth: filtros Fichas modifican la búsqueda y se pueden limpiar',async({page},t)=>{desktop(t);await club(page);
+  await expect(page.locator('#searchInput')).toBeVisible();
+  await page.locator('#searchInput').fill('NO_EXISTE_E2E_987654');
+  await expect(page.locator('#searchInput')).toHaveValue('NO_EXISTE_E2E_987654');
+  await page.locator('#statusFilter').selectOption('pending');
+  await expect(page.locator('#statusFilter')).toHaveValue('pending');
+  await page.locator('#searchInput').clear();await page.locator('#statusFilter').selectOption('all');
+  await expect(page.locator('#clubView')).toBeVisible();
+ });
+ test('YEB-CLB-03 @auth: RRMM carga vista y permite filtros reversibles',async({page},t)=>{desktop(t);await club(page);await openView(page,'medicalView');
+  await expect(page.locator('#medicalTable')).toBeAttached();
+  await expect(page.locator('#medicalFilter')).toBeVisible();
+  await page.locator('#medicalFilter').selectOption('soon');await expect(page.locator('#medicalFilter')).toHaveValue('soon');
+  await page.locator('#medicalFilter').selectOption('all');await expect(page.locator('#medicalFilter')).toHaveValue('all');
+ });
+ test('YEB-CLB-04 @auth: Entrenadores carga su listado y filtros',async({page},t)=>{desktop(t);await club(page);await openView(page,'coachesView');
+  await expect(page.locator('#coachSearch')).toBeVisible();await page.locator('#coachSearch').fill('E2E_SIN_COINCIDENCIA');
+  await expect(page.locator('#coachSearch')).toHaveValue('E2E_SIN_COINCIDENCIA');await page.locator('#coachSearch').clear();
+ });
+ test('YEB-CLB-05 @auth: Estructura permite inspeccionar temporadas y abrir alta sin guardarla',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+  await expect(page.locator('#seasonsTable')).toBeAttached();
+  await expect(page.locator('#structureTeamsTable')).toBeAttached();
+  await expect(page.locator('#openSeasonModal')).toBeVisible();await page.locator('#openSeasonModal').click();
+  await expect(page.locator('#seasonModal')).toBeVisible();await expect(page.locator('#seasonForm')).toBeVisible();
+  await page.locator('#cancelSeason').click();await expect(page.locator('#seasonModal')).toBeHidden();
+ });
+ test('YEB-CLB-06 @auth: formulario de equipo se abre y se cierra sin alterar estructura',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+  await expect(page.locator('#openTeamModal')).toBeVisible();await page.locator('#openTeamModal').click();
+  await expect(page.locator('#teamModal')).toBeVisible();await expect(page.locator('#teamForm')).toBeVisible();
+  await page.locator('#cancelTeam').click();await expect(page.locator('#teamModal')).toBeHidden();
+ });
+ test('YEB-CLB-07 @auth: Club sin people.manage no ve administración de Personas',async({page},t)=>{desktop(t);await club(page);
+  const nav=await visibleNav(page);
+  expect(nav).not.toContain('personsView');
+  await expect(page.locator('#openPersonModal')).toBeHidden();
+ });
+ test('YEB-CLB-08 @auth: Patrocinadores y modal de alta, sin guardar',async({page},t)=>{desktop(t);await club(page);await openView(page,'sponsorsView');
+  await expect(page.locator('#sponsorAdminList')).toBeVisible();await page.locator('#openSponsorModal').click();
+  await expect(page.locator('#sponsorModal')).toBeVisible();await expect(page.locator('#sponsorForm')).toBeVisible();
+  await page.locator('#cancelSponsor').click();await expect(page.locator('#sponsorModal')).toBeHidden();
+ });
+ test('YEB-CLB-09 @auth: Equipaciones muestra las seis subáreas',async({page},t)=>{desktop(t);await club(page);await openView(page,'equipmentView');
+  for(const tab of ['summary','needs','stock','orders','deliveries','config']){
+   const b=page.locator(`[data-equipment-tab="${tab}"]`);await expect(b).toBeVisible();await b.click();
+   await expect(b).toHaveClass(/active/);await expect(page.locator('#equipmentContent')).not.toBeEmpty();
+  }
+ });
+ test('YEB-CLB-10 @auth: RFFM muestra resultados en caché sin invocar actualización',async({page},t)=>{desktop(t);await club(page);await openSidebar(page);
+  const b=page.locator('#rffmResultsNavButton');await expect(b).toBeVisible();await b.click();
+  await expect(page.locator('#rffmResultsModal')).toBeVisible();
+  await expect(page.locator('#rffmResultsContent')).not.toBeEmpty({timeout:25000});
+  await page.locator('#closeRffmResults').click();await expect(page.locator('#rffmResultsModal')).toBeHidden();
+ });
+ test('YEB-CLB-11 @auth: Histórico carga sin cambiar fichas',async({page},t)=>{desktop(t);await club(page);await openView(page,'historyView');
+  await expect(page.locator('#historyPlayerSearch')).toBeAttached();
+  await page.locator('#historyPlayerSearch').fill('NO_EXISTE_E2E_123');
+  await expect(page.locator('#historyPlayerSearch')).toHaveValue('NO_EXISTE_E2E_123');
+ });
+ test('YEB-CLB-12 @auth: opciones accesibles obedecen capacidades frontend',async({page},t)=>{desktop(t);await club(page);
+  const nav=await visibleNav(page);
+  expect(nav).toContain('clubView');expect(nav).toContain('medicalView');
+  expect(nav).toContain('structureView');expect(nav).toContain('equipmentView');
+ });
+});
+
+test.describe('Fichas: detalle e integridad (Club TEST)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-CLB-13 @auth @dataset: abrir ficha existente y navegar pestañas sin guardar',async({page},t)=>{
+  desktop(t);await club(page);
+  await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
+  await page.locator('#adminTable tr.admin-row[data-id]').first().click();
+  await expect(page.locator('#adminPlayerModal')).toBeVisible({timeout:30000});
+  for(const tab of ['summary','data','docs','medical','economic','history']){
+   const b=page.locator(`#adminPlayerTabs [data-player-tab="${tab}"]`);
+   await expect(b).toBeAttached();await b.click();await expect(b).toHaveClass(/active/);
+  }
+  await page.locator('#closeAdminModal').click();await expect(page.locator('#adminPlayerModal')).toBeHidden();
+ });
+ test('YEB-CLB-14 @auth @dataset: listado de fichas conserva identidad tras recargar',async({page},t)=>{
+  desktop(t);await club(page);
+  await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
+  const before=await page.locator('#adminTable tr.admin-row[data-id]').first().getAttribute('data-id');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.locator('#clubView')).toBeVisible({timeout:30000});
+  await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
+  const after=await page.locator('#adminTable tr.admin-row[data-id]').first().getAttribute('data-id');
+  expect(after).toBe(before);
+ });
+ test('YEB-CLB-15 @auth: paginación cambia tamaño y recuerda preferencia',async({page},t)=>{
+  desktop(t);await club(page);
+  await expect(page.locator('#clubPaginationTop .pagination-size')).toBeVisible({timeout:30000});
+  const size=page.locator('#clubPaginationTop .pagination-size');
+  await size.selectOption('10');await expect(size).toHaveValue('10');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('yebenes-list-page-size-v1'))).not.toBeNull();
+ });
+});
