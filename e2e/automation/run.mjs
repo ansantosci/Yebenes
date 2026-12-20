@@ -84,7 +84,9 @@ async function dbSuite(){
  try{
   assertDbTarget(env.YEB_TEST_READONLY_DATABASE_URL);
   const pg=await import('pg');const Client=pg.Client||pg.default?.Client;
-  client=new Client({connectionString:env.YEB_TEST_READONLY_DATABASE_URL,ssl:{rejectUnauthorized:true},options:'-c default_transaction_read_only=on -c statement_timeout=12000',connectionTimeoutMillis:15000,application_name:'yebenes_regresion_readonly'});
+  const dbUrl=new URL(env.YEB_TEST_READONLY_DATABASE_URL);
+  dbUrl.searchParams.delete('sslmode');
+  client=new Client({connectionString:dbUrl.toString(),ssl:{rejectUnauthorized:true},options:'-c default_transaction_read_only=on -c statement_timeout=12000',connectionTimeoutMillis:15000,application_name:'yebenes_regresion_readonly'});
   await client.connect();
   await client.query('BEGIN READ ONLY');
   const identity=await client.query(`SELECT current_user AS role_name, current_setting('transaction_read_only') AS read_only`);
