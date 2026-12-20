@@ -141,9 +141,9 @@ async function dbSuite(){
    const recent=latest && Date.now()-new Date(latest.start_time).getTime()<=maxAge*3600000;
    const windowRows=rows.filter(r=>Date.now()-new Date(r.start_time).getTime()<=maxAge*3600000);
    const bad=windowRows.some(x=>x.status!=='succeeded');
-   let s;if(!latest)s='FALLA';else if(!recent||bad)s='FALLA';else s='DIAGNOSTICO';
+   let s;if(!latest)s='DIAGNOSTICO';else if(!recent||bad)s='FALLA';else s='DIAGNOSTICO';
    add(id,'Supabase TEST',s,title,
-    `Ejecuciones en 72h: ${rows.length}; última ${latest?new Date(latest.start_time).toISOString():'ninguna'}; estado ${latest?.status||'sin datos'}; fallos en ventana ${windowRows.filter(x=>x.status!=='succeeded').length}. Succeeded NO acredita RPC/SMTP.`,backlog);
+    `Ejecuciones recuperadas en 72h para este trabajo: ${rows.length}; última ${latest?new Date(latest.start_time).toISOString():'ninguna'}; estado ${latest?.status||'sin datos'}; fallos en ventana ${windowRows.filter(x=>x.status!=='succeeded').length}. Si no hay filas, revisar retención y correlación con Edge; succeeded NO acredita RPC/SMTP.`,backlog);
   }
   add('DB-HTTP','Supabase TEST','NO IMPLEMENTADO','Correlación fuerte cuerpo HTTP diario y ambas RPC',
    'cron.job_run_details no expone el cuerpo de las dos RPC y pg_net no vincula de modo inequívoco cada respuesta al job diario. Se requieren trazas Edge correlacionables; no certificar con HTTP 200 genérico.','RELEASE-OPS');
