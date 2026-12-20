@@ -64,3 +64,8 @@ Si una comprobación falla, proceso sale con exit code 1. En GitHub Actions, `np
 4. No considerar solucionados los backlog REL-115, SEC-NOTIF-DAILY o FUNC-01 hasta pruebas mutantes supervisadas y verificaciones reales de efectos y permisos.
 
 **Nota GitHub:** `workflow_dispatch` y `schedule` requieren normalmente que el archivo de workflow exista en la rama por defecto (`main`). El primer `push` a `develop` puede ejecutar el workflow desde esa rama; no promover ni tocar Supabase DEMO. Para activar Run workflow/programación, publicar el fichero de CI en `main` cuando el flujo de promoción lo permita; el `checkout` del workflow se fija a `develop` (salvo push, que usa el commit del evento), por lo que seguirá probando TEST. La presencia del workflow en `main` no implica desplegar `e2e/` con Pages.
+
+
+## Seguimiento de backlog V291.105
+
+Cada ejecución genera `regression-report/backlog-cobertura.json` y `BACKLOG_COBERTURA.md` con los 36 IDs del maestro, evidencia asociada y siguiente acción. No cambia el gate certificado ni ejecuta escrituras. Los estados de backlog son conservadores: un PASS de catálogo no certifica una transacción. Adjuntar el ZIP del artefacto de Actions para analizar los fallos y preparar el siguiente test.
