@@ -1,0 +1,28 @@
+const {test,expect}=require('../config/fixtures');
+const {available,loginAs,switchRole,openSidebar,visibleNav}=require('../config/auth');
+const desktop=t=>t.skip(t.project.name!=='desktop','Pruebas multiperfil en desktop');
+test.describe('TEST-ACCESS Multiperfil (Club + Entrenador + Jugador)',()=>{
+ test.skip(!available('multi'),'Sin E2E_TEST_PASSWORD');
+ test('YEB-MUL-01 @auth: aparecen exactamente tres perfiles habilitados',async({page},t)=>{desktop(t);await loginAs(page,'multi','club');
+  await page.locator('#roleSwitchButton').click();await expect(page.locator('#roleChooserModal')).toBeVisible();
+  const roles=await page.locator('#roleChooserList .role-choice').evaluateAll(nodes=>nodes.map(n=>n.dataset.role).sort());
+  expect(roles).toEqual(['club','coach','player']);
+ });
+ test('YEB-MUL-02 @auth: Club -> Jugador oculta navegación de gestión',async({page},t)=>{desktop(t);await loginAs(page,'multi','club');
+  await switchRole(page,'player');await expect(page.locator('#familyView')).toBeVisible();
+  await expect(page.locator('#clubNav')).toBeHidden();await expect(page.locator('#addPlayerButton')).toBeHidden();
+  await switchRole(page,'club');await expect(page.locator('#clubView')).toBeVisible();await openSidebar(page);
+  expect(await visibleNav(page)).toContain('clubView');
+ });
+ test('YEB-MUL-03 @auth: Entrenador no conserva menús de Club',async({page},t)=>{desktop(t);await loginAs(page,'multi','club');
+  await switchRole(page,'coach');await expect(page.locator('#clubHeroTitle')).toContainText('Jugadores de mis equipos');
+  const nav=await visibleNav(page);
+  expect(nav).not.toContain('equipmentView');expect(nav).not.toContain('personsView');
+  expect(nav).toContain('rostersView');
+ });
+ test('YEB-MUL-04 @auth: recarga respeta el perfil elegido',async({page},t)=>{desktop(t);await loginAs(page,'multi','club');
+  await switchRole(page,'player');await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.locator('#familyView')).toBeVisible({timeout:35000});
+  await expect(page.locator('#clubNav')).toBeHidden();
+ });
+});

@@ -1,0 +1,1 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const a=JSON.parse(fs.readFileSync(__dirname+'/backlog-coverage.json'));test('36 IDs unicos y anclas',()=>{assert.equal(a.length,36);assert.equal(new Set(a.map(x=>x.id)).size,36);assert.ok(a.every(x=>x.anchor&&x.objective))});
