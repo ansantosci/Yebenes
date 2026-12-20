@@ -87,6 +87,10 @@ async function dbSuite(){
   client=new Client({connectionString:env.YEB_TEST_READONLY_DATABASE_URL,ssl:{rejectUnauthorized:true},options:'-c default_transaction_read_only=on -c statement_timeout=12000',connectionTimeoutMillis:15000,application_name:'yebenes_regresion_readonly'});
   await client.connect();
   await client.query('BEGIN READ ONLY');
+  const identity=await client.query(`SELECT current_user AS role_name, current_setting('transaction_read_only') AS read_only`);
+  if(identity.rows[0]?.role_name!=='yebenes_audit_reader'||identity.rows[0]?.read_only!=='on')
+    throw Error('Auditoria bloqueada: rol o transaccion no son los esperados');
+
   const rpcSql=`SELECT p.proname, p.oid::regprocedure::text AS signature,
     has_function_privilege('authenticated',p.oid,'EXECUTE') AS auth_exec,
     has_function_privilege('anon',p.oid,'EXECUTE') AS anon_exec

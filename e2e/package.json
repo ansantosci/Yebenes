@@ -1,7 +1,7 @@
 {
   "name": "yebenes-e2e",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Batería E2E TEST-ACCESS para la web de C.D. Los Yébenes San Bruno",
   "scripts": {
     "check:source": "node scripts/verify-source.cjs",
