@@ -103,3 +103,4 @@ Esas pruebas necesitan una **fixture TEST-S aislada y restaurable**, un oráculo
 ## Resultado de la construcción inicial
 
 Los archivos JS han pasado `node --check`. Los 8 controles estáticos de `check:source` han pasado sobre la fuente recibida. **No se han ejecutado pruebas contra Supabase TEST desde este entorno**, porque aquí no hay acceso DNS a Supabase/jsDelivr ni dependencias npm instaladas; además no dispongo de la contraseña TEST-ACCESS. Se entrega una matriz inicial explícita con `NO_EJECUTADO`, sin reportar falsas validaciones.
+
