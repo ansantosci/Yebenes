@@ -15,6 +15,7 @@ on:
       - 'scripts/validate-architecture.py'
       - 'e2e/**'
       - '.github/workflows/yebenes-regresion-automatica.yml'
+      - '.github/workflows/yebenes-diagnostico-conexion.yml'
   schedule:
     # Despues del mantenimiento de las 05:00 UTC, sin disparar ningun Cron nuevo.
     - cron: '20 6 * * *'
@@ -47,6 +48,15 @@ jobs:
         run: |
           cd e2e
           npx playwright install --with-deps chromium
+      - name: Diagnose TEST PostgreSQL connection (read only)
+        id: db_diagnostic
+        continue-on-error: true
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: |
+          mkdir -p e2e/diagnostic-report
+          set -o pipefail
+          node e2e/automation/diagnosticar-conexion.cjs 2>&1 | tee e2e/diagnostic-report/conexion-test.txt
       - name: Run automatic TEST regression and Sonar read-only audit
         env:
           E2E_TEST_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
@@ -62,6 +72,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: |
+            e2e/diagnostic-report/**
             e2e/regression-report/**
             e2e/audit-report/MATRIZ_RESULTADOS.md
             e2e/audit-report/matriz-resultados.json
