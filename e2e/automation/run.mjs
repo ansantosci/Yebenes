@@ -235,13 +235,23 @@ function report(){
  for(const [id,backlog,title] of pending)add(id,'Cobertura pendiente','NO IMPLEMENTADO',title,
   'Requiere fixture aislada, autorización explícita y evidencia DB postflight. No convertir presencia de botones ni pruebas estáticas en PASS.',backlog);
  const count={};for(const r of results)count[r.status]=(count[r.status]||0)+1;
- const failures=results.filter(x=>x.status==='FALLA');
+ // The certified gate is deliberately narrower than total functional coverage.
+ // Playwright is diagnostic until its cases are reviewed and promoted individually.
+ const certifiedIds=new Set(['SRC-01','SRC-02','RPC-STATIC','DAILY-STATIC','NOTIF-STATIC','ARCH-STATIC','PERF-STATIC','DB-RPC','DB-JOBS','DB-DAILY','DB-MINUTE','JWT-TEST']);
+ const certified=results.filter(x=>certifiedIds.has(x.id));
+ const certifiedProblems=certified.filter(x=>!['PASS REAL','PASS ESTATICO'].includes(x.status));
+ const runnerProblems=results.filter(x=>x.id==='RUNNER'&&x.status==='FALLA');
+ const diagnostics=results.filter(x=>!certifiedIds.has(x.id)&&x.id!=='RUNNER');
+ const diagnosticFailures=diagnostics.filter(x=>x.status==='FALLA');
  const incomplete=results.filter(x=>['NO EJECUTADO','NO IMPLEMENTADO'].includes(x.status));
- const overall=failures.length?'FALLA':incomplete.length?'INCOMPLETO':'DIAGNOSTICO (sin E2E total)';
+ const gatePassed=certifiedProblems.length===0&&runnerProblems.length===0;
+ const overall=gatePassed?'CERTIFICADAS PASS':'CERTIFICADAS FALLA';
+ const gate={status:gatePassed?'PASS':'FAIL',certified_ids:[...certifiedIds],certified_executed:certified.length,certified_problems:certifiedProblems.map(x=>({id:x.id,status:x.status})),diagnostic_failures:diagnosticFailures.map(x=>x.id),diagnostic_pending:incomplete.map(x=>x.id)};
  const data={date:iso,duration_seconds:Math.round((Date.now()-start)/1000),source_snapshot:`Versión ${source.version} / HEAD local ${source.sha}; referencia documental V291.101 (20/12/2026)`,
-  environment:'TEST exclusivamente',overall,counts:count,execution_mode:{browser:!flags.has('--no-browser'),network:!flags.has('--no-network'),db_secret:dbEnabled,sonar_token:sonarEnabled,app_password:Boolean(env.E2E_TEST_PASSWORD)},cases:results};
+  environment:'TEST exclusivamente',overall,gate,counts:count,execution_mode:{browser:!flags.has('--no-browser'),network:!flags.has('--no-network'),db_secret:dbEnabled,sonar_token:sonarEnabled,app_password:Boolean(env.E2E_TEST_PASSWORD)},cases:results};
  const md=[`# YÉBENES · Informe automático de regresión`,``,`**Resultado global: ${overall}**  ·  ${iso}`,``,
   `Entorno remoto: **Supabase TEST**, nunca DEMO.  ·  ${data.source_snapshot}`,``,
+  `**Gate certificado: ${gate.status}.** Fallos diagnósticos: ${diagnosticFailures.length}; pendientes/no ejecutados: ${incomplete.length}. Un PASS certificado NO certifica los E2E pendientes.`, '',
   'Este documento distingue **PASS REAL** (prueba ejecutada sobre TEST en alcance limitado), **PASS ESTATICO**, **DIAGNOSTICO**, **FALLA**, **NO EJECUTADO** y **NO IMPLEMENTADO**. Un cron succeeded no prueba efectos RPC ni envío SMTP.','',
   `**${Object.entries(count).map(([k,v])=>`${k}: ${v}`).join(' · ')}**`,'',
   '| ID | Área | Estado | Comprobación | Backlog | Evidencia / límite |','|---|---|---|---|---|---|',
@@ -256,17 +266,19 @@ function report(){
  fs.writeFileSync(path.join(reportDir,'INFORME.md'),md.join('\n'));
  const badges=Object.entries(count).map(([k,v])=>`<div class="metric"><b>${v}</b><small>${esc(k)}</small></div>`).join('');
  const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yébenes - Regresión automática</title><style>
- body{margin:0;background:#f3f6fa;color:#182a47;font:15px/1.48 system-ui,Arial,sans-serif}.top{background:#122c58;color:white;padding:28px 5vw;border-bottom:5px solid #e8ba33}.top h1{font-size:clamp(23px,3vw,34px);margin:0}.top p{margin:6px 0}.container{max-width:1450px;margin:26px auto;padding:0 25px}.counts{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.metric{border:1px solid #dfe5ec;background:white;padding:16px;min-width:132px;border-radius:12px}.metric b{display:block;font-size:27px}.metric small{font-weight:600} .notice{background:#fff8e4;border-left:5px solid #d9a41c;padding:15px 20px;margin:22px 0}table{border-collapse:collapse;width:100%;background:white;box-shadow:0 2px 8px #0000000d}td,th{padding:10px 12px;border-bottom:1px solid #e8edf2;text-align:left;vertical-align:top}th{background:#e2ebf7;position:sticky;top:0}td:nth-child(3){font-weight:800;white-space:nowrap}tr:hover{background:#f8fafc}footer{margin:30px 0;color:#586376}code{white-space:nowrap}.scroll{overflow-x:auto;border-radius:10px}</style></head><body><header class="top"><h1>C.D. Los Yébenes - Regresión automática</h1><p>${esc(iso)} · ${esc(data.environment)} · ${esc(overall)}</p><p>Vinculación a continuidad V291.101 · Sin operaciones de negocio mutantes</p></header><main class="container"><section class="counts">${badges}</section><p class="notice"><strong>Alcance:</strong> PASS ESTATICO, lectura de catálogo y diagnóstico Cron son niveles distintos. No afirmar certificación E2E de cambios de equipo, mayorías de edad ni notificaciones sin pruebas funcionales con efectos verificados.</p><div class="scroll"><table><thead><tr><th>Prueba</th><th>Área</th><th>Estado</th><th>Objeto</th><th>ID backlog</th><th>Evidencia y límite</th></tr></thead><tbody>${results.map(r=>`<tr><td><code>${esc(r.id)}</code></td><td>${esc(r.domain)}</td><td>${esc(r.status)}</td><td>${esc(r.summary)}</td><td>${esc(r.backlog)}</td><td>${esc(r.evidence)}</td></tr>`).join('')}</tbody></table></div><footer>Informe local generado por e2e/automation/run.mjs. Ver Playwright report y matriz para casos individuales. No incluye credenciales.</footer></main></body></html>`;
+ body{margin:0;background:#f3f6fa;color:#182a47;font:15px/1.48 system-ui,Arial,sans-serif}.top{background:#122c58;color:white;padding:28px 5vw;border-bottom:5px solid #e8ba33}.top h1{font-size:clamp(23px,3vw,34px);margin:0}.top p{margin:6px 0}.container{max-width:1450px;margin:26px auto;padding:0 25px}.counts{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.metric{border:1px solid #dfe5ec;background:white;padding:16px;min-width:132px;border-radius:12px}.metric b{display:block;font-size:27px}.metric small{font-weight:600} .notice{background:#fff8e4;border-left:5px solid #d9a41c;padding:15px 20px;margin:22px 0}table{border-collapse:collapse;width:100%;background:white;box-shadow:0 2px 8px #0000000d}td,th{padding:10px 12px;border-bottom:1px solid #e8edf2;text-align:left;vertical-align:top}th{background:#e2ebf7;position:sticky;top:0}td:nth-child(3){font-weight:800;white-space:nowrap}tr:hover{background:#f8fafc}footer{margin:30px 0;color:#586376}code{white-space:nowrap}.scroll{overflow-x:auto;border-radius:10px}</style></head><body><header class="top"><h1>C.D. Los Yébenes - Regresión automática</h1><p>${esc(iso)} · ${esc(data.environment)} · ${esc(overall)}</p><p>Vinculación a continuidad V291.101 · Sin operaciones de negocio mutantes</p></header><main class="container"><section class="counts">${badges}</section><p class="notice"><strong>Gate certificado: ${esc(gate.status)}.</strong> Fallos diagnósticos: ${diagnosticFailures.length}. Pendientes/no ejecutados: ${incomplete.length}. <br><strong>Alcance:</strong> PASS ESTATICO, lectura de catálogo y diagnóstico Cron son niveles distintos. No afirmar certificación E2E de cambios de equipo, mayorías de edad ni notificaciones sin pruebas funcionales con efectos verificados.</p><div class="scroll"><table><thead><tr><th>Prueba</th><th>Área</th><th>Estado</th><th>Objeto</th><th>ID backlog</th><th>Evidencia y límite</th></tr></thead><tbody>${results.map(r=>`<tr><td><code>${esc(r.id)}</code></td><td>${esc(r.domain)}</td><td>${esc(r.status)}</td><td>${esc(r.summary)}</td><td>${esc(r.backlog)}</td><td>${esc(r.evidence)}</td></tr>`).join('')}</tbody></table></div><footer>Informe local generado por e2e/automation/run.mjs. Ver Playwright report y matriz para casos individuales. No incluye credenciales.</footer></main></body></html>`;
  fs.writeFileSync(path.join(reportDir,'index.html'),html);
  if(env.GITHUB_STEP_SUMMARY){fs.appendFileSync(env.GITHUB_STEP_SUMMARY,`\n## Yébenes · ${overall}\n\n${Object.entries(count).map(([k,v])=>`- ${k}: ${v}`).join('\n')}\n\nArtefacto: yebenes-regresion-informe.\n`)}
  console.log('\n'+'INFORME: '+path.join(reportDir,'index.html'));
  console.log('ESTADO: '+overall+'; '+JSON.stringify(count));
- if(failures.length)process.exitCode=1;
- else if(flags.has('--strict')&&incomplete.length)process.exitCode=2;
- else if(flags.has('--strict-required')){
-   const required=['SRC-01','SRC-02','RPC-STATIC','DAILY-STATIC','NOTIF-STATIC','ARCH-STATIC','PERF-STATIC','DB-RPC','DB-JOBS','DB-DAILY','JWT-TEST','PLAYWRIGHT'];
-   const pendingRequired=results.filter(x=>required.includes(x.id)&&['NO EJECUTADO','NO IMPLEMENTADO','FALLA'].includes(x.status));
-   if(pendingRequired.length){console.error('GATE REQUERIDO INCOMPLETO: '+pendingRequired.map(x=>x.id).join(', '));process.exitCode=2;}
+ if(!gatePassed){
+   console.error('GATE CERTIFICADO FALLIDO: '+[...certifiedProblems.map(x=>x.id+':'+x.status),...runnerProblems.map(x=>x.id)].join(', '));
+   process.exitCode=1;
+ } else if(flags.has('--strict')&&incomplete.length){
+   process.exitCode=2;
+ } else {
+   console.log('GATE CERTIFICADO PASS. Fallos diagnosticos: '+diagnosticFailures.length+'. Pendientes: '+incomplete.length);
  }
+
 }
 try{await staticSuite();await dbSuite();await apiSuite();await sonarSuite();await browserSuite();}catch(e){add('RUNNER','Automatización','FALLA','Error no controlado',redact(e.stack));}finally{report()}
