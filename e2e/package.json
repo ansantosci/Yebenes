@@ -1,0 +1,30 @@
+{
+  "name": "yebenes-e2e",
+  "private": true,
+  "version": "0.6.0",
+  "description": "Batería E2E TEST-ACCESS para la web de C.D. Los Yébenes San Bruno",
+  "scripts": {
+    "check:source": "node scripts/verify-source.cjs",
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:public": "playwright test --grep @public",
+    "test:business": "playwright test --grep @auth --project=desktop",
+    "test:write": "playwright test --grep @write --project=desktop",
+    "test:wide": "playwright test --project=desktop --project=mobile-chrome --project=mobile-safari",
+    "test:headed": "playwright test --headed --project=desktop",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "coverage": "node scripts/coverage.mjs",
+    "audit": "node automation/run.mjs",
+    "audit:ci": "node automation/run.mjs --strict-required",
+    "audit:offline": "node automation/run.mjs --no-network --no-browser",
+    "audit:strict": "node automation/run.mjs --strict",
+    "audit:playwright": "node scripts/audit.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.58.0",
+    "dotenv": "^16.6.1",
+    "pg": "^8.13.1"
+  }
+}

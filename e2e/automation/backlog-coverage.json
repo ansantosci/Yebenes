@@ -1,0 +1,218 @@
+[
+  {
+    "id": "REL-115",
+    "priority": "P0",
+    "objective": "RPC 115: JWT/CAS/idempotencia/historico/economia",
+    "anchor": "RPC-ASSIGN-E2E"
+  },
+  {
+    "id": "SEC-NOTIF-DAILY",
+    "priority": "P0",
+    "objective": "Efectos de preparacion y transicion de mayoria de edad",
+    "anchor": "DAILY-EFFECT-E2E"
+  },
+  {
+    "id": "CI-ORCH",
+    "priority": "P0",
+    "objective": "Integridad y ejecucion de bateria",
+    "anchor": "SRC-01"
+  },
+  {
+    "id": "AUTH-PROFILES",
+    "priority": "P0",
+    "objective": "Aislamiento de UI por perfil y cargas tardias",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "ACL-ASSIGN",
+    "priority": "P1",
+    "objective": "Asignacion autorizada y permisos negativos",
+    "anchor": "RPC-ASSIGN-E2E"
+  },
+  {
+    "id": "BIGBANG-FICHAS",
+    "priority": "P1",
+    "objective": "Cola operativa de fichas",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "BIGBANG-EST",
+    "priority": "P1",
+    "objective": "Plantilla y bolsa sin equipo",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "BIGBANG-COACH",
+    "priority": "P1",
+    "objective": "Mis plantillas del entrenador",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "FUNC-INSCR-E2E",
+    "priority": "P1",
+    "objective": "Ciclo de inscripcion completo",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "FUNC-DOC-FED",
+    "priority": "P1",
+    "objective": "Documentacion federativa",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "UX-SELF",
+    "priority": "P1",
+    "objective": "Autogestion y correcciones familiares",
+    "anchor": "FUNC-01-E2E"
+  },
+  {
+    "id": "SEC-NOTIF-B",
+    "priority": "P1",
+    "objective": "Reserva atomica y reintentos SMTP",
+    "anchor": "NOTIF-CONC-E2E"
+  },
+  {
+    "id": "PERF-01B",
+    "priority": "P1",
+    "objective": "Primer clic tras inactividad",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "PERF-ROSTER",
+    "priority": "P1",
+    "objective": "Carga y cache de plantillas",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "RRMM-REG",
+    "priority": "P1",
+    "objective": "Citas, resultados y reprogramacion",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "FUNC-ECON-E2E",
+    "priority": "P1",
+    "objective": "Cuotas y cargos sin duplicados",
+    "anchor": "RPC-ASSIGN-E2E"
+  },
+  {
+    "id": "FUNC-EQUIP-E2E",
+    "priority": "P1",
+    "objective": "Stock, preparacion y entregas",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "BIGBANG-HIST",
+    "priority": "P1",
+    "objective": "Historico autorizado",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "AUTH-EDGE",
+    "priority": "P1",
+    "objective": "Autorizacion de Edge Functions",
+    "anchor": "NOTIF-STATIC"
+  },
+  {
+    "id": "PERF-112-B3",
+    "priority": "P1",
+    "objective": "Escritores heredados y CAS",
+    "anchor": "RPC-STATIC"
+  },
+  {
+    "id": "PERF-1000",
+    "priority": "P1",
+    "objective": "Paginacion superior a 1000",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "SEC-NOTIF-A",
+    "priority": "P1",
+    "objective": "Invocacion interna y SMTP",
+    "anchor": "DB-MINUTE"
+  },
+  {
+    "id": "SEC-NOTIF-TEST",
+    "priority": "P1",
+    "objective": "Envios de prueba TEST",
+    "anchor": "DB-MINUTE"
+  },
+  {
+    "id": "FUNC-NOTIF-E2E",
+    "priority": "P1",
+    "objective": "Avisos funcionales",
+    "anchor": "DB-MINUTE"
+  },
+  {
+    "id": "RELEASE-OPS",
+    "priority": "P1",
+    "objective": "Mantenimiento diario operativo",
+    "anchor": "DB-DAILY"
+  },
+  {
+    "id": "DOC-CONT",
+    "priority": "P1",
+    "objective": "Continuidad incremental",
+    "anchor": "SRC-01"
+  },
+  {
+    "id": "DOC-HIST-01",
+    "priority": "P0",
+    "objective": "Restauracion selectiva de evidencias",
+    "anchor": "SRC-01"
+  },
+  {
+    "id": "PERF-01A",
+    "priority": "P1",
+    "objective": "Carga rapida Fichas",
+    "anchor": "PERF-STATIC"
+  },
+  {
+    "id": "QUAL-03A",
+    "priority": "P2",
+    "objective": "Sonar baseline congelada",
+    "anchor": "SONAR-MAIN"
+  },
+  {
+    "id": "QUAL-02A",
+    "priority": "P2",
+    "objective": "Complejidad y lint",
+    "anchor": "SONAR-MAIN"
+  },
+  {
+    "id": "ASSETS-QA",
+    "priority": "P2",
+    "objective": "Recursos locales y PDF",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "PHOTO-SPORT",
+    "priority": "P2",
+    "objective": "Fotografias autorizadas",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "DORSAL-POS",
+    "priority": "P2",
+    "objective": "Dorsales y posiciones",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "RFFM-DATA",
+    "priority": "P2",
+    "objective": "Resultados y calendario",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "UX-FICHAS-MSG-01",
+    "priority": "P2",
+    "objective": "Avisos canonicos",
+    "anchor": "PLAYWRIGHT"
+  },
+  {
+    "id": "FUNC-SEASON-E2E",
+    "priority": "P2",
+    "objective": "Cierre y arrastre de temporada",
+    "anchor": "PLAYWRIGHT"
+  }
+]
