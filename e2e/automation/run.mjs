@@ -86,7 +86,13 @@ async function dbSuite(){
   const pg=await import('pg');const Client=pg.Client||pg.default?.Client;
   const dbUrl=new URL(env.YEB_TEST_READONLY_DATABASE_URL);
   dbUrl.searchParams.delete('sslmode');
-  client=new Client({connectionString:dbUrl.toString(),ssl:{rejectUnauthorized:true},options:'-c default_transaction_read_only=on -c statement_timeout=12000',connectionTimeoutMillis:15000,application_name:'yebenes_regresion_readonly'});
+  // Trust both the OS/Node public roots (pooler) and the official Supabase CA
+  // downloaded from TEST Database > SSL configuration (direct PostgreSQL).
+  // Keep full certificate and hostname verification enabled.
+  const tls=await import('node:tls');
+  const supabaseCa=fs.readFileSync(path.join(e2e,'automation','certs','prod-ca-2021.crt'),'utf8');
+  const tlsOptions={rejectUnauthorized:true,servername:dbUrl.hostname,ca:[...tls.rootCertificates,supabaseCa]};
+  client=new Client({connectionString:dbUrl.toString(),ssl:tlsOptions,options:'-c default_transaction_read_only=on -c statement_timeout=12000',connectionTimeoutMillis:15000,application_name:'yebenes_regresion_readonly'});
   await client.connect();
   await client.query('BEGIN READ ONLY');
   const identity=await client.query(`SELECT current_user AS role_name, current_setting('transaction_read_only') AS read_only`);
