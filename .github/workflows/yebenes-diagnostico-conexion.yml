@@ -1,0 +1,22 @@
+name: Yebenes | Diagnostico conexion TEST
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Instalar dependencias sin scripts
+        run: npm install --prefix e2e --ignore-scripts --no-audit --no-fund
+      - name: Diagnosticar acceso TEST sin revelar secretos
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: node e2e/automation/diagnosticar-conexion.cjs
