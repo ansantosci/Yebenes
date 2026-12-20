@@ -119,28 +119,31 @@ async function dbSuite(){
    'ACL de seis RPC efectivas, v2 accesible y v1/cron bloqueadas',
    `Catálogo remoto: ${rp.rows.length}/6; discrepancias: ${[...rpProblems,...missing].join(', ')||'ninguna'}. No se ejecutan RPC de escritura.`,
    'REL-115,ACL-ASSIGN');
-  const jobs=await client.query(`SELECT jobid,jobname,schedule,active FROM cron.job WHERE jobname=ANY($1::text[])`,[['mantenimiento-diario-club','notificaciones-operativas-cada-minuto']]);
+  // pg_cron filters job visibility by job owner. A zero-row result from a
+  // restricted reader is NOT evidence that a job was deleted.
+  const cronSnapshot=await client.query('SELECT public.yebenes_audit_cron_snapshot_v1() AS snapshot');
+  const snapshot=cronSnapshot.rows[0]?.snapshot;
+  if(!snapshot || !Array.isArray(snapshot.jobs) || !Array.isArray(snapshot.runs))
+    throw Error('Cron snapshot returned an invalid shape');
+  const jobs={rows:snapshot.jobs};
   const jobMap=new Map(jobs.rows.map(x=>[x.jobname,x]));
   const good=jobs.rows.length===2&&jobMap.get('mantenimiento-diario-club')?.schedule==='0 5 * * *'&&jobMap.get('mantenimiento-diario-club')?.active===true&&jobMap.get('notificaciones-operativas-cada-minuto')?.schedule==='* * * * *'&&jobMap.get('notificaciones-operativas-cada-minuto')?.active===true;
   add('DB-JOBS','Supabase TEST',good?'PASS REAL':'FALLA','Los dos trabajos Cron declarados y activos',
-      `Se encontraron ${jobs.rows.length}/2 jobs. Diario: ${jobMap.get('mantenimiento-diario-club')?.schedule||'ausente'}; minuto: ${jobMap.get('notificaciones-operativas-cada-minuto')?.schedule||'ausente'}.`,
+      `Vista privilegiada limitada: ${jobs.rows.length}/2 jobs. Diario: ${jobMap.get('mantenimiento-diario-club')?.schedule||'ausente'}; minuto: ${jobMap.get('notificaciones-operativas-cada-minuto')?.schedule||'ausente'}.`,
       'RELEASE-OPS,SEC-NOTIF-DAILY');
-  const hist=await client.query(`WITH ranked AS (SELECT j.jobname,d.status,d.start_time,d.end_time,
-      row_number() over (partition by j.jobname order by d.start_time desc) AS pos
-      FROM cron.job_run_details d JOIN cron.job j ON j.jobid=d.jobid
-      WHERE j.jobname=ANY($1::text[]) AND d.start_time >= now()-interval '72 hours')
-    SELECT jobname,status,start_time,end_time FROM ranked WHERE pos<=180 ORDER BY start_time DESC`,[['mantenimiento-diario-club','notificaciones-operativas-cada-minuto']]);
+  const hist={rows:snapshot.runs};
   for(const [name,id,title,backlog] of [
     ['mantenimiento-diario-club','DB-DAILY','Cron diario ejecutado en las últimas 36 horas','SEC-NOTIF-DAILY,RELEASE-OPS'],
     ['notificaciones-operativas-cada-minuto','DB-MINUTE','Cron de notificaciones ejecutado en la última hora','SEC-NOTIF-A']]){
-   const rows=hist.rows.filter(r=>r.jobname===name&&(Date.now()-new Date(r.start_time).getTime()<= (name==='mantenimiento-diario-club'?72:1)*3600000));
+   const rows=hist.rows.filter(r=>r.jobname===name&&(Date.now()-new Date(r.start_time).getTime()<=72*3600000));
    const latest=rows[0];
    const maxAge=name==='mantenimiento-diario-club'?36:1;
    const recent=latest && Date.now()-new Date(latest.start_time).getTime()<=maxAge*3600000;
-   const bad=rows.some(x=>x.status!=='succeeded');
+   const windowRows=rows.filter(r=>Date.now()-new Date(r.start_time).getTime()<=maxAge*3600000);
+   const bad=windowRows.some(x=>x.status!=='succeeded');
    let s;if(!latest)s='FALLA';else if(!recent||bad)s='FALLA';else s='DIAGNOSTICO';
    add(id,'Supabase TEST',s,title,
-    `Ejecuciones en 72h: ${rows.length}; última ${latest?new Date(latest.start_time).toISOString():'ninguna'}; estado ${latest?.status||'sin datos'}; fallos en ventana ${rows.filter(x=>x.status!=='succeeded').length}. Succeeded NO acredita RPC/SMTP.`,backlog);
+    `Ejecuciones en 72h: ${rows.length}; última ${latest?new Date(latest.start_time).toISOString():'ninguna'}; estado ${latest?.status||'sin datos'}; fallos en ventana ${windowRows.filter(x=>x.status!=='succeeded').length}. Succeeded NO acredita RPC/SMTP.`,backlog);
   }
   add('DB-HTTP','Supabase TEST','NO IMPLEMENTADO','Correlación fuerte cuerpo HTTP diario y ambas RPC',
    'cron.job_run_details no expone el cuerpo de las dos RPC y pg_net no vincula de modo inequívoco cada respuesta al job diario. Se requieren trazas Edge correlacionables; no certificar con HTTP 200 genérico.','RELEASE-OPS');
