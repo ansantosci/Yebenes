@@ -2,13 +2,18 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
+const tls=require('node:tls');
+const {assertDbTarget}=require('../automation/db-guard.cjs');
 const {Client}=require('pg');
 const output=path.join(process.cwd(),'e2e','transactional-report');
 const save=(name,data)=>{fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,name),JSON.stringify(data,null,2)+'\n')};
 async function main(){
  const url=process.env.YEB_TEST_READONLY_DATABASE_URL;
  if(!url)throw Error('READONLY_DATABASE_URL_MISSING');
- const client=new Client({connectionString:url,ssl:{rejectUnauthorized:true},connectionTimeoutMillis:10000});
+ assertDbTarget(url);
+ const dbUrl=new URL(url);dbUrl.searchParams.delete('sslmode');
+ const supabaseCa=fs.readFileSync(path.resolve(__dirname,'../automation/certs/prod-ca-2021.crt'),'utf8');
+ const client=new Client({connectionString:dbUrl.toString(),ssl:{rejectUnauthorized:true,servername:dbUrl.hostname,ca:[...tls.rootCertificates,supabaseCa]},connectionTimeoutMillis:15000,query_timeout:15000});
  const report={version:'V291.111',mode:'READ_ONLY',certified:false,checks:[],candidates:[]};
  try{
   await client.connect();await client.query('BEGIN READ ONLY');
