@@ -1,4 +1,4 @@
-name: Yebenes | Certificacion transaccional TEST (preflight seguro)
+name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST solo lectura)
 on:
   workflow_dispatch:
 permissions:
@@ -6,7 +6,7 @@ permissions:
 jobs:
   preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -18,10 +18,18 @@ jobs:
         run: node --test e2e/transactional/preflight.test.cjs
       - name: Generate readiness evidence without credentials or network
         run: node e2e/transactional/preflight.cjs
+      - name: Validate remote-readiness fail-closed tests
+        run: node --test e2e/transactional/live-readiness.test.cjs
+      - name: Install PostgreSQL client dependency
+        run: npm ci --prefix e2e --ignore-scripts
+      - name: Collect remote TEST evidence without writes
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: node e2e/transactional/live-readiness.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: yebenes-v291107-readiness-${{ github.run_number }}
+          name: yebenes-v291108-readiness-${{ github.run_number }}
           path: e2e/transactional-report/**
           if-no-files-found: warn
           retention-days: 7
