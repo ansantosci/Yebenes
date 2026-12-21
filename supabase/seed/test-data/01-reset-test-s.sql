@@ -414,6 +414,39 @@ where exists (
     and e.entity_id=a.inscripcion_id
 );
 
+-- TEST-S medical operations may create appointments, appointment history and
+-- medical examinations without inventory rows. Remove the dependent graph by
+-- ownership of the synthetic player, never by global appointment status.
+-- Notification rows referencing those appointments must go first.
+delete from public.notificaciones_salida n
+where n.cita_id in (
+  select c.id from public.citas_reconocimiento_medico c
+  join private.test_dataset_entities e on e.dataset_id='TEST-S'
+    and e.table_name='jugadores' and e.entity_id=c.jugador_id
+);
+
+delete from public.historico_citas_rrmm h
+where exists (
+  select 1 from public.citas_reconocimiento_medico c
+  join private.test_dataset_entities e on e.dataset_id='TEST-S'
+    and e.table_name='jugadores' and e.entity_id=c.jugador_id
+  where c.id=h.cita_id
+);
+
+delete from public.citas_reconocimiento_medico c
+where exists (
+  select 1 from private.test_dataset_entities e
+  where e.dataset_id='TEST-S' and e.table_name='jugadores'
+    and e.entity_id=c.jugador_id
+);
+
+delete from public.reconocimientos_medicos r
+where exists (
+  select 1 from private.test_dataset_entities e
+  where e.dataset_id='TEST-S' and e.table_name='jugadores'
+    and e.entity_id=r.jugador_id
+);
+
 -- remaining registered entities use id as their primary key
 -- persona_participaciones_temporada and historico_participaciones_temporada are intentionally
 -- excluded here: lines above already delete both transitively by TEST-S person. Keeping them
