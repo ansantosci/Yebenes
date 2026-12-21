@@ -2,6 +2,11 @@ name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST sol
 on:
   workflow_dispatch:
     inputs:
+      v114_sql_rollback:
+        description: "Enable V114 negative CAS SQL rollback (NOT JWT certification)"
+        required: false
+        type: boolean
+        default: false
       v113_sql_rollback:
         description: "Enable V113 SQL rollback verification (not HTTP JWT certification)"
         required: false
@@ -67,6 +72,17 @@ jobs:
           SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
           V113_ENABLE_SQL_ROLLBACK: I_UNDERSTAND_SQL_ONLY
         run: node e2e/transactional/v113-rpc115-rollback.cjs
+      - name: Validate V114 extended SQL rollback syntax
+        run: node --check e2e/transactional/v114-rpc115-extended.cjs
+      - name: Validate V114 extended SQL rollback safety contract
+        run: node --test e2e/transactional/v114-rpc115-extended.test.cjs
+      - name: Execute V114 negative CAS SQL rollback (manual opt-in only)
+        if: ${{ inputs.v114_sql_rollback == true }}
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          V114_ENABLE_SQL_ROLLBACK: I_UNDERSTAND_SQL_ONLY
+        run: node e2e/transactional/v114-rpc115-extended.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
