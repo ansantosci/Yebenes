@@ -1,0 +1,5 @@
+# V291.115 - TEST-S real JWT functional certification
+
+Manual workflow only. Default READ_ONLY performs a negative JWT request and does not commit a positive change. `v115_persistent_http=true` performs a real committed RPC on a registered TEST-S inscription and checks CAS, assignment, idempotency, audit and two scoped economic tables. This **does not reset** TEST-S. Run the existing `02 - Manage synthetic data` workflow with `environment=TEST`, `action=RESET`, `test_scenario=COMPLETO` after reviewing the report and ensuring no concurrent TEST runs. The reset is not asserted to clean every side effect; verify baseline with the normal regression workflow.
+
+Positive HTTP requests are intentionally not retried on network ambiguity. A failed workflow may leave a committed change; `reset_required` is conservatively true before the request. The test does not claim failure-injection recovery certification. No DEMO credentials or data are accessed. Report: `e2e/transactional-report/V115_JWT_FUNCTIONAL.json`.

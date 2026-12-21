@@ -2,6 +2,11 @@ name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST sol
 on:
   workflow_dispatch:
     inputs:
+      v115_persistent_http:
+        description: "Enable real JWT RPC115 persistent writes on TEST-S only (reset TEST-S after)"
+        required: false
+        type: boolean
+        default: false
       v114_sql_rollback:
         description: "Enable V114 negative CAS SQL rollback (NOT JWT certification)"
         required: false
@@ -12,6 +17,9 @@ on:
         required: false
         type: boolean
         default: false
+concurrency:
+  group: yebenes-test-s-functional
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -83,6 +91,18 @@ jobs:
           SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
           V114_ENABLE_SQL_ROLLBACK: I_UNDERSTAND_SQL_ONLY
         run: node e2e/transactional/v114-rpc115-extended.cjs
+      - name: Validate V115 JWT runner contracts
+        run: node --test e2e/transactional/v115-jwt-functional.test.cjs
+      - name: Validate V115 JWT runner syntax
+        run: node --check e2e/transactional/v115-jwt-functional.cjs
+      - name: Execute V115 real JWT functional checks on TEST-S
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          V115_MODE: ${{ inputs.v115_persistent_http && 'PERSIST_TEST_S' || 'READ_ONLY' }}
+          V115_CONFIRM: ${{ inputs.v115_persistent_http && 'ALLOW_TEST_S_PERSISTENT_WRITES' || 'NO_WRITES' }}
+        run: node e2e/transactional/v115-jwt-functional.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
