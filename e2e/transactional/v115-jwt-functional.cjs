@@ -52,6 +52,10 @@ async function main(){
   // Both the inscription and its existing assignment must be owned by TEST-S.
   const owned=(await db.query("SELECT count(*)::int n FROM public.asignaciones_jugador_equipo a JOIN private.test_dataset_entities d ON d.dataset_id='TEST-S' AND d.table_name='asignaciones_jugador_equipo' AND d.entity_id=a.id WHERE a.inscripcion_id=$1 AND a.fecha_hasta IS NULL",[f.inscripcion_id])).rows[0].n;
   assert(owned===1,'ORIGIN_ASSIGNMENT_NOT_TEST_S');
+  // Never move a synthetic inscription to a non-synthetic or identical destination.
+  assert(String(f.new_team)!==String(f.old_team),'DESTINATION_EQUALS_ORIGIN');
+  const destination=(await db.query("SELECT count(*)::int n FROM private.test_dataset_entities WHERE dataset_id='TEST-S' AND table_name='equipos' AND entity_id=$1",[f.new_team])).rows[0].n;
+  assert(destination===1,'DESTINATION_TEAM_NOT_TEST_S');
   requireUuid(f.inscripcion_id,'INSCRIPCION_ID');requireUuid(f.new_team,'NEW_TEAM');requireUuid(p.role_id,'CLUB_ROLE_ID');
   const coach=(await db.query("SELECT pr.id role_id FROM public.persona_roles pr JOIN public.personas pe ON pe.id=pr.persona_id JOIN auth.users au ON au.id=pe.auth_user_id AND au.email='coach.test@yebenes.test' WHERE pr.activo IS TRUE AND pe.activo IS TRUE AND private.persona_role_is_active(pr.fecha_desde,pr.fecha_hasta,(now() AT TIME ZONE 'Europe/Madrid')::date) ORDER BY pr.id LIMIT 1")).rows[0];
   assert(coach,'COACH_ROLE_NOT_FOUND');requireUuid(coach.role_id,'COACH_ROLE_ID');

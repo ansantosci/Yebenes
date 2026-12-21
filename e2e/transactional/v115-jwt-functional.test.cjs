@@ -20,3 +20,16 @@ test('coach denial requires precise backend authorization reason',()=>{
  for(const body of [{code:'22P02',message:'invalid input syntax for type uuid'},{code:'P0001',message:'PERF01A_REVISION_CONFLICT'},{}]) assert.equal(isAuthorizationDenial({status:400,body}),false);
  assert.equal(isAuthorizationDenial({status:401,body:{code:'P0001',message:'PERF01A_PROFILE_UNAUTHORIZED'}}),false);
 });
+
+// R3 safety invariants: enforce the guards in the actual preflight, before any HTTP POST.
+const fs=require('node:fs');
+const source=fs.readFileSync(require.resolve('./v115-jwt-functional.cjs'),'utf8');
+test('R3 rejects identical and non-TEST-S destination before HTTP',()=>{
+ const same=source.indexOf("'DESTINATION_EQUALS_ORIGIN'");
+ const owned=source.indexOf("'DESTINATION_TEAM_NOT_TEST_S'");
+ const negative=source.indexOf('const denied=await rpc(');
+ const positive=source.indexOf('const success=await rpc(');
+ assert.ok(same>0 && owned>same && negative>owned && positive>negative);
+ assert.match(source,/table_name='equipos' AND entity_id=\$1/);
+ assert.match(source,/\[f\.new_team\]/);
+});
