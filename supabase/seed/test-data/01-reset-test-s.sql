@@ -402,6 +402,18 @@ where a.id in (
   where t.estado='activa'
 );
 
+-- REL-115 / TEST-S: an authorized team change can create a new assignment
+-- without registering its ID in test_dataset_entities. Remove all assignments
+-- belonging to registered TEST-S inscriptions before deleting their parents.
+-- Never delete catalog teams or assignments of non-TEST-S inscriptions.
+delete from public.asignaciones_jugador_equipo a
+where exists (
+  select 1 from private.test_dataset_entities e
+  where e.dataset_id='TEST-S'
+    and e.table_name='inscripciones'
+    and e.entity_id=a.inscripcion_id
+);
+
 -- remaining registered entities use id as their primary key
 -- persona_participaciones_temporada and historico_participaciones_temporada are intentionally
 -- excluded here: lines above already delete both transitively by TEST-S person. Keeping them
