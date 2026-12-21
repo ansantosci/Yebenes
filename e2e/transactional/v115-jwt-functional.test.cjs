@@ -13,3 +13,10 @@ test("rejects malformed or non-string UUID with field-specific error",()=>{
   assert.throws(()=>requireUuid("123","NEW_TEAM"),/INVALID_FIXTURE_NEW_TEAM/);
   assert.throws(()=>requireUuid(123,"INSCRIPCION_ID"),/INVALID_FIXTURE_INSCRIPCION_ID/);
 });
+
+const {isAuthorizationDenial}=require('./v115-jwt-functional.cjs');
+test('coach denial requires precise backend authorization reason',()=>{
+ assert.equal(isAuthorizationDenial({status:400,body:{code:'P0001',message:'PERF01A_PROFILE_UNAUTHORIZED'}}),true);
+ for(const body of [{code:'22P02',message:'invalid input syntax for type uuid'},{code:'P0001',message:'PERF01A_REVISION_CONFLICT'},{}]) assert.equal(isAuthorizationDenial({status:400,body}),false);
+ assert.equal(isAuthorizationDenial({status:401,body:{code:'P0001',message:'PERF01A_PROFILE_UNAUTHORIZED'}}),false);
+});

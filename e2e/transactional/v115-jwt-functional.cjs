@@ -35,6 +35,8 @@ async function login(cfg,email){
  assert(res.ok&&res.body.access_token,'AUTH_FAILED_'+email.split('@')[0]);return res.body.access_token;
 }
 async function rpc(cfg,jwt,params){return request(`${cfg.url}/rest/v1/rpc/perf01a_cambiar_equipo_autorizado_v2`,{method:'POST',headers:{apikey:cfg.key,Authorization:`Bearer ${jwt}`,'Content-Type':'application/json'},body:JSON.stringify(params)})}
+function isAuthorizationDenial(response){return [400,403].includes(response.status)&&response.body?.code==='P0001'&&response.body?.message==='PERF01A_PROFILE_UNAUTHORIZED'}
+function same(a,b){return JSON.stringify(a)===JSON.stringify(b)}
 function argumentsFor(f,role,key){return {p_inscripcion_id:f.inscripcion_id,p_equipo_nuevo_id:f.new_team,p_revision_esperada:Number(f.revision),p_persona_rol_id:role,p_idempotency_key:key,p_motivo:'V291.115 TEST-S certification'}}
 async function main(){
  const r={version:'V291.115',mode:process.env.V115_MODE||'READ_ONLY',certified:false,checks:[],committed:false,jwt_real:false,reset_required:false};let db;
@@ -47,6 +49,9 @@ async function main(){
   const identity=(await db.query("SELECT current_database() db,current_user actor,current_setting('transaction_read_only') ro")).rows[0];
   assert(identity.db==='postgres'&&identity.actor==='postgres'&&identity.ro==='on','TEST_READ_ONLY_GUARD');
   const f=(await db.query(pick)).rows[0],p=(await db.query(profile)).rows[0];assert(f&&p,'NO_TEST_S_FIXTURE');
+  // Both the inscription and its existing assignment must be owned by TEST-S.
+  const owned=(await db.query("SELECT count(*)::int n FROM public.asignaciones_jugador_equipo a JOIN private.test_dataset_entities d ON d.dataset_id='TEST-S' AND d.table_name='asignaciones_jugador_equipo' AND d.entity_id=a.id WHERE a.inscripcion_id=$1 AND a.fecha_hasta IS NULL",[f.inscripcion_id])).rows[0].n;
+  assert(owned===1,'ORIGIN_ASSIGNMENT_NOT_TEST_S');
   requireUuid(f.inscripcion_id,'INSCRIPCION_ID');requireUuid(f.new_team,'NEW_TEAM');requireUuid(p.role_id,'CLUB_ROLE_ID');
   const coach=(await db.query("SELECT pr.id role_id FROM public.persona_roles pr JOIN public.personas pe ON pe.id=pr.persona_id JOIN auth.users au ON au.id=pe.auth_user_id AND au.email='coach.test@yebenes.test' WHERE pr.activo IS TRUE AND pe.activo IS TRUE AND private.persona_role_is_active(pr.fecha_desde,pr.fecha_hasta,(now() AT TIME ZONE 'Europe/Madrid')::date) ORDER BY pr.id LIMIT 1")).rows[0];
   assert(coach,'COACH_ROLE_NOT_FOUND');requireUuid(coach.role_id,'COACH_ROLE_ID');
@@ -60,7 +65,7 @@ async function main(){
   const key=crypto.randomUUID();const args=argumentsFor(f,coach.role_id,key);
   // Negative HTTP request is safe: unauthorized actor must not mutate anything.
   const denied=await rpc(cfg,coachJwt,args);
-  assert(!denied.ok && [400,401,403].includes(denied.status),'COACH_UNEXPECTEDLY_ACCEPTED');
+  assert(isAuthorizationDenial(denied),'COACH_DENIAL_NOT_AUTHORIZATION');
   r.checks.push({name:'coach_http_jwt_denied',status:'PASS',http_status:denied.status});
   const verifyNegative=(await db.query('SELECT perf01a_revision FROM public.inscripciones WHERE id=$1',[f.inscripcion_id])).rows[0];
   assert(String(verifyNegative.perf01a_revision)===String(f.revision),'DENIED_REQUEST_CHANGED_REVISION');
@@ -76,8 +81,14 @@ async function main(){
   const active=(await db.query('SELECT equipo_id FROM public.asignaciones_jugador_equipo WHERE inscripcion_id=$1 AND fecha_hasta IS NULL',[f.inscripcion_id])).rows;
   assert(active.length===1&&active[0].equipo_id===f.new_team,'PERSISTENT_ASSIGNMENT_MISMATCH');
   r.checks.push({name:'persistent_cas_and_assignment',status:'PASS'});
+  const assignmentCountBeforeReplay=(await db.query('SELECT count(*)::int n FROM public.asignaciones_jugador_equipo WHERE inscripcion_id=$1',[f.inscripcion_id])).rows[0].n;
+  const auditCountBeforeReplay=(await db.query("SELECT count(*)::int n FROM public.auditoria WHERE entidad_id=$1 AND accion='perf01a_cambiar_equipo'",[f.inscripcion_id])).rows[0].n;
   const replay=await rpc(cfg,clubJwt,argumentsFor(f,p.role_id,key));
   assert(replay.ok&&JSON.stringify(replay.body)===JSON.stringify(success.body),'HTTP_IDEMPOTENCY_REPLAY_FAILED');
+  const assignmentCountAfterReplay=(await db.query('SELECT count(*)::int n FROM public.asignaciones_jugador_equipo WHERE inscripcion_id=$1',[f.inscripcion_id])).rows[0].n;
+  const auditCountAfterReplay=(await db.query("SELECT count(*)::int n FROM public.auditoria WHERE entidad_id=$1 AND accion='perf01a_cambiar_equipo'",[f.inscripcion_id])).rows[0].n;
+  const revisionAfterReplay=(await db.query('SELECT perf01a_revision FROM public.inscripciones WHERE id=$1',[f.inscripcion_id])).rows[0].perf01a_revision;
+  assert(assignmentCountAfterReplay===assignmentCountBeforeReplay&&auditCountAfterReplay===auditCountBeforeReplay&&String(revisionAfterReplay)===String(after.perf01a_revision),'REPLAY_PERSISTED_SIDE_EFFECTS');
   r.checks.push({name:'http_idempotency_replay',status:'PASS'});
   const audit=(await db.query("SELECT count(*)::int n FROM public.auditoria WHERE entidad_id=$1 AND accion='perf01a_cambiar_equipo' AND metadata->>'idempotency_key'=$2",[f.inscripcion_id,key])).rows[0].n;
   assert(audit===1,'PERSISTENT_AUDIT_MISMATCH');r.checks.push({name:'persistent_audit',status:'PASS'});
@@ -87,4 +98,4 @@ async function main(){
  }catch(e){r.error=e.message;process.exitCode=1}
  finally{if(db)await db.end().catch(()=>{});fs.mkdirSync(path.dirname(reportFile),{recursive:true});fs.writeFileSync(reportFile,JSON.stringify(r,null,2)+'\n');console.log(JSON.stringify({version:r.version,mode:r.mode,checks:r.checks,error:r.error||null,reset_required:r.reset_required}));}
 }
-if(require.main===module)main();module.exports={validateMode,argumentsFor,requireUuid};
+if(require.main===module)main();module.exports={validateMode,argumentsFor,requireUuid,isAuthorizationDenial};
