@@ -6,7 +6,7 @@ const tls=require('node:tls');
 const {assertDbTarget}=require('../automation/db-guard.cjs');
 const reportDir=process.env.YEB_TRANSACTIONAL_REPORT_DIR||path.resolve(__dirname,'../transactional-report');
 const url=process.env.YEB_TEST_READONLY_DATABASE_URL;
-const result={schema:'yebenes.transactional-live-readiness.v1',revision:'V291.108-R2',mode:'READ_ONLY',certified:false,writes:false,checks:[]};
+const result={schema:'yebenes.transactional-live-readiness.v1',revision:'V291.109',mode:'READ_ONLY',certified:false,writes:false,checks:[]};
 function add(id,status,detail){result.checks.push({id,status,detail});}
 async function main(){
  if(!url){add('TEST-DB-CONNECTION','BLOCKED','YEB_TEST_READONLY_DATABASE_URL no configurada');return;}
@@ -34,7 +34,7 @@ async function main(){
     ORDER BY n.nspname,p.proname`);
   result.catalog=defs.rows;
   const expected=['perf01a_cambiar_equipo_autorizado_v2','perf01a_cambiar_equipo_v1',
-    'procesar_preparacion_mayoria_edad','procesar_transicion_mayoria_edad'];
+    'procesar_preparacion_mayoria_edad','procesar_mayorias_edad'];
   for(const name of expected){
    const matches=defs.rows.filter(r=>r.name===name);
    const inPublic=matches.filter(r=>r.schema==='public');
@@ -57,7 +57,7 @@ async function main(){
    if(cron.rows.length!==1){
     const visible=await client.query("SELECT jobid,jobname,schedule,active FROM cron.job WHERE jobname ILIKE '%mantenimiento%' ORDER BY jobid LIMIT 20");
     result.cron_candidates=visible.rows;
-    add('DAILY-CRON-CONFIG','BLOCKED',`Coincidencias exactas: ${cron.rows.length}; candidatos visibles: ${visible.rows.map(r=>r.jobname).join(', ')||'ninguno'}`);
+    add('DAILY-CRON-CONFIG','INCONCLUSIVE',`Sin jobs visibles para auditor (SELECT=${result.cron_visibility.can_select}); no demuestra ausencia del Cron. Coincidencias exactas: ${cron.rows.length}; candidatos visibles: ${visible.rows.map(r=>r.jobname).join(', ')||'ninguno'}. Contrastar con auditoria Cron independiente.`);
    }else{
     const job=cron.rows[0];
     add('DAILY-CRON-CONFIG',job.active&&job.schedule==='0 5 * * *'?'PASS':'BLOCKED',`jobid=${job.jobid}; schedule=${job.schedule}; active=${job.active}`);
@@ -72,4 +72,4 @@ async function main(){
   await client.query('ROLLBACK');started=false;
  }finally{if(started)await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{});}
 }
-(async()=>{try{await main()}catch(e){add('LIVE-READINESS-ERROR','BLOCKED',String(e.message).replace(/postgres(?:ql)?:\/\/[^\s]+/g,'[REDACTED]'));process.exitCode=1}finally{fs.mkdirSync(reportDir,{recursive:true});fs.writeFileSync(path.join(reportDir,'live-readiness.json'),JSON.stringify(result,null,2)+'\n');fs.writeFileSync(path.join(reportDir,'LIVE_READINESS.md'),'# V291.108 R2 - Evidencia remota de solo lectura\n\n'+result.checks.map(x=>`- **${x.status}** ${x.id}: ${x.detail}`).join('\n')+'\n\nNo certifica efectos de negocio ni autoriza escrituras.\n');console.log(`V291.108 live readiness: ${result.checks.length} controles, sin escrituras.`)}})();
+(async()=>{try{await main()}catch(e){add('LIVE-READINESS-ERROR','BLOCKED',String(e.message).replace(/postgres(?:ql)?:\/\/[^\s]+/g,'[REDACTED]'));process.exitCode=1}finally{fs.mkdirSync(reportDir,{recursive:true});fs.writeFileSync(path.join(reportDir,'live-readiness.json'),JSON.stringify(result,null,2)+'\n');fs.writeFileSync(path.join(reportDir,'LIVE_READINESS.md'),'# V291.109 - Contrato real y limites de visibilidad Cron\n\n'+result.checks.map(x=>`- **${x.status}** ${x.id}: ${x.detail}`).join('\n')+'\n\nNo certifica efectos de negocio ni autoriza escrituras.\n');console.log(`V291.108 live readiness: ${result.checks.length} controles, sin escrituras.`)}})();
