@@ -20,6 +20,10 @@ jobs:
         run: node e2e/transactional/preflight.cjs
       - name: Validate remote-readiness fail-closed tests
         run: node --test e2e/transactional/live-readiness.test.cjs
+      - name: Validate RPC115 functional oracles (synthetic in-memory)
+        run: node --test e2e/transactional/rpc115-oracle.test.cjs
+      - name: Report transactional certification gates (no writes)
+        run: node e2e/transactional/v110-readiness.cjs
       - name: Install PostgreSQL client dependency
         run: npm ci --prefix e2e --ignore-scripts
       - name: Collect remote TEST evidence without writes
