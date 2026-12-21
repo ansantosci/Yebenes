@@ -30,6 +30,12 @@ jobs:
         env:
           YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
         run: node e2e/transactional/live-readiness.cjs
+      - name: Validate V291.111 discovery fail-closed
+        run: node --test e2e/transactional/v111-discovery.test.cjs
+      - name: Discover TEST-S certification prerequisites (read-only)
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: node e2e/transactional/v111-discovery.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
