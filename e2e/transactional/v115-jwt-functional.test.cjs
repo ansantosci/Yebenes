@@ -40,3 +40,5 @@ test('R4 chooses active compatible catalog team from same season and category',(
  assert.match(pick,/e\.activo IS TRUE/);
  assert.match(pick,/e\.id<>a\.old_team/);
 });
+
+// R5 contract: economic reconciliation is independent and payment ledger immutable.

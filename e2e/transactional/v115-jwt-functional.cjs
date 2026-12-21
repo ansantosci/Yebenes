@@ -94,8 +94,49 @@ async function main(){
   r.checks.push({name:'http_idempotency_replay',status:'PASS'});
   const audit=(await db.query("SELECT count(*)::int n FROM public.auditoria WHERE entidad_id=$1 AND accion='perf01a_cambiar_equipo' AND metadata->>'idempotency_key'=$2",[f.inscripcion_id,key])).rows[0].n;
   assert(audit===1,'PERSISTENT_AUDIT_MISMATCH');r.checks.push({name:'persistent_audit',status:'PASS'});
-  for(const table of economicTables){const now=(await db.query(`SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.id), '[]'::jsonb) snapshot FROM public.${table} x WHERE inscripcion_id=$1`,[f.inscripcion_id])).rows[0].snapshot;assert(JSON.stringify(now)===JSON.stringify(economic[table]),'ECONOMIC_DRIFT_'+table);}
-  r.checks.push({name:'economic_rows_unchanged',status:'PASS'});
+  // Payment ledger must remain immutable; derived economic situation must be recalculated.
+  const paymentsNow=(await db.query("SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.id), '[]'::jsonb) snapshot FROM public.pagos_inscripcion x WHERE inscripcion_id=$1",[f.inscripcion_id])).rows[0].snapshot;
+  assert(same(paymentsNow,economic.pagos_inscripcion),'PAYMENT_LEDGER_CHANGED');
+  r.checks.push({name:'payment_ledger_unchanged',status:'PASS'});
+  // Independent read-only oracle based on migration 112: configuration, confirmed payments and fractionation.
+  // Do not call recalcular_situacion_economica to verify itself.
+  const econ=(await db.query(`
+    WITH base AS (
+      SELECT s.*, i.temporada_id,
+             (SELECT COALESCE(sum(p.importe),0)::numeric(10,2) FROM public.pagos_inscripcion p
+              WHERE p.inscripcion_id=i.id AND p.estado='confirmado') AS paid
+      FROM public.inscripciones i
+      JOIN public.situacion_economica_inscripcion s ON s.inscripcion_id=i.id
+      WHERE i.id=$1
+    ), expected AS (
+      SELECT b.*, c.id AS expected_config_id, c.importe_inscripcion AS expected_total,
+             CASE WHEN c.id IS NULL THEN CASE WHEN b.paid>0 THEN 'parcial' ELSE 'pendiente' END
+                  WHEN c.requiere_pago_ficha=false THEN
+                    CASE WHEN c.importe_inscripcion IS NOT NULL AND c.importe_inscripcion>0 AND b.paid>=c.importe_inscripcion THEN 'pagado'
+                         WHEN b.paid>0 THEN 'parcial' ELSE 'pendiente' END
+                  WHEN c.importe_inscripcion IS NULL OR c.importe_inscripcion<=0 THEN
+                    CASE WHEN b.paid>0 THEN 'parcial' ELSE 'pendiente' END
+                  ELSE CASE WHEN b.paid>=c.importe_inscripcion THEN 'pagado'
+                            WHEN b.paid>0 THEN 'parcial' ELSE 'pendiente' END END AS expected_status,
+             CASE WHEN c.id IS NULL THEN false
+                  WHEN c.requiere_pago_ficha=false THEN true
+                  WHEN c.importe_inscripcion IS NULL OR c.importe_inscripcion<=0 THEN false
+                  ELSE b.paid>=c.importe_inscripcion OR
+                       (COALESCE(b.fraccionamiento_clubber_validado,false) AND c.admite_fraccionamiento)
+             END AS expected_fit
+      FROM base b LEFT JOIN public.configuracion_economica_equipo c
+        ON c.temporada_id=b.temporada_id AND c.equipo_id=$2
+    )
+    SELECT count(*)::int AS n,
+           bool_and(equipo_id=$2 AND configuracion_id IS NOT DISTINCT FROM expected_config_id
+             AND importe_total IS NOT DISTINCT FROM expected_total
+             AND importe_pagado IS NOT DISTINCT FROM paid
+             AND estado_economico=expected_status
+             AND apto_para_ficha IS NOT DISTINCT FROM expected_fit) AS consistent
+    FROM expected`,[f.inscripcion_id,f.new_team])).rows[0];
+  assert(econ.n===1,'ECONOMIC_CONFIGURATION_AMBIGUOUS_OR_MISSING');
+  assert(econ.consistent===true,'ECONOMIC_RECALCULATION_INCONSISTENT');
+  r.checks.push({name:'economic_recalculation_consistent',status:'PASS'});
   r.certified=true;
  }catch(e){r.error=e.message;process.exitCode=1}
  finally{if(db)await db.end().catch(()=>{});fs.mkdirSync(path.dirname(reportFile),{recursive:true});fs.writeFileSync(reportFile,JSON.stringify(r,null,2)+'\n');console.log(JSON.stringify({version:r.version,mode:r.mode,checks:r.checks,error:r.error||null,reset_required:r.reset_required}));}
