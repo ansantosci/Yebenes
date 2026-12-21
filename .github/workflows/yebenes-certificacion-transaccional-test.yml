@@ -36,6 +36,13 @@ jobs:
         env:
           YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
         run: node e2e/transactional/v111-discovery.cjs
+      - name: Validate V291.111 R2 administrative discovery safety
+        run: node --test e2e/transactional/v111-admin-discovery.test.cjs
+      - name: Discover TEST-S catalog with TEST admin (strict read-only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+        run: node e2e/transactional/v111-admin-discovery.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
