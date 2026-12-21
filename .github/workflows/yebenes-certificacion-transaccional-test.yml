@@ -43,6 +43,13 @@ jobs:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
           SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
         run: node e2e/transactional/v111-admin-discovery.cjs
+      - name: Validate V291.112 fixture selector safety
+        run: node --test e2e/transactional/v112-fixture-selection.test.cjs
+      - name: Identify synthetic RPC115 fixture eligibility (strict read-only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+        run: node e2e/transactional/v112-fixture-selection.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
