@@ -8,7 +8,9 @@ const {Client}=require('pg');
 const {validateTarget}=require('./v111-admin-discovery.cjs');
 const {pick,profile}=require('./v113-rpc115-rollback.cjs');
 const reportFile=path.resolve(__dirname,'../transactional-report/V115_JWT_FUNCTIONAL.json');
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// PostgreSQL uuid accepts canonical UUIDs regardless of version/variant bits.
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function requireUuid(value,field){assert(typeof value==='string' && UUID.test(value),'INVALID_FIXTURE_'+field);return value;}
 function assert(x,m){if(!x)throw Error(m)}
 function validateMode(mode){assert(['READ_ONLY','PERSIST_TEST_S'].includes(mode),'INVALID_MODE');return mode}
 function config(){
@@ -45,9 +47,9 @@ async function main(){
   const identity=(await db.query("SELECT current_database() db,current_user actor,current_setting('transaction_read_only') ro")).rows[0];
   assert(identity.db==='postgres'&&identity.actor==='postgres'&&identity.ro==='on','TEST_READ_ONLY_GUARD');
   const f=(await db.query(pick)).rows[0],p=(await db.query(profile)).rows[0];assert(f&&p,'NO_TEST_S_FIXTURE');
-  assert(UUID.test(f.inscripcion_id)&&UUID.test(f.new_team)&&UUID.test(p.role_id),'INVALID_FIXTURE');
+  requireUuid(f.inscripcion_id,'INSCRIPCION_ID');requireUuid(f.new_team,'NEW_TEAM');requireUuid(p.role_id,'CLUB_ROLE_ID');
   const coach=(await db.query("SELECT pr.id role_id FROM public.persona_roles pr JOIN public.personas pe ON pe.id=pr.persona_id JOIN auth.users au ON au.id=pe.auth_user_id AND au.email='coach.test@yebenes.test' WHERE pr.activo IS TRUE AND pe.activo IS TRUE AND private.persona_role_is_active(pr.fecha_desde,pr.fecha_hasta,(now() AT TIME ZONE 'Europe/Madrid')::date) ORDER BY pr.id LIMIT 1")).rows[0];
-  assert(coach&&UUID.test(coach.role_id),'COACH_ROLE_NOT_FOUND');
+  assert(coach,'COACH_ROLE_NOT_FOUND');requireUuid(coach.role_id,'COACH_ROLE_ID');
   const perms=(await db.query("SELECT EXISTS(SELECT 1 FROM public.persona_roles pr JOIN public.personas pe ON pe.id=pr.persona_id JOIN auth.users au ON au.id=pe.auth_user_id AND au.email='coach.test@yebenes.test' JOIN private.rol_capacidades rc ON rc.rol_id=pr.rol_id WHERE rc.capacidad_codigo='players.manage' AND pr.activo AND pe.activo AND private.persona_role_is_active(pr.fecha_desde,pr.fecha_hasta,(now() AT TIME ZONE 'Europe/Madrid')::date)) allowed")).rows[0];
   assert(perms.allowed===false,'COACH_HAS_MANAGE_CAPABILITY');
   const economicTables=['pagos_inscripcion','situacion_economica_inscripcion'];
@@ -85,4 +87,4 @@ async function main(){
  }catch(e){r.error=e.message;process.exitCode=1}
  finally{if(db)await db.end().catch(()=>{});fs.mkdirSync(path.dirname(reportFile),{recursive:true});fs.writeFileSync(reportFile,JSON.stringify(r,null,2)+'\n');console.log(JSON.stringify({version:r.version,mode:r.mode,checks:r.checks,error:r.error||null,reset_required:r.reset_required}));}
 }
-if(require.main===module)main();module.exports={validateMode,argumentsFor};
+if(require.main===module)main();module.exports={validateMode,argumentsFor,requireUuid};
