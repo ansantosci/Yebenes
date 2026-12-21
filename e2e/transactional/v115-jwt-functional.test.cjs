@@ -21,15 +21,22 @@ test('coach denial requires precise backend authorization reason',()=>{
  assert.equal(isAuthorizationDenial({status:401,body:{code:'P0001',message:'PERF01A_PROFILE_UNAUTHORIZED'}}),false);
 });
 
-// R3 safety invariants: enforce the guards in the actual preflight, before any HTTP POST.
+// R4: catalog teams are shared; destination compatibility is enforced by the existing pick query.
 const fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('./v115-jwt-functional.cjs'),'utf8');
-test('R3 rejects identical and non-TEST-S destination before HTTP',()=>{
- const same=source.indexOf("'DESTINATION_EQUALS_ORIGIN'");
- const owned=source.indexOf("'DESTINATION_TEAM_NOT_TEST_S'");
+const {pick}=require('./v113-rpc115-rollback.cjs');
+test('R4 keeps synthetic inscription and origin assignment guards before HTTP',()=>{
+ const fixture=source.indexOf("'NO_TEST_S_FIXTURE'");
+ const owned=source.indexOf("'ORIGIN_ASSIGNMENT_NOT_TEST_S'");
+ const different=source.indexOf("'DESTINATION_EQUALS_ORIGIN'");
  const negative=source.indexOf('const denied=await rpc(');
  const positive=source.indexOf('const success=await rpc(');
- assert.ok(same>0 && owned>same && negative>owned && positive>negative);
- assert.match(source,/table_name='equipos' AND entity_id=\$1/);
- assert.match(source,/\[f\.new_team\]/);
+ assert.ok(fixture>0 && owned>fixture && different>owned && negative>different && positive>negative);
+ assert.doesNotMatch(source,/DESTINATION_TEAM_NOT_TEST_S/);
+});
+test('R4 chooses active compatible catalog team from same season and category',()=>{
+ assert.match(pick,/e\.temporada_id=i\.temporada_id/);
+ assert.match(pick,/e\.categoria_id=i\.categoria_id/);
+ assert.match(pick,/e\.activo IS TRUE/);
+ assert.match(pick,/e\.id<>a\.old_team/);
 });
