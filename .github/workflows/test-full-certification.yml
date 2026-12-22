@@ -1,0 +1,129 @@
+name: 03 - TEST FULL certification (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: "Full 40-character SHA of selected develop HEAD (fail closed if it moved)"
+        required: true
+        type: string
+      persistent_test_s:
+        description: "Explicitly allow V115 persistent HTTP writes on TEST-S and RESET before/after"
+        required: true
+        type: boolean
+        default: false
+      confirmation:
+        description: "For persistent mode type RESET_TEST_S_AND_WRITE; otherwise leave blank"
+        required: false
+        type: string
+      scenario:
+        description: "Synthetic dataset rebuilt on RESET"
+        required: true
+        type: choice
+        options: [BASELINE, NOTIFICATIONS, EQUIPACIONES, ECONOMIA, COMPLETO]
+        default: BASELINE
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yebenes-full-certification
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    name: Verify commit and explicit TEST-S authorization
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fail closed unless selected revision is current DEVELOP HEAD
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+          WRITE: ${{ inputs.persistent_test_s }}
+          CONFIRM: ${{ inputs.confirmation }}
+          EVENT_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EVENT_REF" == 'refs/heads/develop' ]] || { echo 'Select develop in Run workflow'; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-fA-F]{40}$ ]] || { echo 'Full SHA required'; exit 1; }
+          git fetch origin develop
+          actual=$(git rev-parse origin/develop)
+          [[ "${EXPECTED,,}" == "$actual" ]] || { echo "Develop HEAD mismatch: $actual"; exit 1; }
+          [[ "$GITHUB_SHA" == "$actual" ]] || { echo 'Workflow checkout is not develop HEAD'; exit 1; }
+          if [[ "$WRITE" == true ]]; then
+            [[ "$CONFIRM" == RESET_TEST_S_AND_WRITE ]] || { echo 'Explicit RESET_TEST_S_AND_WRITE required'; exit 1; }
+          fi
+
+  reset_before:
+    name: RESET TEST-S before persistent certification
+    needs: authorize
+    if: ${{ inputs.persistent_test_s }}
+    uses: ./.github/workflows/supabase-test-dataset-manage.yml
+    with:
+      source_ref: develop
+      action: RESET
+      scenario: ${{ inputs.scenario }}
+    secrets: inherit
+
+  regression:
+    name: Complete TEST regression
+    needs: [authorize, reset_before]
+    if: ${{ always() && needs.authorize.result == 'success' && (needs.reset_before.result == 'success' || needs.reset_before.result == 'skipped') }}
+    uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    secrets: inherit
+
+  transactional:
+    name: Transactional certification (writes only on opt-in)
+    needs: [authorize, reset_before, regression]
+    if: ${{ always() && needs.authorize.result == 'success' && (needs.reset_before.result == 'success' || needs.reset_before.result == 'skipped') && needs.regression.result == 'success' }}
+    uses: ./.github/workflows/yebenes-certificacion-transaccional-test.yml
+    with:
+      v115_persistent_http: ${{ inputs.persistent_test_s }}
+    secrets: inherit
+
+  quality:
+    name: Informative code quality
+    needs: authorize
+    uses: ./.github/workflows/code-quality.yml
+
+  reset_after:
+    name: RESET TEST-S after persistent certification, even on failure
+    needs: [authorize, reset_before, regression, transactional]
+    if: ${{ always() && inputs.persistent_test_s && needs.authorize.result == 'success' && needs.reset_before.result == 'success' }}
+    uses: ./.github/workflows/supabase-test-dataset-manage.yml
+    with:
+      source_ref: develop
+      action: RESET
+      scenario: ${{ inputs.scenario }}
+    secrets: inherit
+
+  summary:
+    name: FULL certification verdict
+    needs: [authorize, reset_before, regression, transactional, quality, reset_after]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report all jobs and enforce reset
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          WRITE: ${{ inputs.persistent_test_s }}
+          EXPECTED: ${{ inputs.expected_commit }}
+        run: |
+          python3 - <<'PY_SUMMARY'
+          import json, os, sys
+          needs=json.loads(os.environ['RESULTS'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write(f"## FULL TEST certification\n\nRequested SHA: `{os.environ['EXPECTED']}`\n\n")
+              f.write('| Job | Result |\n|---|---|\n')
+              for name, result in needs.items():
+                  f.write(f"| {name} | {result['result']} |\n")
+              f.write('\nQuality is informative; certified failures or failed cleanup block FULL.\n')
+          critical=['authorize','regression','transactional']
+          if os.environ['WRITE']=='true': critical+=['reset_before','reset_after']
+          if any(needs[k]['result']!='success' for k in critical):
+              sys.exit('FULL_CERTIFICATION_FAILED')
+          PY_SUMMARY
