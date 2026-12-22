@@ -1,6 +1,22 @@
 name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST solo lectura)
 on:
   workflow_call:
+    inputs:
+      v115_persistent_http:
+        description: "Enable real JWT RPC115 persistent writes on TEST-S only"
+        required: false
+        type: boolean
+        default: false
+      v114_sql_rollback:
+        description: "Enable V114 negative CAS SQL rollback"
+        required: false
+        type: boolean
+        default: false
+      v113_sql_rollback:
+        description: "Enable V113 SQL rollback verification"
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       v115_persistent_http:
