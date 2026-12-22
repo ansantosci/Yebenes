@@ -1,5 +1,6 @@
 name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST solo lectura)
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       v115_persistent_http:
