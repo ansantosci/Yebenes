@@ -1,9 +1,8 @@
-name: 00 - DEVELOP FAST deploy
+name: 00 - DEVELOP release (FAST or FULL)
 
 on:
   push:
     branches: [develop]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,10 +10,32 @@ permissions:
   id-token: write
 
 concurrency:
-  group: yebenes-develop-preview
-  cancel-in-progress: true
+  group: yebenes-develop-release
+  cancel-in-progress: false
 
 jobs:
+  release_mode:
+    name: Select FAST or FULL from committed request
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      persistent: ${{ steps.select.outputs.persistent }}
+      scenario: ${{ steps.select.outputs.scenario }}
+      commit: ${{ steps.select.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: select
+        name: Read committed certification request (only when changed)
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: node scripts/ci/release-mode.cjs
+      - name: Validate release mode contract
+        run: node --test e2e/release-mode.test.cjs
+
   validate_version:
     name: Validate frontend version
     runs-on: ubuntu-26.04
@@ -22,7 +43,7 @@ jobs:
       - name: Checkout DEVELOP
         uses: actions/checkout@v5
         with:
-          ref: develop
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Check sports roster presentation regression
         run: node --test e2e/roster-sport-style-regression.test.cjs e2e/roster-fixture-status.test.cjs e2e/rrmm-fast-contract.test.cjs
@@ -41,29 +62,78 @@ jobs:
 
   publish:
     name: Publish DEVELOP preview
-    needs: [validate_version, architecture]
+    needs: [release_mode, validate_version, architecture]
     if: ${{ needs.validate_version.result == 'success' && needs.architecture.result == 'success' }}
     uses: ./.github/workflows/pages-multi-environment.yml
     secrets: inherit
 
+  reset_before:
+    name: FULL - RESET TEST-S before writes
+    needs: [release_mode, publish]
+    if: ${{ needs.publish.result == 'success' && needs.release_mode.outputs.mode == 'FULL' && needs.release_mode.outputs.persistent == 'true' }}
+    uses: ./.github/workflows/supabase-test-dataset-manage.yml
+    with:
+      source_ref: develop
+      action: RESET
+      scenario: ${{ needs.release_mode.outputs.scenario }}
+    secrets: inherit
+
+  regression:
+    name: FULL - Certified regression and diagnostics
+    needs: [release_mode, publish, reset_before]
+    if: ${{ always() && needs.publish.result == 'success' && needs.release_mode.outputs.mode == 'FULL' && (needs.reset_before.result == 'success' || needs.reset_before.result == 'skipped') }}
+    uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    secrets: inherit
+
+  transactional:
+    name: FULL - Transactional TEST
+    needs: [release_mode, regression, reset_before]
+    if: ${{ always() && needs.release_mode.outputs.mode == 'FULL' && needs.regression.result == 'success' && (needs.reset_before.result == 'success' || needs.reset_before.result == 'skipped') }}
+    uses: ./.github/workflows/yebenes-certificacion-transaccional-test.yml
+    with:
+      v115_persistent_http: ${{ needs.release_mode.outputs.persistent == 'true' }}
+    secrets: inherit
+
+  quality:
+    name: FULL - Informative quality
+    needs: [release_mode, publish]
+    if: ${{ needs.publish.result == 'success' && needs.release_mode.outputs.mode == 'FULL' }}
+    uses: ./.github/workflows/code-quality.yml
+
+  reset_after:
+    name: FULL - RESET TEST-S after prepared writes
+    needs: [release_mode, publish, reset_before, regression, transactional]
+    if: ${{ always() && needs.release_mode.outputs.mode == 'FULL' && needs.release_mode.outputs.persistent == 'true' && needs.publish.result == 'success' && needs.reset_before.result == 'success' }}
+    uses: ./.github/workflows/supabase-test-dataset-manage.yml
+    with:
+      source_ref: develop
+      action: RESET
+      scenario: ${{ needs.release_mode.outputs.scenario }}
+    secrets: inherit
+
   summary:
-    name: FAST result
-    needs: [validate_version, architecture, publish]
+    name: Release verdict
+    needs: [release_mode, validate_version, architecture, publish, reset_before, regression, transactional, quality, reset_after]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Summarize FAST gates
+      - name: Summarize and enforce release gates
         env:
           RESULTS: ${{ toJSON(needs) }}
+          MODE: ${{ needs.release_mode.outputs.mode }}
+          WRITE: ${{ needs.release_mode.outputs.persistent }}
+          COMMIT: ${{ needs.release_mode.outputs.commit }}
         run: |
           python3 - <<'PY_SUMMARY'
           import json, os, sys
           needs=json.loads(os.environ['RESULTS'])
+          mode=os.environ['MODE']; write=os.environ['WRITE']=='true'
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-              f.write('## DEVELOP FAST\n\n| Job | Result |\n|---|---|\n')
-              for name, result in needs.items():
-                  f.write(f"| {name} | {result['result']} |\n")
-              f.write('\nFULL certification is separate and manually requested.\n')
-          if any(v['result']!='success' for v in needs.values()):
-              sys.exit('FAST_GATE_FAILED')
+              f.write(f"## DEVELOP {mode}\n\nCommit: `{os.environ['COMMIT']}`\n\n| Job | Result |\n|---|---|\n")
+              for name, result in needs.items(): f.write(f"| {name} | {result['result']} |\n")
+              f.write('\nQuality is informative; diagnostic failures do not block certified gates.\n')
+          critical=['release_mode','validate_version','architecture','publish']
+          if mode=='FULL': critical+=['regression','transactional']
+          if mode=='FULL' and write: critical+=['reset_before','reset_after']
+          if any(needs[k]['result']!='success' for k in critical): sys.exit('RELEASE_GATE_FAILED')
           PY_SUMMARY

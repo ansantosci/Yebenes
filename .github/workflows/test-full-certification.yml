@@ -1,4 +1,4 @@
-name: 03 - TEST FULL certification (manual)
+name: MAINT - Legacy manual FULL certification
 
 on:
   workflow_dispatch:
