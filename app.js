@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.69',
+  logo_url:'assets/club-shield.png?v=96.6.70',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
