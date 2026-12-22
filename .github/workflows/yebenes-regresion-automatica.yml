@@ -1,6 +1,7 @@
 name: Yebenes | Regresion automatica TEST (solo lectura)
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [develop]

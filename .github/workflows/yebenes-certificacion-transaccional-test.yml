@@ -1,12 +1,32 @@
-name: Yebenes | Certificacion transaccional TEST (preflight seguro)
+name: Yebenes | Certificacion transaccional TEST (preflight y evidencia TEST solo lectura)
 on:
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      v115_persistent_http:
+        description: "Enable real JWT RPC115 persistent writes on TEST-S only (reset TEST-S after)"
+        required: false
+        type: boolean
+        default: false
+      v114_sql_rollback:
+        description: "Enable V114 negative CAS SQL rollback (NOT JWT certification)"
+        required: false
+        type: boolean
+        default: false
+      v113_sql_rollback:
+        description: "Enable V113 SQL rollback verification (not HTTP JWT certification)"
+        required: false
+        type: boolean
+        default: false
+concurrency:
+  group: yebenes-test-s-functional
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -18,10 +38,76 @@ jobs:
         run: node --test e2e/transactional/preflight.test.cjs
       - name: Generate readiness evidence without credentials or network
         run: node e2e/transactional/preflight.cjs
+      - name: Validate remote-readiness fail-closed tests
+        run: node --test e2e/transactional/live-readiness.test.cjs
+      - name: Validate RPC115 functional oracles (synthetic in-memory)
+        run: node --test e2e/transactional/rpc115-oracle.test.cjs
+      - name: Report transactional certification gates (no writes)
+        run: node e2e/transactional/v110-readiness.cjs
+      - name: Install PostgreSQL client dependency
+        run: npm ci --prefix e2e --ignore-scripts
+      - name: Collect remote TEST evidence without writes
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: node e2e/transactional/live-readiness.cjs
+      - name: Validate V291.111 discovery fail-closed
+        run: node --test e2e/transactional/v111-discovery.test.cjs
+      - name: Discover TEST-S certification prerequisites (read-only)
+        env:
+          YEB_TEST_READONLY_DATABASE_URL: ${{ secrets.YEB_TEST_READONLY_DATABASE_URL }}
+        run: node e2e/transactional/v111-discovery.cjs
+      - name: Validate V291.111 R2 administrative discovery safety
+        run: node --test e2e/transactional/v111-admin-discovery.test.cjs
+      - name: Discover TEST-S catalog with TEST admin (strict read-only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+        run: node e2e/transactional/v111-admin-discovery.cjs
+      - name: Validate V291.112 fixture selector safety
+        run: node --test e2e/transactional/v112-fixture-selection.test.cjs
+      - name: Identify synthetic RPC115 fixture eligibility (strict read-only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+        run: node e2e/transactional/v112-fixture-selection.cjs
+      - name: Validate V113 SQL rollback runner contracts
+        run: node --test e2e/transactional/v113-rpc115-rollback.test.cjs
+      - name: Validate V113 SQL rollback runner syntax
+        run: node --check e2e/transactional/v113-rpc115-rollback.cjs
+      - name: Execute V113 SQL rollback verification (explicit manual opt-in)
+        if: ${{ inputs.v113_sql_rollback == true }}
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          V113_ENABLE_SQL_ROLLBACK: I_UNDERSTAND_SQL_ONLY
+        run: node e2e/transactional/v113-rpc115-rollback.cjs
+      - name: Validate V114 extended SQL rollback syntax
+        run: node --check e2e/transactional/v114-rpc115-extended.cjs
+      - name: Validate V114 extended SQL rollback safety contract
+        run: node --test e2e/transactional/v114-rpc115-extended.test.cjs
+      - name: Execute V114 negative CAS SQL rollback (manual opt-in only)
+        if: ${{ inputs.v114_sql_rollback == true }}
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          V114_ENABLE_SQL_ROLLBACK: I_UNDERSTAND_SQL_ONLY
+        run: node e2e/transactional/v114-rpc115-extended.cjs
+      - name: Validate V115 JWT runner contracts
+        run: node --test e2e/transactional/v115-jwt-functional.test.cjs
+      - name: Validate V115 JWT runner syntax
+        run: node --check e2e/transactional/v115-jwt-functional.cjs
+      - name: Execute V115 real JWT functional checks on TEST-S
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          V115_MODE: ${{ inputs.v115_persistent_http && 'PERSIST_TEST_S' || 'READ_ONLY' }}
+          V115_CONFIRM: ${{ inputs.v115_persistent_http && 'ALLOW_TEST_S_PERSISTENT_WRITES' || 'NO_WRITES' }}
+        run: node e2e/transactional/v115-jwt-functional.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: yebenes-v291107-readiness-${{ github.run_number }}
+          name: yebenes-v291108-readiness-${{ github.run_number }}
           path: e2e/transactional-report/**
           if-no-files-found: warn
           retention-days: 7

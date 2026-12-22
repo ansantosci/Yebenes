@@ -1,0 +1,20 @@
+name: Yebenes | Post DEVELOP deployment checks (TEST read only)
+on:
+  workflow_run:
+    workflows:
+      - INTERNAL - Auto DEVELOP frontend preview
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: yebenes-post-deploy-test
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.repository.full_name == github.repository }}
+    uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    secrets: inherit
+  transactional_preflight:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.repository.full_name == github.repository }}
+    uses: ./.github/workflows/yebenes-certificacion-transaccional-test.yml
+    secrets: inherit
