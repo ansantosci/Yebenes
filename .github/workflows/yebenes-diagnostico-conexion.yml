@@ -1,4 +1,4 @@
-name: Yebenes | Diagnostico conexion TEST
+name: MAINT - Diagnose TEST connection
 on:
   workflow_dispatch:
 permissions:

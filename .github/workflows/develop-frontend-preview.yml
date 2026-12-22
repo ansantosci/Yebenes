@@ -1,20 +1,9 @@
-name: INTERNAL - Auto DEVELOP frontend preview
+name: 00 - DEVELOP deploy and unified quality
 
 on:
   push:
-    branches:
-      - develop
-    paths:
-      - index.html
-      - e2e/rrmm-fast-contract.test.cjs
-      - e2e/functional-inventory.json
-      - app.js
-      - styles.css
-      - config.js
-      - sw.js
-      - version.json
-      - manifest.webmanifest
-      - 'assets/**'
+    branches: [develop]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,9 +37,52 @@ jobs:
     with:
       source_ref: develop
 
+  quality:
+    name: Informative static quality
+    uses: ./.github/workflows/code-quality.yml
+
   publish:
     name: Publish DEVELOP preview
     needs: [validate_version, architecture]
     if: ${{ needs.validate_version.result == 'success' && needs.architecture.result == 'success' }}
     uses: ./.github/workflows/pages-multi-environment.yml
     secrets: inherit
+
+  regression:
+    name: Certified TEST regression and diagnostics
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    secrets: inherit
+
+  transactional_preflight:
+    name: Transactional TEST read-only preflight
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    uses: ./.github/workflows/yebenes-certificacion-transaccional-test.yml
+    secrets: inherit
+
+  summary:
+    name: Unified quality result
+    needs: [validate_version, architecture, quality, publish, regression, transactional_preflight]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Summarize results and enforce certified gates
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: bash
+        run: |
+          python3 - <<'PY_SUMMARY'
+          import json, os, sys
+          needs=json.loads(os.environ['RESULTS'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Unified DEVELOP quality\n\n')
+              f.write('| Job | Result |\n|---|---|\n')
+              for name, result in needs.items():
+                  f.write(f"| {name} | {result['result']} |\n")
+              f.write('\nCertified: version, architecture, publish, regression, transactional preflight. Quality is informative.\n')
+          critical=('validate_version','architecture','publish','regression','transactional_preflight')
+          if any(needs[k]['result']!='success' for k in critical):
+              sys.exit('CERTIFIED_GATE_FAILED')
+          PY_SUMMARY
