@@ -1650,3 +1650,8 @@ button.ghost.small:hover{background:#f0f7fb}
 .roster-form-totals{display:grid;gap:5px;border-left:1px solid #dfe5ec;padding-left:18px;font-size:13px}
 .roster-form-totals b{font-size:18px;margin-right:5px}
 @media(max-width:670px){.roster-sport-fixture{grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);gap:7px}.roster-fixture-day{grid-column:1/-1}.roster-fixture-team strong{font-size:12px}.roster-fixture-score{font-size:15px}.roster-fixture-team .rffm-team-logo{height:24px;width:24px;flex-basis:24px}.roster-form-totals{border-left:0;padding-left:0}}
+/* V96.6.70: readable pending result and rest states in shared team fixtures. */
+.roster-fixture-score{min-width:0;white-space:normal;overflow-wrap:normal;line-height:1.2}
+.roster-sport-fixture--rest .roster-fixture-score{grid-column:2/5;text-align:center}
+.roster-sport-fixture--rest .roster-fixture-team{display:none}
+@media(max-width:670px){.roster-sport-fixture--rest .roster-fixture-score{grid-column:1/-1}}
