@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "baseline_date": "2026-12-22",
+  "source": "DEVELOP ZIP 20261222-152747",
+  "principle": "El estado certificado exige evidencia de ejecución real; pruebas estáticas no equivalen a E2E",
+  "functions": [
+    {
+      "id": "PERF-RRMM",
+      "name": "Listado RRMM independiente",
+      "level": "diagnostica",
+      "test": "e2e/rrmm-fast-contract.test.cjs",
+      "scope": "Contrato estático; equivalencia de datos y latencia reales no certificadas",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "FUNC-01",
+      "name": "Fichas de jugadores",
+      "level": "diagnostica",
+      "test": null,
+      "scope": "Mejora observada; falta vincular prueba E2E y umbral de latencia",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "BIGBANG-EST",
+      "name": "Presentación de plantillas",
+      "level": "diagnostica",
+      "test": "e2e/roster-sport-style-regression.test.cjs",
+      "scope": "Contrato CSS automatizado; validación visual E2E pendiente",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "RFFM",
+      "name": "Estados de jornadas",
+      "level": "diagnostica",
+      "test": "e2e/roster-fixture-status.test.cjs",
+      "scope": "Pruebas de estados; falta E2E en navegador",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "REL-115",
+      "name": "Cambio de equipo",
+      "level": "certificada_en_ejecucion_previa",
+      "test": "e2e/transactional/v115-jwt-functional.test.cjs",
+      "scope": "Certificación HTTP previa según continuidad; no reejecutada en esta entrega",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "RRMM-REG",
+      "name": "Reconocimientos y citas",
+      "level": "sin_certificar",
+      "test": null,
+      "scope": "Altas, modificaciones y cancelaciones requieren pruebas funcionales",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "SEC-NOTIF-B",
+      "name": "Notificaciones y reintentos",
+      "level": "sin_certificar",
+      "test": null,
+      "scope": "Cron operativo no certifica efectos",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "AUTH-PROFILES",
+      "name": "Autorizaciones",
+      "level": "diagnostica",
+      "test": null,
+      "scope": "Cobertura parcial",
+      "last_run": null,
+      "last_commit": null
+    },
+    {
+      "id": "MAYORIA-EDAD",
+      "name": "Transición de mayoría de edad",
+      "level": "sin_certificar",
+      "test": null,
+      "scope": "Pendiente E2E",
+      "last_run": null,
+      "last_commit": null
+    }
+  ]
+}

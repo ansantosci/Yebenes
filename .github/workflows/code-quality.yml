@@ -1,8 +1,7 @@
 name: QUAL-01 - Code Quality (informative)
 
 on:
-  push:
-    branches: [develop]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

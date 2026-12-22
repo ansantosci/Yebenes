@@ -3,20 +3,6 @@ name: Yebenes | Regresion automatica TEST (solo lectura)
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [develop]
-    paths:
-      - 'app.js'
-      - 'config.js'
-      - 'index.html'
-      - 'styles.css'
-      - 'supabase/functions/**'
-      - 'supabase/migrations/**'
-      - 'scripts/quality/**'
-      - 'scripts/validate-architecture.py'
-      - 'e2e/**'
-      - '.github/workflows/yebenes-regresion-automatica.yml'
-      - '.github/workflows/yebenes-diagnostico-conexion.yml'
   schedule:
     # Despues del mantenimiento de las 05:00 UTC, sin disparar ningun Cron nuevo.
     - cron: '20 6 * * *'
