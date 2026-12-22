@@ -6,6 +6,8 @@ on:
       - develop
     paths:
       - index.html
+      - e2e/rrmm-fast-contract.test.cjs
+      - e2e/functional-inventory.json
       - app.js
       - styles.css
       - config.js
@@ -34,7 +36,7 @@ jobs:
           ref: develop
           fetch-depth: 0
       - name: Check sports roster presentation regression
-        run: node --test e2e/roster-sport-style-regression.test.cjs e2e/roster-fixture-status.test.cjs
+        run: node --test e2e/roster-sport-style-regression.test.cjs e2e/roster-fixture-status.test.cjs e2e/rrmm-fast-contract.test.cjs
       - name: Fetch TEST
         run: git fetch origin test --prune
       - name: Validate frontend version bump
