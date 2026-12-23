@@ -105,3 +105,9 @@ Esas pruebas necesitan una **fixture TEST-S aislada y restaurable**, un oráculo
 Los archivos JS han pasado `node --check`. Los 8 controles estáticos de `check:source` han pasado sobre la fuente recibida. **No se han ejecutado pruebas contra Supabase TEST desde este entorno**, porque aquí no hay acceso DNS a Supabase/jsDelivr ni dependencias npm instaladas; además no dispongo de la contraseña TEST-ACCESS. Se entrega una matriz inicial explícita con `NO_EJECUTADO`, sin reportar falsas validaciones.
 
 
+
+### PERF-RRMM — R13 R5 (FULL, diagnóstico)
+
+El FULL read-only incorpora `YEB-RRM-01/02`. Requiere `TEST_APP_USER_PASSWORD` como el resto de recorridos autenticados. Valida en un navegador de TEST la equivalencia del listado legado y la ruta optimizada bajo un flag efímero, mide dos cargas de cada ruta y compara detalle/historial. El reporte solo adjunta cantidades, categorías de discrepancia y tiempos, nunca datos identificativos ni tokens. No activa el FAST médico globalmente y no permite escrituras. Las pruebas estáticas se ejecutan también en FAST.
+
+El informe funcional generado en `regression-report/INVENTARIO_FUNCIONAL.md` cruza pruebas existentes y los 36 IDs de backlog, conserva las limitaciones de REL-115 y registra la evidencia nueva sin atribuir certificación E2E a controles estáticos.

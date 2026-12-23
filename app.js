@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.70';
+const APP_VERSION='96.6.71';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.70',
+  logo_url:'assets/club-shield.png?v=96.6.71',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -2776,7 +2776,7 @@ function medicalGuidance(m,expiry){if(m?.key==='ok')return `Válido hasta ${fmt(
 // PERF-01A V96.6.44: Club-only medical list, using backend 111 and minimal RLS reads.
 // Assigned-scope coaches keep the legacy route until the approved aptitud-only RPC exists.
 function canUseIndependentMedicalList(){
-  return window.YEBENES_ENVIRONMENT==='develop'&&window.YEBENES_RRMM_FAST_PREVIEW===true&&
+  return ['develop','test'].includes(window.YEBENES_ENVIRONMENT)&&window.YEBENES_RRMM_FAST_PREVIEW===true&&
     currentRole==='club'&&currentUser?.source==='supabase'&&!!activeProfileForRole()?.grantId&&
     can('players.read_all')&&can('medical.read_all')&&can('medical.manage');
 }
@@ -2807,33 +2807,70 @@ function loadIndependentMedicalList(){
   promise.finally(()=>{if(medicalListInFlight?.promise===promise)medicalListInFlight=null}).catch(()=>{});
   return promise;
 }
+// A single PostgREST response is capped by the server's max-rows setting.
+// Fetch complete, deterministic pages and never publish a partial RRMM table.
+// The two small relation queries stay independent of the Fichas snapshot.
+async function readCompleteMedicalRelation(table,columns,ids,dateColumn){
+  const chunkSize=80,pageSize=500;
+  const chunks=[];
+  for(let offset=0;offset<ids.length;offset+=chunkSize)chunks.push(ids.slice(offset,offset+chunkSize));
+  const results=await Promise.all(chunks.map(async chunk=>{
+    const rows=[];
+    for(let start=0;;start+=pageSize){
+      const res=await sb.from(table).select(columns,{count:'exact'})
+        .in('jugador_id',chunk).order(dateColumn,{ascending:false})
+        .order('id',{ascending:false}).range(start,start+pageSize-1);
+      if(res.error)throw res.error;
+      if(!Array.isArray(res.data))throw new Error('RRMM: lectura incompleta de '+table);
+      rows.push(...res.data);
+      if(res.count!==null&&res.count!==undefined){
+        if(rows.length>=res.count){
+          if(rows.length!==res.count)throw new Error('RRMM: cardinalidad incoherente en '+table);
+          break;
+        }
+        if(!res.data.length)throw new Error('RRMM: pagina vacia antes del final en '+table);
+      }else if(res.data.length<pageSize)break;
+    }
+    return rows;
+  }));
+  return results.flat();
+}
 async function fetchIndependentMedicalRelations(ids){
   if(!ids.length)return {medicalRows:[],appointmentRows:[]};
-  const [medicalRes,appointmentRes]=await Promise.all([
-    sb.from('reconocimientos_medicos')
-      .select('jugador_id,fecha_reconocimiento,fecha_valido_hasta,resultado')
-      .in('jugador_id',ids).order('fecha_reconocimiento',{ascending:false}),
-    sb.from('citas_reconocimiento_medico')
-      .select('id,jugador_id,fecha_hora,lugar,estado')
-      .in('jugador_id',ids).order('fecha_hora',{ascending:false})
+  const [medicalRows,appointmentRows]=await Promise.all([
+    readCompleteMedicalRelation('reconocimientos_medicos',
+      'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,resultado',ids,'fecha_reconocimiento'),
+    readCompleteMedicalRelation('citas_reconocimiento_medico',
+      'id,jugador_id,fecha_hora,lugar,estado',ids,'fecha_hora')
   ]);
-  if(medicalRes.error)throw medicalRes.error;
-  if(appointmentRes.error)throw appointmentRes.error;
-  return {medicalRows:medicalRes.data||[],appointmentRows:appointmentRes.data||[]};
+  return {medicalRows,appointmentRows};
 }
 async function loadIndependentMedicalListSnapshot(key,serial){
   const season=dbActiveSeason(),grantId=activeProfileForRole()?.grantId;
   if(!sb||!season||!grantId||!canUseIndependentMedicalList())return null;
-  const {data:participants,error:scopeError}=await sb.rpc('participacion_autorizada_v1',{
-    p_temporada_id:season.id,p_persona_rol_id:grantId
-  });
-  if(scopeError)throw scopeError;
-  if(key!==medicalListContextKey()||serial!==medicalListSerial)return null;
-  const ids=[...new Set((participants||[]).map(p=>p.jugador_id))];
+  const participants=[];
+  const pageSize=500;
+  for(let start=0;;start+=pageSize){
+    const response=await sb.rpc('participacion_autorizada_v1',{
+      p_temporada_id:season.id,p_persona_rol_id:grantId
+    },{count:'exact'}).order('jugador_id',{ascending:true}).range(start,start+pageSize-1);
+    if(response.error)throw response.error;
+    if(!Array.isArray(response.data))throw new Error('RRMM: participaciones incompletas');
+    if(key!==medicalListContextKey()||serial!==medicalListSerial)return null;
+    participants.push(...response.data);
+    if(response.count!==null&&response.count!==undefined){
+      if(participants.length>=response.count){
+        if(participants.length!==response.count)throw new Error('RRMM: cardinalidad de participaciones incoherente');
+        break;
+      }
+      if(!response.data.length)throw new Error('RRMM: participaciones truncadas');
+    }else if(response.data.length<pageSize)break;
+  }
+  const ids=[...new Set(participants.map(p=>p.jugador_id))];
   const {medicalRows,appointmentRows}=await fetchIndependentMedicalRelations(ids);
   if(key!==medicalListContextKey()||serial!==medicalListSerial)return null;
   // Publish one coherent result; never overwrite the shared Fichas snapshot.
-  medicalListSnapshot={key,rows:latestMedicalListItems(participants||[],medicalRows,appointmentRows)};
+  medicalListSnapshot={key,rows:latestMedicalListItems(participants,medicalRows,appointmentRows)};
   return medicalListSnapshot;
 }
 // Only the selected player's clinical details are read; no Fichas snapshot on modal open.
@@ -4300,7 +4337,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.70')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.70'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.71')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.71'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
