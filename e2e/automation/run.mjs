@@ -69,7 +69,7 @@ async function staticSuite(){
  await staticStep('ARCH-STATIC','Architecture Guardrails existentes de Yébenes','python3',['scripts/validate-architecture.py'],'CI-ORCH');
  await staticStep('BACKLOG-STATIC','Integridad de los 36 IDs del backlog','node',['--test','e2e/automation/backlog-report.test.cjs'],'DOC-CONT,CI-ORCH');
  await staticStep('PERF-STATIC','FAST Fichas y fallback legacy','node',['scripts/quality/check_perf01a_fast_default.cjs'],'PERF-01A');
- await staticStep('RRMM-STATIC','RRMM lectura paginada y guardas de preview','node',['--test','e2e/rrmm-fast-contract.test.cjs','e2e/rrmm-fast-paging.test.cjs'],'PERF-RRMM');
+ await staticStep('RRMM-STATIC','RRMM lectura completa, detalle y guardas DEMO','node',['--test','e2e/rrmm-fast-contract.test.cjs','e2e/rrmm-fast-paging.test.cjs','e2e/rrmm-fast-write-ux.test.cjs'],'PERF-RRMM');
 }
 // All database reads run inside an explicit READ ONLY transaction using a TEST-only connection.
 async function dbSuite(){

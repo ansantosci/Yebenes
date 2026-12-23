@@ -49,10 +49,43 @@ test('lectura incongruente aborta en vez de publicar datos parciales',async()=>{
  mockDb({reconocimientos_medicos:rows,citas_reconocimiento_medico:[]},{broken:true});
  await assert.rejects(()=>vm.runInContext('fetchIndependentMedicalRelations',ctx)(ids),/pagina vacia antes del final/);
 });
-test('preview solo TEST/DEVELOP y permisos, siempre desactivada sin consentimiento',()=>{
+test('TEST requires opt-in and DEMO only authorizes Club with full medical rights',()=>{
  const block=app.match(/function canUseIndependentMedicalList\(\)\{([\s\S]*?)\n\}/)?.[1];
  assert.ok(block);assert.match(block,/\['develop','test'\]/);
  assert.match(block,/YEBENES_RRMM_FAST_PREVIEW===true/);
+ assert.match(block,/env==='demo'/);
+ assert.match(block,/medicalFastLegacyContextKey!==medicalListContextKey\(\)/);
  for(const c of ['medical.read_all','medical.manage','players.read_all'])assert.ok(block.includes(c));
- assert.doesNotMatch(block,/\['develop','test','demo'\]/);
+});
+function standaloneContext(){
+ const c=vm.createContext({});
+ vm.runInContext(app.slice(start,end),c);
+ return c;
+}
+test('rechaza paginas truncadas, conteos cambiantes y totales no exactos',async()=>{
+ const c=standaloneContext(), read=vm.runInContext('readAllRrmmPages',c);
+ await assert.rejects(()=>read('citas',async()=>({data:[{id:1}],count:600,error:null})),/truncada/);
+ await assert.rejects(()=>read('citas',async(first)=>({data:Array.from({length:500},(_,i)=>i),count:first===0?550:549,error:null})),/total cambiado/);
+ await assert.rejects(()=>read('citas',async()=>({data:[],count:null,error:null})),/total exacto ausente/);
+});
+test('cancelaciones e historicos de detalle >1000 tambien se recuperan completos',async()=>{
+ const c=standaloneContext();
+ vm.runInContext(app.slice(app.indexOf('async function fetchIndependentMedicalDetail('),
+   app.indexOf('function independentMedicalDetailStillCurrent',app.indexOf('async function fetchIndependentMedicalDetail('))),c);
+ const ids=['a'];
+ const medical=Array.from({length:1040},(_,i)=>({id:`m${i}`,jugador_id:'a',fecha_reconocimiento:'2026-01-01',resultado:'superado'}));
+ const appts=Array.from({length:1004},(_,i)=>({id:`c${i}`,jugador_id:'a',fecha_hora:'2026-03-03',estado:i===0?'programada':'cancelada'}));
+ const rows={reconocimientos_medicos:medical,citas_reconocimiento_medico:appts};
+ c.can=()=>false;
+ c.sb={from(table){const state={table};return {
+  select(_cols,opts){assert.equal(opts.count,'exact');return this;},
+  eq(key,val){assert.equal(key,'jugador_id');assert.equal(val,'a');return this;},
+  order(){return this;},
+  async range(first,last){const data=rows[table];return {data:data.slice(first,last+1),count:data.length,error:null};}
+ };}};
+ const result=await vm.runInContext('fetchIndependentMedicalDetail',c)('a',{id:'a'});
+ assert.equal(result.medicals.length,1040);
+ assert.equal(result.appointments.length,1004);
+ assert.equal(result.appointments.filter(v=>v.estado==='cancelada').length,1003);
+ assert.equal(result.appointment.id,'c0');
 });

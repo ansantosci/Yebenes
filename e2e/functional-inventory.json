@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_date": "2026-12-22",
-  "source": "HEAD DEVELOP 1a7e645 (22/12/2026); actualizado incrementalmente R13 R5",
+  "source": "FULL #175 commit 7db9eeb (23/12/2026); ampliado R13 R6",
   "principle": "El estado certificado exige evidencia de ejecución real; pruebas estáticas no equivalen a E2E",
   "functions": [
     {
@@ -9,12 +9,14 @@
       "name": "Listado RRMM independiente",
       "level": "diagnostica",
       "test": "e2e/rrmm-fast-paging.test.cjs",
-      "scope": "Lectura completa 1000+, cancelaciones y guardas: pruebas locales; paridad/latencia JWT TEST programada en FULL (no observada todavia).",
-      "last_run": null,
-      "last_commit": null,
+      "scope": "FULL #175: paridad lectura Club TEST (386 jugadores), 2 casos E2E PASS diagnosticos, ~12,2x mas rapido. R13 R6 añade detalles/historicos, filtros, fallback DEMO y gate de promoción por ejecución FULL exacta; sin certificar escrituras transaccionales.",
+      "last_run": "2026-12-23T14:54:06Z",
+      "last_commit": "7db9eebc5b288979b1b0904d8bce827fc210bd13",
       "test_ids": [
         "YEB-RRM-01",
-        "YEB-RRM-02"
+        "YEB-RRM-02",
+        "YEB-RRM-03",
+        "YEB-RRM-04"
       ]
     },
     {
