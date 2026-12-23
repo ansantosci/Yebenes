@@ -1,17 +1,23 @@
 {
   "schema_version": 1,
   "baseline_date": "2026-12-22",
-  "source": "DEVELOP ZIP 20261222-152747",
+  "source": "FULL #175 commit 7db9eeb (23/12/2026); ampliado R13 R6",
   "principle": "El estado certificado exige evidencia de ejecución real; pruebas estáticas no equivalen a E2E",
   "functions": [
     {
       "id": "PERF-RRMM",
       "name": "Listado RRMM independiente",
       "level": "diagnostica",
-      "test": "e2e/rrmm-fast-contract.test.cjs",
-      "scope": "Contrato estático; equivalencia de datos y latencia reales no certificadas",
-      "last_run": null,
-      "last_commit": null
+      "test": "e2e/rrmm-fast-paging.test.cjs",
+      "scope": "FULL #175: paridad lectura Club TEST (386 jugadores), 2 casos E2E PASS diagnosticos, ~12,2x mas rapido. R13 R6 añade detalles/historicos, filtros, fallback DEMO y gate de promoción por ejecución FULL exacta; sin certificar escrituras transaccionales.",
+      "last_run": "2026-12-23T14:54:06Z",
+      "last_commit": "7db9eebc5b288979b1b0904d8bce827fc210bd13",
+      "test_ids": [
+        "YEB-RRM-01",
+        "YEB-RRM-02",
+        "YEB-RRM-03",
+        "YEB-RRM-04"
+      ]
     },
     {
       "id": "FUNC-01",
@@ -20,7 +26,13 @@
       "test": null,
       "scope": "Mejora observada; falta vincular prueba E2E y umbral de latencia",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": [
+        "YEB-CLB-01",
+        "YEB-CLB-02",
+        "YEB-CLB-13",
+        "YEB-CLB-14"
+      ]
     },
     {
       "id": "BIGBANG-EST",
@@ -29,7 +41,11 @@
       "test": "e2e/roster-sport-style-regression.test.cjs",
       "scope": "Contrato CSS automatizado; validación visual E2E pendiente",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": [
+        "YEB-CLB-05",
+        "YEB-CLB-06"
+      ]
     },
     {
       "id": "RFFM",
@@ -38,25 +54,33 @@
       "test": "e2e/roster-fixture-status.test.cjs",
       "scope": "Pruebas de estados; falta E2E en navegador",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": [
+        "YEB-CLB-10"
+      ]
     },
     {
       "id": "REL-115",
       "name": "Cambio de equipo",
       "level": "certificada_en_ejecucion_previa",
       "test": "e2e/transactional/v115-jwt-functional.test.cjs",
-      "scope": "Certificación HTTP previa según continuidad; no reejecutada en esta entrega",
+      "scope": "9/9 JWT persistentes según evidencia previa V291.115 R8; FULL #174 READ_ONLY: positivo NOT_RUN. No revalidar automáticamente.",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": []
     },
     {
       "id": "RRMM-REG",
       "name": "Reconocimientos y citas",
       "level": "sin_certificar",
       "test": null,
-      "scope": "Altas, modificaciones y cancelaciones requieren pruebas funcionales",
+      "scope": "Altas, ediciones y cancelaciones persisten sin prueba segura automatizada; no declararlas PASS.",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": [
+        "YEB-PEN-07",
+        "YEB-PEN-08"
+      ]
     },
     {
       "id": "SEC-NOTIF-B",
@@ -65,7 +89,8 @@
       "test": null,
       "scope": "Cron operativo no certifica efectos",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": []
     },
     {
       "id": "AUTH-PROFILES",
@@ -74,7 +99,13 @@
       "test": null,
       "scope": "Cobertura parcial",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": [
+        "YEB-MUL-01",
+        "YEB-MUL-02",
+        "YEB-MUL-03",
+        "YEB-MUL-04"
+      ]
     },
     {
       "id": "MAYORIA-EDAD",
@@ -83,7 +114,8 @@
       "test": null,
       "scope": "Pendiente E2E",
       "last_run": null,
-      "last_commit": null
+      "last_commit": null,
+      "test_ids": []
     }
   ]
 }

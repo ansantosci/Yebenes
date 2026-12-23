@@ -69,6 +69,7 @@ async function staticSuite(){
  await staticStep('ARCH-STATIC','Architecture Guardrails existentes de Yébenes','python3',['scripts/validate-architecture.py'],'CI-ORCH');
  await staticStep('BACKLOG-STATIC','Integridad de los 36 IDs del backlog','node',['--test','e2e/automation/backlog-report.test.cjs'],'DOC-CONT,CI-ORCH');
  await staticStep('PERF-STATIC','FAST Fichas y fallback legacy','node',['scripts/quality/check_perf01a_fast_default.cjs'],'PERF-01A');
+ await staticStep('RRMM-STATIC','RRMM lectura completa, detalle y guardas DEMO','node',['--test','e2e/rrmm-fast-contract.test.cjs','e2e/rrmm-fast-paging.test.cjs','e2e/rrmm-fast-write-ux.test.cjs'],'PERF-RRMM');
 }
 // All database reads run inside an explicit READ ONLY transaction using a TEST-only connection.
 async function dbSuite(){
@@ -271,7 +272,7 @@ function report(){
  // The certified gate is deliberately narrower than total functional coverage.
  // Playwright and Cron run-history checks are diagnostic until their evidence semantics are certified.
  // DB-DAILY and DB-MINUTE status DIAGNOSTICO must not fail the certified gate.
- const certifiedIds=new Set(['SRC-01','SRC-02','RPC-STATIC','DAILY-STATIC','NOTIF-STATIC','ARCH-STATIC','PERF-STATIC','DB-RPC','DB-JOBS','JWT-TEST']);
+ const certifiedIds=new Set(['SRC-01','SRC-02','RPC-STATIC','DAILY-STATIC','NOTIF-STATIC','ARCH-STATIC','PERF-STATIC','RRMM-STATIC','DB-RPC','DB-JOBS','JWT-TEST']);
  const certified=results.filter(x=>certifiedIds.has(x.id));
  const certifiedProblems=certified.filter(x=>!['PASS REAL','PASS ESTATICO'].includes(x.status));
  const runnerProblems=results.filter(x=>x.id==='RUNNER'&&x.status==='FALLA');
@@ -303,6 +304,7 @@ function report(){
  body{margin:0;background:#f3f6fa;color:#182a47;font:15px/1.48 system-ui,Arial,sans-serif}.top{background:#122c58;color:white;padding:28px 5vw;border-bottom:5px solid #e8ba33}.top h1{font-size:clamp(23px,3vw,34px);margin:0}.top p{margin:6px 0}.container{max-width:1450px;margin:26px auto;padding:0 25px}.counts{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.metric{border:1px solid #dfe5ec;background:white;padding:16px;min-width:132px;border-radius:12px}.metric b{display:block;font-size:27px}.metric small{font-weight:600} .notice{background:#fff8e4;border-left:5px solid #d9a41c;padding:15px 20px;margin:22px 0}table{border-collapse:collapse;width:100%;background:white;box-shadow:0 2px 8px #0000000d}td,th{padding:10px 12px;border-bottom:1px solid #e8edf2;text-align:left;vertical-align:top}th{background:#e2ebf7;position:sticky;top:0}td:nth-child(3){font-weight:800;white-space:nowrap}tr:hover{background:#f8fafc}footer{margin:30px 0;color:#586376}code{white-space:nowrap}.scroll{overflow-x:auto;border-radius:10px}</style></head><body><header class="top"><h1>C.D. Los Yébenes - Regresión automática</h1><p>${esc(iso)} · ${esc(data.environment)} · ${esc(overall)}</p><p>Vinculación a continuidad V291.101 · Sin operaciones de negocio mutantes</p></header><main class="container"><section class="counts">${badges}</section><p class="notice"><strong>Gate certificado: ${esc(gate.status)}.</strong> Fallos diagnósticos: ${diagnosticFailures.length}. Pendientes/no ejecutados: ${incomplete.length}. <br><strong>Alcance:</strong> PASS ESTATICO, lectura de catálogo y diagnóstico Cron son niveles distintos. No afirmar certificación E2E de cambios de equipo, mayorías de edad ni notificaciones sin pruebas funcionales con efectos verificados.</p><div class="scroll"><table><thead><tr><th>Prueba</th><th>Área</th><th>Estado</th><th>Objeto</th><th>ID backlog</th><th>Evidencia y límite</th></tr></thead><tbody>${results.map(r=>`<tr><td><code>${esc(r.id)}</code></td><td>${esc(r.domain)}</td><td>${esc(r.status)}</td><td>${esc(r.summary)}</td><td>${esc(r.backlog)}</td><td>${esc(r.evidence)}</td></tr>`).join('')}</tbody></table></div><footer>Informe local generado por e2e/automation/run.mjs. Ver Playwright report y matriz para casos individuales. No incluye credenciales.</footer></main></body></html>`;
  fs.writeFileSync(path.join(reportDir,'index.html'),html);
  try{execFileSync('node',['e2e/automation/backlog-report.mjs'],{cwd:root,stdio:'inherit',timeout:15000})}catch(err){console.error('Backlog report failed:',redact(err.message));process.exitCode=1;}
+ try{execFileSync('node',['e2e/scripts/inventory-report.cjs'],{cwd:root,stdio:'inherit',timeout:15000})}catch(err){console.error('Inventory report failed:',redact(err.message));process.exitCode=1;}
 
  if(env.GITHUB_STEP_SUMMARY){fs.appendFileSync(env.GITHUB_STEP_SUMMARY,`\n## Yébenes · ${overall}\n\n${Object.entries(count).map(([k,v])=>`- ${k}: ${v}`).join('\n')}\n\nArtefacto: yebenes-regresion-informe.\n`)}
  console.log('\n'+'INFORME: '+path.join(reportDir,'index.html'));

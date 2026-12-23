@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.70';
+const APP_VERSION='96.6.72';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.70',
+  logo_url:'assets/club-shield.png?v=96.6.72',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -577,6 +577,7 @@ let remoteMedicalAppointments=[];
 let remoteMedicalRows=[];
 // PERF-01A: independent, context-scoped RRMM list. No persisted business cache.
 let medicalListSnapshot=null,medicalListInFlight=null,medicalListSerial=0,medicalRenderSerial=0;
+let medicalFastLegacyContextKey=null; // DEMO: session-scoped automatic fallback on failed fast reads.
 // PERF-01A: selected RRMM detail is ephemeral and scoped to the current identity and view.
 let medicalDetailSerial=0,independentMedicalDetailTarget=null;
 const PENDING_SIGNUP_KEY='yebenes-pending-signup-v1';
@@ -2776,7 +2777,13 @@ function medicalGuidance(m,expiry){if(m?.key==='ok')return `Válido hasta ${fmt(
 // PERF-01A V96.6.44: Club-only medical list, using backend 111 and minimal RLS reads.
 // Assigned-scope coaches keep the legacy route until the approved aptitud-only RPC exists.
 function canUseIndependentMedicalList(){
-  return window.YEBENES_ENVIRONMENT==='develop'&&window.YEBENES_RRMM_FAST_PREVIEW===true&&
+  const env=String(window.YEBENES_ENVIRONMENT||'').toLowerCase();
+  const preview=['develop','test'].includes(env)&&window.YEBENES_RRMM_FAST_PREVIEW===true;
+  // In DEMO the validated read-only list is the default for Club; a failed fast
+  // read falls back to the existing list for this identity/season (no retry loop).
+  const approved=env==='demo'||preview;
+  return approved&&window.YEBENES_RRMM_LEGACY_ONLY!==true&&
+    medicalFastLegacyContextKey!==medicalListContextKey()&&
     currentRole==='club'&&currentUser?.source==='supabase'&&!!activeProfileForRole()?.grantId&&
     can('players.read_all')&&can('medical.read_all')&&can('medical.manage');
 }
@@ -2807,57 +2814,105 @@ function loadIndependentMedicalList(){
   promise.finally(()=>{if(medicalListInFlight?.promise===promise)medicalListInFlight=null}).catch(()=>{});
   return promise;
 }
+// A single PostgREST response is capped by the server's max-rows setting.
+// This common reader validates exact counts on EVERY page and refuses partial data.
+// The factory creates a new query every time; both RPCs and tables use this reader.
+const RRMM_PAGE_SIZE=500;
+function validateRrmmPage(response,label,expected,totalSoFar){
+  if(response.error)throw response.error;
+  if(!Array.isArray(response.data))throw new Error('RRMM: lectura incompleta de '+label);
+  const count=response.count;
+  if(!Number.isSafeInteger(count)||count<0)throw new Error('RRMM: total exacto ausente de '+label);
+  if(expected!==null&&count!==expected)throw new Error('RRMM: total cambiado durante lectura de '+label);
+  const remaining=count-totalSoFar;
+  if(remaining<0||response.data.length>remaining)throw new Error('RRMM: cardinalidad incoherente en '+label);
+  if(response.data.length!==Math.min(RRMM_PAGE_SIZE,remaining))
+    throw new Error('RRMM: pagina vacia antes del final o truncada en '+label);
+  return count;
+}
+async function readAllRrmmPages(label,makeQuery,isCurrent=()=>true){
+  const rows=[];
+  let expected=null;
+  for(let start=0;;start+=RRMM_PAGE_SIZE){
+    const response=await makeQuery(start,start+RRMM_PAGE_SIZE-1);
+    if(!isCurrent())return null;
+    expected=validateRrmmPage(response,label,expected,rows.length);
+    rows.push(...response.data);
+    if(rows.length===expected)return rows;
+    if(start>200000)throw new Error('RRMM: limite de seguridad superado para '+label);
+  }
+}
+async function readCompleteMedicalRelation(table,columns,ids,dateColumn){
+  const chunkSize=80;
+  const chunks=[];
+  for(let offset=0;offset<ids.length;offset+=chunkSize)chunks.push(ids.slice(offset,offset+chunkSize));
+  const results=await Promise.all(chunks.map(chunk=>readAllRrmmPages(table,(first,last)=>
+    sb.from(table).select(columns,{count:'exact'}).in('jugador_id',chunk)
+      .order(dateColumn,{ascending:false}).order('id',{ascending:false}).range(first,last))));
+  return results.flat();
+}
 async function fetchIndependentMedicalRelations(ids){
   if(!ids.length)return {medicalRows:[],appointmentRows:[]};
-  const [medicalRes,appointmentRes]=await Promise.all([
-    sb.from('reconocimientos_medicos')
-      .select('jugador_id,fecha_reconocimiento,fecha_valido_hasta,resultado')
-      .in('jugador_id',ids).order('fecha_reconocimiento',{ascending:false}),
-    sb.from('citas_reconocimiento_medico')
-      .select('id,jugador_id,fecha_hora,lugar,estado')
-      .in('jugador_id',ids).order('fecha_hora',{ascending:false})
+  const [medicalRows,appointmentRows]=await Promise.all([
+    readCompleteMedicalRelation('reconocimientos_medicos',
+      'id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,resultado',ids,'fecha_reconocimiento'),
+    readCompleteMedicalRelation('citas_reconocimiento_medico',
+      'id,jugador_id,fecha_hora,lugar,estado',ids,'fecha_hora')
   ]);
-  if(medicalRes.error)throw medicalRes.error;
-  if(appointmentRes.error)throw appointmentRes.error;
-  return {medicalRows:medicalRes.data||[],appointmentRows:appointmentRes.data||[]};
+  return {medicalRows,appointmentRows};
 }
 async function loadIndependentMedicalListSnapshot(key,serial){
   const season=dbActiveSeason(),grantId=activeProfileForRole()?.grantId;
   if(!sb||!season||!grantId||!canUseIndependentMedicalList())return null;
-  const {data:participants,error:scopeError}=await sb.rpc('participacion_autorizada_v1',{
-    p_temporada_id:season.id,p_persona_rol_id:grantId
-  });
-  if(scopeError)throw scopeError;
-  if(key!==medicalListContextKey()||serial!==medicalListSerial)return null;
-  const ids=[...new Set((participants||[]).map(p=>p.jugador_id))];
+  const isCurrent=()=>key===medicalListContextKey()&&serial===medicalListSerial&&canUseIndependentMedicalList();
+  const participants=await readAllRrmmPages('participacion_autorizada_v1',(first,last)=>
+    sb.rpc('participacion_autorizada_v1',{
+      p_temporada_id:season.id,p_persona_rol_id:grantId
+    },{count:'exact'}).order('jugador_id',{ascending:true}).range(first,last),isCurrent);
+  if(!participants||!isCurrent())return null;
+  const ids=[...new Set(participants.map(p=>p.jugador_id))];
   const {medicalRows,appointmentRows}=await fetchIndependentMedicalRelations(ids);
-  if(key!==medicalListContextKey()||serial!==medicalListSerial)return null;
+  if(!isCurrent())return null;
   // Publish one coherent result; never overwrite the shared Fichas snapshot.
-  medicalListSnapshot={key,rows:latestMedicalListItems(participants||[],medicalRows,appointmentRows)};
+  medicalListSnapshot={key,rows:latestMedicalListItems(participants,medicalRows,appointmentRows)};
   return medicalListSnapshot;
 }
 // Only the selected player's clinical details are read; no Fichas snapshot on modal open.
 async function fetchIndependentMedicalDetail(id,base){
-  const [recognitions,appointments]=await Promise.all([
-    sb.from('reconocimientos_medicos')
-      .select('id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,resultado,centro_medico')
-      .eq('jugador_id',id).order('fecha_reconocimiento',{ascending:false}),
-    sb.from('citas_reconocimiento_medico')
-      .select('id,jugador_id,fecha_hora,lugar,direccion,indicaciones,estado')
-      .eq('jugador_id',id).order('fecha_hora',{ascending:false})
+  // Detailed histories use the same total-exact pagination as the list. This
+  // includes canceled/no-show appointments and >1000 historical episodes.
+  const [medicals,allAppointments]=await Promise.all([
+    readAllRrmmPages('detalle reconocimientos',(first,last)=>sb.from('reconocimientos_medicos')
+      .select('id,jugador_id,fecha_reconocimiento,fecha_valido_hasta,fecha_validacion_rffm,resultado,centro_medico',{count:'exact'})
+      .eq('jugador_id',id).order('fecha_reconocimiento',{ascending:false}).order('id',{ascending:false}).range(first,last)),
+    readAllRrmmPages('detalle citas',(first,last)=>sb.from('citas_reconocimiento_medico')
+      .select('id,jugador_id,fecha_hora,lugar,direccion,indicaciones,estado',{count:'exact'})
+      .eq('jugador_id',id).order('fecha_hora',{ascending:false}).order('id',{ascending:false}).range(first,last))
   ]);
-  if(recognitions.error)throw recognitions.error;
-  if(appointments.error)throw appointments.error;
-  const medicals=recognitions.data||[],allAppointments=appointments.data||[];
   const appointment=allAppointments.find(a=>a.estado==='programada')||null;
   let appointmentNotifications=[];
   if(appointment&&can('medical.manage')){
-    const response=await sb.from('notificaciones_salida')
-      .select('id,cita_id,estado').eq('cita_id',appointment.id).order('created_at',{ascending:false});
-    if(!response.error)appointmentNotifications=response.data||[];
+    try{
+      appointmentNotifications=await readAllRrmmPages('avisos cita',(first,last)=>sb.from('notificaciones_salida')
+        .select('id,cita_id,estado',{count:'exact'}).eq('cita_id',appointment.id)
+        .order('created_at',{ascending:false}).order('id',{ascending:false}).range(first,last));
+    }catch(err){console.warn('RRMM: avisos de cita no disponibles',err)}
   }
   return {...base,medical:medicals[0]||null,medicals,appointment,
     appointments:allAppointments,appointmentNotifications};
+}
+async function recoverMedicalDetailFastToLegacy(key,id){
+  if(window.YEBENES_ENVIRONMENT!=='demo')return false;
+  medicalFastLegacyContextKey=key;
+  medicalListSerial++;medicalListInFlight=null;medicalListSnapshot=null;
+  try{
+    await loadRemoteClubData();
+    await renderRemoteMedical({refresh:false});
+    const fallback=remoteClubPlayers.find(v=>v.active&&v.id===id);
+    if(!fallback)return false;
+    showRemoteMedicalPlayerDetail(fallback);
+    return true;
+  }catch(err){console.error('RRMM: fallo tambien en lectura legacy',err);return false;}
 }
 function independentMedicalDetailStillCurrent(key,serial,row){
   return key===medicalListContextKey()&&serial===medicalDetailSerial&&
@@ -2887,7 +2942,8 @@ async function openIndependentMedicalDetail(id,{refreshExisting=false}={}){
   }catch(err){
     if(!independentMedicalDetailStillCurrent(key,serial,row))return;
     console.error('Detalle RRMM Supabase',err);
-    alert(`No se pudo abrir la ficha médica: ${err.message||err}`);
+    if(await recoverMedicalDetailFastToLegacy(key,id))return;
+    alert('No se pudo abrir la ficha médica. Cierra la pantalla y vuelve a intentarlo.');
   }finally{
     loadingLabel?.remove();row?.removeAttribute('aria-busy');
   }
@@ -2947,7 +3003,14 @@ async function renderIndependentMedical(options={}){
   }catch(err){
     if(key!==medicalListContextKey()||renderSerial!==medicalRenderSerial||!canUseIndependentMedicalList())return;
     console.error('Carga RRMM independiente Supabase',err);
-    $('#medicalTable').innerHTML=`<tr><td colspan="6">No se pudieron cargar los reconocimientos: ${esc(err.message||err)}</td></tr>`;
+    if(window.YEBENES_ENVIRONMENT==='demo'){
+      medicalFastLegacyContextKey=key;
+      medicalListSerial++;medicalListInFlight=null;medicalListSnapshot=null;
+      // Safe rollback in the same visit: the authorized legacy reader remains in use.
+      await renderRemoteMedical({refresh:true});
+      return;
+    }
+    $('#medicalTable').innerHTML='<tr><td colspan="6">No se pudieron cargar los reconocimientos. Vuelve a intentarlo.</td></tr>';
   }
 }
 async function renderRemoteMedical(options={}){
@@ -3144,6 +3207,12 @@ async function refreshRemoteMedicalContext(){
   if(selectedMedicalContext==='coach'&&selectedMedicalCoachId)return openRemoteCoachMedical(selectedMedicalCoachId);
   if(selectedMedicalPlayerId)return openRemoteMedical(selectedMedicalPlayerId);
 }
+function medicalWriteRefreshWarning(action,err){
+  // The backend already committed; never invite a second RPC on refresh failure.
+  console.warn('RRMM: '+action+' confirmed but refresh failed',err);
+  medicalListSnapshot=null;
+  alert(action+' confirmada en el servidor, pero no se pudo actualizar la pantalla. Cierra y vuelve a abrir RRMM antes de actuar de nuevo.');
+}
 async function saveRemoteMedicalAppointment(){
   if(!can('medical.manage'))return;
   const button=$('#saveMedicalAppointment');
@@ -3153,15 +3222,18 @@ async function saveRemoteMedicalAppointment(){
   if(!dt||!place){alert('Indica fecha/hora y lugar de la cita.');return}
   const previousText=button?.textContent||'Guardar y preparar aviso';
   if(button){button.disabled=true;button.textContent='Guardando cita…';button.setAttribute('aria-busy','true')}
+  let confirmed=false;
   try{
     const v=currentRemoteMedicalTarget(),ap=v?.appointment;
     const reprogram=!!(ap&&editingMedicalAppointment&&appointmentIsPast(ap));const fn=ap&&editingMedicalAppointment&&!reprogram?'modificar_cita_rrmm':'programar_cita_rrmm_persona';
     const args=fn==='modificar_cita_rrmm'?{p_cita_id:ap.id,p_fecha_hora:new Date(dt).toISOString(),p_lugar:place,p_direccion:address||null,p_indicaciones:notes||null}:{p_persona_id:selectedMedicalPersonId,p_fecha_hora:new Date(dt).toISOString(),p_lugar:place,p_direccion:address||null,p_indicaciones:notes||null};
     const {error}=await sb.rpc(fn,args);if(error)throw error;
-    alert('Cita guardada. Los avisos aplicables se procesarán automáticamente.');
+    confirmed=true;
     await refreshRemoteMedicalContext();await renderRemoteFamily?.();
+    alert('Cita guardada. Los avisos aplicables se procesarán automáticamente.');
   }catch(err){
-    alert(`No se ha podido guardar la cita: ${err.message||err}`)
+    if(confirmed)medicalWriteRefreshWarning('Cita guardada',err);
+    else alert(`No se ha podido guardar la cita: ${err.message||err}`);
   }finally{
     const b=$('#saveMedicalAppointment');
     if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Guardando cita…')b.textContent=previousText}
@@ -3172,8 +3244,21 @@ async function cancelRemoteMedicalAppointment(){
   const button=$('#cancelMedicalAppointment');if(button?.disabled)return;
   const v=currentRemoteMedicalTarget(),ap=v?.appointment;if(!ap)return;const noShow=ap.estado==='programada'&&appointmentIsPast(ap);if(!confirm(noShow?'¿Marcar que no asistió a esta cita? Se conservará en el histórico.':'¿Cancelar esta cita? Se conservará en el histórico y se preparará un aviso de cancelación.'))return;
   const previousText=button?.textContent||'Cancelar cita';if(button){button.disabled=true;button.textContent='Cancelando…';button.setAttribute('aria-busy','true')}
-  try{const {error}=await sb.rpc(noShow?'marcar_no_asiste_cita_rrmm':'cancelar_cita_rrmm',{p_cita_id:ap.id});if(error)throw error;await refreshRemoteMedicalContext();await renderRemoteFamily?.()}catch(err){alert(`No se ha podido cancelar la cita: ${err.message||err}`)}finally{const b=$('#cancelMedicalAppointment');if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Cancelando…')b.textContent=previousText}}
+  let confirmed=false;
+  try{
+    const {error}=await sb.rpc(noShow?'marcar_no_asiste_cita_rrmm':'cancelar_cita_rrmm',{p_cita_id:ap.id});
+    if(error)throw error;
+    confirmed=true;
+    await refreshRemoteMedicalContext();await renderRemoteFamily?.();
+  }catch(err){
+    if(confirmed)medicalWriteRefreshWarning('Cancelación de cita',err);
+    else alert(`No se ha podido cancelar la cita: ${err.message||err}`);
+  }finally{
+    const b=$('#cancelMedicalAppointment');
+    if(b){b.disabled=false;b.removeAttribute('aria-busy');if(b.textContent==='Cancelando…')b.textContent=previousText}
+  }
 }
+
 async function refreshRemoteMedicalAfterWrite(){
   const t0=performance.now();
   const id=selectedMedicalPlayerId;
@@ -4300,7 +4385,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.70')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.70'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.72')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.72'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
