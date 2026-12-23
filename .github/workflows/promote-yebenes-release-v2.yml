@@ -203,6 +203,7 @@ jobs:
   promote_demo:
     permissions:
       contents: write
+      actions: read
     name: Promote TEST to DEMO
     needs: [analyze, frontend_only_delta, promote_test, architecture_test]
     if: >-
@@ -236,6 +237,29 @@ jobs:
           fi
           case "$ANALYZED_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe TEST -> DEMO relation: $ANALYZED_STATUS"; exit 3;; esac
       - run: bash scripts/release/validate-frontend-version.sh origin/main origin/test
+      - name: Require exact R13 R6 FULL RRMM evidence before DEMO promotion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # TEST and DEVELOP must be the same application tree, not simply
+          # two individually green branches or a historical FULL artifact.
+          [ "$(git rev-parse origin/test^{tree})" = "$(git rev-parse origin/develop^{tree})" ] || {
+            echo '::error::TEST tree differs from DEVELOP: no DEMO promotion.'; exit 40;
+          }
+          sha="$(git rev-parse origin/develop)"
+          version="$(node -p "require('./version.json').version")"
+          run_id="$(gh api "repos/${GH_REPOSITORY}/actions/workflows/develop-frontend-preview.yml/runs?head_sha=${sha}&per_page=30" --jq '[.workflow_runs[] | select(.conclusion=="success")] | .[0].id // empty')"
+          [ -n "$run_id" ] || { echo '::error::No successful FULL DEVELOP run for exact SHA.'; exit 41; }
+          name="$(gh api "repos/${GH_REPOSITORY}/actions/runs/${run_id}/artifacts" --jq '[.artifacts[] | select(.name | startswith("yebenes-regresion-informe-"))] | .[0].name // empty')"
+          [ -n "$name" ] || { echo '::error::No retained FULL regression artifact for exact SHA.'; exit 42; }
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          gh run download "$run_id" --repo "$GH_REPOSITORY" --name "$name" --dir "$temp"
+          node scripts/release/rrmm-demo-evidence.cjs "$temp" "$sha" "$version"
+          echo 'RRMM: FULL exact-SHA and four TEST browser diagnostics PASS.' >> "$GITHUB_STEP_SUMMARY"
       - run: bash scripts/release/promote-branch.sh test main
       - name: Verify DEMO content alignment
         run: |

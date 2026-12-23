@@ -1983,3 +1983,17 @@ La raiz del repositorio debe conservar un unico `README.md`. Los README tecnicos
 ### PERF-01A — FAST por defecto (candidata 18/12/2026)
 
 La lista de Fichas usa el cargador FAST de forma predeterminada en DEVELOP, TEST y DEMO para perfiles Supabase de Club/Administrador con concesión activa y todas las capacidades requeridas (`players.read_all`, `players.manage`, `medical.read_all`, `economy.read_all`). El parámetro `?fichas_fast=1` deja de ser necesario. Los perfiles sin ese conjunto de capacidades conservan temporalmente su ruta de carga anterior; no se amplían permisos. RRMM FAST es independiente y no se modifica. Validar funcionalmente en TEST antes de promocionar a DEMO.
+
+### V96.6.71 · PERF-RRMM R13 R5 — lector paginado y paridad autenticada (22/12/2026)
+
+- El lector ligero de RRMM pagina las participaciones autorizadas de la temporada y los reconocimientos/citas por grupos de 80 jugadores; exige cardinalidad completa y aborta ante truncamiento. No altera SQL, Edge, permisos ni datos.
+- El preview RRMM se puede habilitar explícitamente en DEVELOP y TEST con `window.YEBENES_RRMM_FAST_PREVIEW=true`. Sigue apagado por defecto y nunca puede activarse en DEMO. Solo Club con concesión y capacidades completas. Entrenador/Familia siguen sin acceso a esa ruta.
+- En FULL, Playwright ejecuta `YEB-RRM-01/02` como diagnósticos autenticados sobre TEST: compara listados, estados médicos, citas, historial y un detalle, mide dos cargas por ruta y no hace escrituras. La diferencia se considera fallo diagnóstico; la ruta no se promueve a predeterminada hasta paridad y tiempos reales.
+- `e2e/scripts/inventory-report.cjs` genera en el artefacto existente `INVENTARIO_FUNCIONAL.md` e `inventario-funcional-ejecucion.json`, con identificadores de pruebas, resultado, última ejecución y evidencias; no convierte pruebas estáticas en certificación E2E ni reescribe los 36 IDs de backlog.
+- Las pruebas locales `rrmm-fast-paging.test.cjs` comprueban cargas superiores a 1.000 filas, paginación completa, error de truncamiento y guardas. El FULL de este commit es READ_ONLY; NO ejecuta RESET ni escrituras.
+
+
+### R13 R6 / 96.6.72: RRMM Fast preparado para DEMO
+- En DEVELOP/TEST se habilita solo con `window.YEBENES_RRMM_FAST_PREVIEW=true` y rol Club autorizado. En DEMO, tras promoción certificada, es la ruta de lectura por defecto para Club con `players.read_all`, `medical.read_all` y `medical.manage`; otros roles conservan su ruta previa.
+- Ante un fallo de lectura FAST en DEMO, vuelta a la ruta legacy para ese contexto de sesión; `window.YEBENES_RRMM_LEGACY_ONLY=true` permite diagnóstico local. Sin cambios SQL, Edge ni RPC de escritura.
+- Promoción TEST → DEMO bloqueada si el árbol no coincide con DEVELOP o no existe FULL exitoso del mismo SHA con cuatro E2E RRMM reales y gate certificado PASS. Ver `docs/quality/PERF-RRMM-R13R6.md`.
