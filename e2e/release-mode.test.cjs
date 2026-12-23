@@ -13,7 +13,7 @@ const path=require('node:path');
 const {changed}=require('../scripts/ci/release-mode.cjs');
 test('R13 R6 request is FULL read-only and uniquely identified',()=>{
  const request=parse(fs.readFileSync(path.join(__dirname,'certification-request.json'),'utf8'));
- assert.equal(request.request_id,'R13R6-FULL-RRMM-DEMO-GATE-READONLY-20261223');
+ assert.equal(request.request_id,'R13R6-FULL-RRMM-04-BASELINE-FIX-20261223');
  assert.equal(request.persistent_test_s,false);
  assert.equal(request.confirmation,'');
 });

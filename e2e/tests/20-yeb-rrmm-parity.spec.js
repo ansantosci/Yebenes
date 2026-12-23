@@ -123,12 +123,18 @@ test.describe('PERF-RRMM · paridad y latencia autenticadas en TEST',()=>{
     await loginAs(page,'club');
     await openView(page,'medicalView');
     const result=await page.evaluate(async()=>{
-      window.YEBENES_RRMM_FAST_PREVIEW=true;
+      // Establish the legacy reference explicitly. RRM-03 can run independently
+      // and Playwright tests must never depend on the previous test's page state.
+      window.YEBENES_RRMM_FAST_PREVIEW=false;
       try{
+        await renderRemoteMedical({refresh:true});
+        const baseline=new Map(remoteClubPlayers.filter(v=>v.active).map(v=>[v.id,v]));
+        if(!baseline.size)return {status:'NO_LEGACY_BASELINE',baselineCount:0};
+        window.YEBENES_RRMM_FAST_PREVIEW=true;
+        if(!canUseIndependentMedicalList())return {status:'PREVIEW_NOT_ALLOWED'};
         await renderRemoteMedical({refresh:true});
         const snapshot=medicalListSnapshot;
         if(!snapshot?.rows?.length)return {status:'NO_SNAPSHOT'};
-        const baseline=new Map(remoteClubPlayers.filter(v=>v.active).map(v=>[v.id,v]));
         const candidates=snapshot.rows.filter(v=>v.active&&baseline.has(v.id));
         const distinct=[],chosen=new Set();
         const add=(predicate)=>{
@@ -152,7 +158,7 @@ test.describe('PERF-RRMM · paridad y latencia autenticadas en TEST',()=>{
             if(JSON.stringify(sortIds(a))!==JSON.stringify(sortIds(b)))mismatches++;
           }
         }
-        return {status:'TEST_READ_ONLY',compared,canceledBaseline,canceledDetail,mismatches};
+        return {status:'TEST_READ_ONLY',baselineCount:baseline.size,fastCount:snapshot.rows.filter(v=>v.active).length,compared,canceledBaseline,canceledDetail,mismatches};
       }finally{window.YEBENES_RRMM_FAST_PREVIEW=false}
     });
     await info.attach('rrmm-historicos-muestra-sin-identificadores',{
