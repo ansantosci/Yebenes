@@ -122,14 +122,15 @@
       "name": "Notas y posiciones del entrenador por temporada",
       "level": "sin_certificar",
       "test": "e2e/coach-player-contract.test.cjs",
-      "scope": "Migracion 117 + RPC backend + agrupacion Coach/Estructura. Tests de contrato/VM y E2E lectura preparados; escrituras solo TEST-S con opt-in y RESET, sin evidencia remota. NO CERTIFICADO.",
+      "scope": "CP-01/02 lectura y permisos PASS en FULL #182; CP-03/04 escrituras TEST-S y RESET PASS en workflow #5; FULL #187 PASS para 96.6.74. UX 96.6.75: contratos locales PASS, CP-05 E2E autenticada pendiente. No certificar la UX por pruebas estaticas.",
       "last_run": null,
       "last_commit": null,
       "test_ids": [
         "YEB-CP-01",
         "YEB-CP-02",
         "YEB-CP-03",
-        "YEB-CP-04"
+        "YEB-CP-04",
+        "YEB-CP-05"
       ]
     }
   ]

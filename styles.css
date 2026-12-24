@@ -1672,3 +1672,20 @@ button.ghost.small:hover{background:#f0f7fb}
 .coach-player-history-row small{color:#626f7b}
 .coach-player-history-row p{margin:4px 0;white-space:pre-wrap}
 @media(max-width:680px){.coach-player-tracking{padding:10px 14px 20px}}
+
+/* COACH-PLAYER UX 96.6.75: separate accessible tabs and stable input controls. */
+.coach-player-tabs{display:flex;gap:8px;margin:18px 0 16px;border-bottom:1px solid #dfe5ec}
+.coach-player-tab{border:0;border-bottom:3px solid transparent;background:transparent;color:#526174;padding:11px 16px;font-weight:700;cursor:pointer;border-radius:8px 8px 0 0}
+.coach-player-tab.is-active{color:#093d5c;border-bottom-color:#b90835;background:#f3f6fa}
+.coach-player-tab:focus-visible,.coach-player-position-choice:focus-within{outline:2px solid #126ba2;outline-offset:2px}
+.coach-player-tracking [data-coach-player-panel][hidden]{display:none!important}
+.coach-player-position-options fieldset{background:#fbfcfe;min-width:0}
+.coach-player-position-options .coach-player-position-choice{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid transparent;border-radius:8px;cursor:pointer;min-height:38px;transition:background .12s,border-color .12s}
+.coach-player-position-options .coach-player-position-choice:hover{background:#eef3f8}
+.coach-player-position-options .coach-player-position-choice:has(input:checked){background:#e8f2fa;border-color:#aacde5;color:#103e5d;font-weight:650}
+.coach-player-position-options .coach-player-position-choice input{accent-color:#096da7;margin:0;width:17px;height:17px}
+.coach-player-primary-label{display:block;font-weight:650;margin:14px 0 7px}
+#coachPlayerPrimary{display:block;width:min(100%,340px);min-width:0;height:44px;box-sizing:border-box;padding:8px 12px;border:1px solid #b9c5d0;border-radius:8px;background:#fff;font:inherit}
+#coachPlayerNote{display:block;width:100%;height:140px;min-height:140px;max-height:140px;resize:none;overflow-y:auto;box-sizing:border-box;padding:12px;border:1px solid #b9c5d0;border-radius:9px;font:inherit;line-height:1.45}
+#coachPlayerNoteForm label{display:block;margin-bottom:8px;font-weight:650}
+@media(max-width:520px){.coach-player-tab{flex:1;padding:10px 6px;font-size:13px}.coach-player-position-options{grid-template-columns:1fr}}
