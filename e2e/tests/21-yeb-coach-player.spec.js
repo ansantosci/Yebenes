@@ -57,6 +57,7 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     test.setTimeout(120000);
     await loginAs(page,'coach');
     await openView(page,'rostersView');
+    await expect(page.locator('#coachRosterTabContent .roster-track-player').first()).toBeVisible({timeout:30000});
     const result=await page.evaluate(async(testPlayerId)=>{
       if(window.YEBENES_ENVIRONMENT!=='test'||window.YEBENES_CONFIG?.name!=='TEST')return {status:'DENIED_TARGET'};
       const p_temporada_id=dbActiveSeason()?.id,p_equipo_id=coachRosterSelectedTeam;
@@ -96,18 +97,26 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     info.skip(!persistentApproved,'TEST-S: requiere opt-in, UUID inventariado y RESET autorizado');
     await loginAs(page,'coach');
     await openView(page,'rostersView');
+    await expect(page.locator('#coachRosterTabContent .roster-track-player').first()).toBeVisible({timeout:30000});
     const result=await page.evaluate(async(testPlayerId)=>{
       if(window.YEBENES_ENVIRONMENT!=='test')return {status:'DENIED_TARGET'};
       const p_temporada_id=dbActiveSeason()?.id,p_equipo_id=coachRosterSelectedTeam;
       const roster=await rosterAuthorizedPlayers();
       const p_jugador_id=roster.find(r=>r.id===testPlayerId&&r.active&&r.assignment?.equipo_id===p_equipo_id)?.id;
       if(!p_jugador_id)return {status:'NO_SYNTHETIC_ROSTER'};
+      const before=await sb.rpc('seguimiento_jugador_v1',{p_jugador_id,p_temporada_id,p_equipo_id});
+      if(before.error)return {status:'PRE_READ_FAILED'};
       const bad=await sb.rpc('guardar_posiciones_seguimiento_v1',{
         p_jugador_id,p_temporada_id,p_equipo_id,p_opciones:['central_d'],p_predominante:'falso_nueve'});
-      return {status:'CHECKED',rejected:!!bad.error,code:bad.error?.code};
+      const after=await sb.rpc('seguimiento_jugador_v1',{p_jugador_id,p_temporada_id,p_equipo_id});
+      if(after.error)return {status:'POST_READ_FAILED'};
+      const positions=items=>JSON.stringify(items.map(x=>({id:x.id,predominante:x.predominante,opciones:x.opciones,desde:x.desde,hasta:x.hasta})));
+      return {status:'CHECKED',rejected:!!bad.error,code:bad.error?.code,unchanged:positions(before.data.posiciones)===positions(after.data.posiciones),notesUnchanged:before.data.notas.length===after.data.notas.length};
     },testSPlayerId);
     expect(result.status).toBe('CHECKED');
     expect(result.rejected).toBe(true);
     expect(result.code).toBe('22023');
+    expect(result.unchanged).toBe(true);
+    expect(result.notesUnchanged).toBe(true);
   });
 });
