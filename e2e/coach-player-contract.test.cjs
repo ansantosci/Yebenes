@@ -106,3 +106,16 @@ test('COACH-PLAYER-01: mutation requests are denied by default and scoped to app
  const runner=readFileSync(resolve(__dirname,'automation/run.mjs'),'utf8');
  assert.match(runner,/delete childEnv\.YEB_COACH_PLAYER_PERSISTENT/);
 });
+
+// R13 R7 closure: prevent a regression to the CP-02 initialization race.
+test('COACH-PLAYER-01: CP-02 awaits the assigned roster and checks remote RPC before negative ACL',()=>{
+ const e2e=readFileSync(resolve(__dirname,'tests/21-yeb-coach-player.spec.js'),'utf8');
+ const cp02=e2e.slice(e2e.indexOf("test('YEB-CP-02"),e2e.indexOf("test('YEB-CP-03"));
+ assert.match(cp02,/await expect\(page\.locator\('#coachRosterTabContent \.roster-track-player'\)\.first\(\)/);
+ assert.ok(cp02.indexOf('toBeVisible({timeout:30000})')<cp02.indexOf('page.evaluate('));
+ assert.match(cp02,/sb\.rpc\('seguimiento_plantilla_v1'/);
+ assert.match(cp02,/status:'BASELINE_RPC_FAILED'/);
+ assert.match(cp02,/read\.error\?\.code==='42501'/);
+ assert.match(cp02,/write\.error\?\.code==='42501'/);
+ assert.doesNotMatch(cp02,/YEB_CP_TEST_S_PLAYER_ID|E2E_ENABLE_WRITES/);
+});

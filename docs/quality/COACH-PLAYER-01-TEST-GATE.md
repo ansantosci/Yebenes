@@ -33,3 +33,17 @@
 - `e2e/tests/21-yeb-coach-player.spec.js` incorpora cuatro casos, de los que dos son diagnósticos de solo lectura y dos requieren autorización de escritura TEST-S.
 - `COACH-PLAYER-STATIC` se añade al orquestador de regresión; `e2e/functional-inventory.json` e inventario de backlog contienen el identificador estable.
 - No se alteran RRMM FAST, RPC 115, economía ni servicios de notificaciones. BIGBANG-FICHAS sigue siendo el siguiente hito una vez certificada esta funcionalidad.
+
+## R13 R7 · Corrección de CP-02 tras FULL #181 (24/12/2026)
+
+- Evidencia: FULL #181 (`371c087`) terminó con gate certificado PASS; `YEB-CP-01` PASS, `YEB-CP-02` FAIL (`NO_ASSIGNED_TEAM`), `YEB-CP-03/04` SKIPPED por falta de aprobación persistente. El fallo 02 ocurrió **antes de consultar el backend**, durante la carga asíncrona de equipos. No constituye evidencia de fallo de ACL.
+- Ahora CP-02 espera a que el entrenador tenga visible un jugador en su equipo antes de obtener el identificador de equipo; verifica respuesta real de la RPC `seguimiento_plantilla_v1` para ese equipo y solo después prueba denegaciones `42501` con un UUID inexistente. La ausencia de plantilla es un fallo diagnóstico explícito, no un PASS falso.
+- **Alcance del negativo:** el UUID inexistente demuestra rechazo de un recurso no autorizado. No sustituye una prueba específica con un jugador real asignado a **otro** entrenador; esa prueba requiere un escenario TEST-S con dos equipos/entrenadores inventariados.
+- La nueva petición FULL es READ_ONLY. No activa `CP-03/04` ni `RESET`, ni implanta migraciones. Tampoco modifica la versión de frontend 96.6.73 ni la base de datos.
+
+### Para cerrar escritura y despliegue (todavía pendiente)
+
+1. Acreditar por evidencia de despliegue que la migración `117_coach_player_followup.sql` se aplicó **en Supabase TEST**. Ejecutar el contrato SQL `supabase/tests/contracts/117_coach_player_followup_contract.sql` en TEST bajo las credenciales de despliegue de solo verificación. Si no está aplicada, ejecutar primero `DEVELOP_BACKEND_PREVIEW` para TEST.
+2. Identificar con consulta administrativa en TEST un `jugadores.id` incluido en `private.test_dataset_entities` con `dataset_id='TEST-S'` y `table_name='jugadores'`, con inscripción actual y asignación activa al **entrenador TEST-ACCESS** de `coach.test@yebenes.test` durante la temporada activa. Sin esa correspondencia, no usar el UUID en las pruebas; el permiso no se obtiene por el mero registro sintético.
+3. Antes de escrituras: autorización expresa, snapshot de notas y posiciones existentes, comprobar la capacidad de recuperación/RESET de TEST-S, habilitar únicamente el recorrido `YEB-CP-03/04` con las variables documentadas y registrar evidencia persistente del resultado. Ejecutar RESET autorizado y comprobar que no quedan residuos TEST-S; registrar fallos de recuperación como bloqueantes. No aplicar nunca a DEMO.
+4. Después, solicitar FULL exacto del commit que se pretenda promocionar y revisar tanto los cuatro casos CP como los cuatro RRMM. El FULL de solo lectura y los contratos Node **no** constituyen certificación transaccional.

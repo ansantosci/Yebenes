@@ -28,13 +28,22 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     await page.locator('#coachPlayerFollowupModal .icon-button').click();
     await expect(page.locator('#coachPlayerFollowupModal')).not.toBeVisible();
   });
-  test('YEB-CP-02 @auth @coach: no puede leer ni escribir jugador ajeno a la plantilla',async({page},info)=>{
+  test('YEB-CP-02 @auth @coach: rechaza lectura y escritura de UUID no autorizado',async({page},info)=>{
     info.skip(info.project.name!=='desktop','Validación desktop');
     await loginAs(page,'coach');
     await openView(page,'rostersView');
+    // renderAssignedRosters() loads coach assignments and roster asynchronously.
+    // Do not infer backend authorization results from an uninitialized UI state.
+    await expect(page.locator('#coachRosterTabContent .roster-track-player').first(),
+      'El entrenador TEST debe tener un equipo y al menos un jugador asignado').toBeVisible({timeout:30000});
     const result=await page.evaluate(async()=>{
       const p_temporada_id=dbActiveSeason()?.id,p_equipo_id=coachRosterSelectedTeam;
       if(!p_temporada_id||!p_equipo_id)return {status:'NO_ASSIGNED_TEAM'};
+      // Prove the deployed read RPC is available for this authorized team.
+      const roster=await sb.rpc('seguimiento_plantilla_v1',{p_temporada_id,p_equipo_id});
+      if(roster.error||!Array.isArray(roster.data))return {status:'BASELINE_RPC_FAILED',code:roster.error?.code||null};
+      // Deliberately non-existent UUID: this checks negative ACL handling, not
+      // unauthorized access to any real player's personal information.
       const p_jugador_id='00000000-0000-4000-8000-000000000001';
       const read=await sb.rpc('seguimiento_jugador_v1',{p_jugador_id,p_temporada_id,p_equipo_id});
       const write=await sb.rpc('anadir_nota_seguimiento_v1',{p_jugador_id,p_temporada_id,p_equipo_id,p_comentario:'No debe guardarse'});
