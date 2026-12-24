@@ -1998,7 +1998,7 @@ La lista de Fichas usa el cargador FAST de forma predeterminada en DEVELOP, TEST
 - Ante un fallo de lectura FAST en DEMO, vuelta a la ruta legacy para ese contexto de sesión; `window.YEBENES_RRMM_LEGACY_ONLY=true` permite diagnóstico local. Sin cambios SQL, Edge ni RPC de escritura.
 - Promoción TEST → DEMO bloqueada si el árbol no coincide con DEVELOP o no existe FULL exitoso del mismo SHA con cuatro E2E RRMM reales y gate certificado PASS. Ver `docs/quality/PERF-RRMM-R13R6.md`.
 
-### COACH-PLAYER-01 (V96.6.73) — seguimiento deportivo
+### COACH-PLAYER-01 (V96.6.74) — seguimiento deportivo
 
 Migración `117_coach_player_followup.sql` **pendiente de aplicación real en TEST**:
 notas internas inmutables con autor/fecha del servidor; posiciones habilitadas,

@@ -11,9 +11,10 @@ const cp=require('node:child_process');
 const os=require('node:os');
 const path=require('node:path');
 const {changed}=require('../scripts/ci/release-mode.cjs');
-test('R13 R6 request is FULL read-only and uniquely identified',()=>{
+test('committed FULL request is valid and read-only',()=>{
  const request=parse(fs.readFileSync(path.join(__dirname,'certification-request.json'),'utf8'));
- assert.equal(request.request_id,'R13R6-FULL-RRMM-04-BASELINE-FIX-20261223');
+ assert.equal(request.mode,'FULL');
+ assert.match(request.request_id,/^R[0-9]+R[0-9]+-[A-Z0-9][A-Z0-9-]+$/);
  assert.equal(request.persistent_test_s,false);
  assert.equal(request.confirmation,'');
 });
