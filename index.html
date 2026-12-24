@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-window.YEBENES_APP_VERSION = '96.6.72';
+window.YEBENES_APP_VERSION = '96.6.74';
     (async function checkRemoteVersion(){
       try {
         const response = await fetch(`version.json?ts=${Date.now()}`, {cache: 'no-store'});
@@ -31,9 +31,9 @@ window.YEBENES_APP_VERSION = '96.6.72';
   </script>
   <title>Los Yébenes San Bruno · Gestión de inscripciones</title>
   <link rel="manifest" href="manifest.webmanifest" />
-<link rel="stylesheet" href="styles.css?v=96.6.72" />
-  <link rel="icon" href="assets/club-shield.png?v=96.6.72" />
-  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.72" />
+<link rel="stylesheet" href="styles.css?v=96.6.74" />
+  <link rel="icon" href="assets/club-shield.png?v=96.6.74" />
+  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.74" />
 </head>
 <body>
   <div id="environmentBadge" class="environment-badge" aria-live="polite"></div>
@@ -45,10 +45,10 @@ window.YEBENES_APP_VERSION = '96.6.72';
     </div>
   </div>
   <div id="authScreen" class="auth-screen hidden">
-<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.72" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.72" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
+<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.74" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.74" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
     <div class="auth-card">
       <div class="auth-brand">
-        <img src="assets/club-shield.png?v=96.6.72" alt="Escudo C.D. Los Yébenes San Bruno" />
+        <img src="assets/club-shield.png?v=96.6.74" alt="Escudo C.D. Los Yébenes San Bruno" />
         <div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span id="authSeasonLabel">2026/2027</span></span></div>
       </div>
       <div class="auth-tabs">
@@ -108,13 +108,13 @@ window.YEBENES_APP_VERSION = '96.6.72';
   <div class="app-shell hidden" id="appShell">
     <header class="topbar">
       <button type="button" class="sidebar-menu-button hidden" id="sidebarMenuButton" aria-label="Abrir menú" aria-controls="clubSidebar" aria-expanded="false">☰</button>
-      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.72" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
+      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.74" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
       <div class="brand-copy">
         <div class="club-name">C.D. Los Yébenes San Bruno</div>
         <div class="club-motto-row" aria-hidden="true"><span id="clubMotto">De Madrid al cielo</span></div>
         <div class="season season-context-row"><span id="seasonContextStatic">Temporada <span id="currentSeasonLabel">2026/2027</span></span><label id="seasonContextControl" class="season-context-control hidden"><span class="sr-only">Temporada de trabajo</span><select id="seasonContextSelect" aria-label="Temporada de trabajo"></select><span id="seasonContextBadge" class="season-context-badge"></span></label><span class="season-role-separator">·</span> <span id="currentRoleLabel"></span></div>
       </div>
-<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.72" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
+<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.74" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
     </header>
 
     <main>
@@ -451,14 +451,26 @@ window.YEBENES_APP_VERSION = '96.6.72';
     // /test/    -> TEST    (Supabase TEST)
     // /          -> DEMO    (Supabase DEMO)
     const yebenesPath = window.location.pathname.toLowerCase();
-    window.YEBENES_ENVIRONMENT = yebenesPath.includes('/yebenes/develop/')
-      ? 'develop'
-      : yebenesPath.includes('/yebenes/test/')
-        ? 'test'
-        : 'demo';
+    // The isolated Playwright runner serves / on loopback. Preserve only its
+    // explicit TEST request; hosted routes continue selecting their own target.
+    const loopbackTest = ['localhost', '127.0.0.1'].includes(window.location.hostname.toLowerCase())
+      && window.YEBENES_ENVIRONMENT === 'test';
+    window.YEBENES_ENVIRONMENT = loopbackTest
+      ? 'test'
+      : yebenesPath.includes('/yebenes/develop/')
+        ? 'develop'
+        : yebenesPath.includes('/yebenes/test/')
+          ? 'test'
+          : 'demo';
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=96.6.72"></script>
-<script src="app.js?v=96.6.72"></script>
+<script src="config.js?v=96.6.74"></script>
+<script src="app.js?v=96.6.74"></script>
+<dialog id="coachPlayerFollowupModal" class="wide-modal app-modal coach-player-modal" aria-labelledby="coachPlayerFollowupTitle">
+  <div class="modal-head app-modal__head"><div><span class="eyebrow dark">Seguimiento deportivo</span><h2 id="coachPlayerFollowupTitle">Jugador</h2></div>
+    <button type="button" class="icon-button" id="coachPlayerClose" aria-label="Cerrar seguimiento">✕</button>
+  </div>
+  <div class="app-modal__body" id="coachPlayerFollowupBody" aria-live="polite"></div>
+</dialog>
 </body>
 </html>
