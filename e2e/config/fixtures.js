@@ -18,10 +18,22 @@ const test=base.test.extend({
         if(/^\/(?:rest\/v1\/|storage\/v1\/object\/|functions\/v1\/)/.test(pathname)){
           let unsafe=false;
           if(/^\/rest\/v1\/rpc\//.test(pathname)){
-            const safeRpc=new Set(['mis_capacidades','identidad_jugadores_asignados','obtener_historico_entrenador','participacion_autorizada_v1','perf01a_rrmm_aptitud_jugador_v1']);
+            const safeRpc=new Set(['mis_capacidades','identidad_jugadores_asignados','obtener_historico_entrenador','participacion_autorizada_v1','perf01a_rrmm_aptitud_jugador_v1','seguimiento_plantilla_v1','seguimiento_jugador_v1']);
             const rpc=decodeURIComponent(pathname.split('/').pop());
             if(rpc==='registrar_telemetria_sesion')return route.abort('blockedbyclient');
-            unsafe=!safeRpc.has(rpc);
+            const permittedCoachWrite=
+              allowWrites() &&
+              process.env.YEB_COACH_PLAYER_PERSISTENT==='YES_TEST_S_RESET_APPROVED' &&
+              /^YEB-CP-0[34]\b/.test(testInfo.title) &&
+              ['guardar_posiciones_seguimiento_v1','anadir_nota_seguimiento_v1'].includes(rpc) &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(process.env.YEB_CP_TEST_S_PLAYER_ID||'') &&
+              (()=>{try{const body=req.postDataJSON();return body?.p_jugador_id===process.env.YEB_CP_TEST_S_PLAYER_ID;}catch{return false}})();
+            // Negative ACL probe: a non-existent UUID cannot name a real player;
+            // backend must reject it with 42501, otherwise the test fails.
+            const permittedNegativeAcl=rpc==='anadir_nota_seguimiento_v1' &&
+              /^YEB-CP-02\b/.test(testInfo.title) &&
+              (()=>{try{return req.postDataJSON()?.p_jugador_id==='00000000-0000-4000-8000-000000000001';}catch{return false}})();
+            unsafe=!safeRpc.has(rpc)&&!permittedCoachWrite&&!permittedNegativeAcl;
           }else unsafe=!['GET','HEAD','OPTIONS'].includes(method);
           const authorizedPhonePatch=allowWrites() && /@write/.test(testInfo.title) && method==='PATCH' && pathname==='/rest/v1/personas';
           if(unsafe&&!authorizedPhonePatch){

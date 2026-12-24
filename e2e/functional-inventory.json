@@ -116,6 +116,21 @@
       "last_run": null,
       "last_commit": null,
       "test_ids": []
+    },
+    {
+      "id": "COACH-PLAYER-01",
+      "name": "Notas y posiciones del entrenador por temporada",
+      "level": "sin_certificar",
+      "test": "e2e/coach-player-contract.test.cjs",
+      "scope": "Migracion 117 + RPC backend + agrupacion Coach/Estructura. Tests de contrato/VM y E2E lectura preparados; escrituras solo TEST-S con opt-in y RESET, sin evidencia remota. NO CERTIFICADO.",
+      "last_run": null,
+      "last_commit": null,
+      "test_ids": [
+        "YEB-CP-01",
+        "YEB-CP-02",
+        "YEB-CP-03",
+        "YEB-CP-04"
+      ]
     }
   ]
 }

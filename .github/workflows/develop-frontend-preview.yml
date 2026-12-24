@@ -46,7 +46,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Check sports roster presentation regression
-        run: node --test e2e/roster-sport-style-regression.test.cjs e2e/roster-fixture-status.test.cjs e2e/rrmm-fast-contract.test.cjs e2e/rrmm-fast-paging.test.cjs e2e/rrmm-fast-write-ux.test.cjs e2e/scripts/inventory-report.test.cjs scripts/release/rrmm-demo-evidence.test.cjs
+        run: node --test e2e/roster-sport-style-regression.test.cjs e2e/roster-fixture-status.test.cjs e2e/rrmm-fast-contract.test.cjs e2e/rrmm-fast-paging.test.cjs e2e/rrmm-fast-write-ux.test.cjs e2e/scripts/inventory-report.test.cjs scripts/release/rrmm-demo-evidence.test.cjs e2e/coach-player-contract.test.cjs
       - name: Validate FAST/FULL workflow safety contracts
         run: node --test e2e/ci-fast-full-contract.test.cjs
       - name: Fetch TEST

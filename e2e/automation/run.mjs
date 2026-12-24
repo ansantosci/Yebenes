@@ -30,6 +30,8 @@ const start=Date.now();
 const env={...process.env,E2E_SOURCE_DIR:'..',E2E_BASE_URL:'http://127.0.0.1:8787',E2E_ALLOWED_HOSTS:'127.0.0.1,localhost',E2E_ENABLE_WRITES:'NO',E2E_WRITE_CONFIRM:'NO',E2E_ALLOW_HOSTED_TEST:'NO',CI:'true'};
 const statuses=new Set(['PASS REAL','PASS ESTATICO','DIAGNOSTICO','FALLA','NO EJECUTADO','NO IMPLEMENTADO']);
 const childEnv={...env};delete childEnv.YEB_TEST_READONLY_DATABASE_URL;delete childEnv.SONAR_TOKEN;
+// The scheduled regression can NEVER inherit a transactional coach opt-in.
+delete childEnv.YEB_COACH_PLAYER_PERSISTENT;delete childEnv.YEB_CP_TEST_S_PLAYER_ID;
 const dbEnabled=Boolean(env.YEB_TEST_READONLY_DATABASE_URL);
 const sonarEnabled=Boolean(env.SONAR_TOKEN);
 function add(id,domain,status,summary,evidence='',backlog=''){
@@ -67,9 +69,10 @@ async function staticSuite(){
  await staticStep('DAILY-STATIC','Simulación de cron diario: 5 escenarios, sin SMTP directo','node',['scripts/quality/check_sec_notif_daily.cjs'],'SEC-NOTIF-DAILY,RELEASE-OPS');
  await staticStep('NOTIF-STATIC','Guardas estáticas del procesador de notificaciones','python3',['scripts/quality/check_sec_notif_a.py'],'SEC-NOTIF-A');
  await staticStep('ARCH-STATIC','Architecture Guardrails existentes de Yébenes','python3',['scripts/validate-architecture.py'],'CI-ORCH');
- await staticStep('BACKLOG-STATIC','Integridad de los 36 IDs del backlog','node',['--test','e2e/automation/backlog-report.test.cjs'],'DOC-CONT,CI-ORCH');
+ await staticStep('BACKLOG-STATIC','Integridad de los 37 IDs del backlog','node',['--test','e2e/automation/backlog-report.test.cjs'],'DOC-CONT,CI-ORCH');
  await staticStep('PERF-STATIC','FAST Fichas y fallback legacy','node',['scripts/quality/check_perf01a_fast_default.cjs'],'PERF-01A');
  await staticStep('RRMM-STATIC','RRMM lectura completa, detalle y guardas DEMO','node',['--test','e2e/rrmm-fast-contract.test.cjs','e2e/rrmm-fast-paging.test.cjs','e2e/rrmm-fast-write-ux.test.cjs'],'PERF-RRMM');
+ await staticStep('COACH-PLAYER-STATIC','Contrato backend y grupos de seguimiento deportivo','node',['--test','e2e/coach-player-contract.test.cjs'],'COACH-PLAYER-01,DORSAL-POS');
 }
 // All database reads run inside an explicit READ ONLY transaction using a TEST-only connection.
 async function dbSuite(){

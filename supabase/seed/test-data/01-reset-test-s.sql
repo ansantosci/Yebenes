@@ -447,6 +447,30 @@ where exists (
     and e.entity_id=r.jugador_id
 );
 
+-- COACH-PLAYER-01: clean only dependent notes and position periods owned by
+-- registered TEST-S players/teams/seasons/coaches before parent teardown.
+-- These tables do not exist on a TEST database until migration 117 is applied;
+-- the conditional dynamic SQL keeps older TEST-S resets backward compatible.
+DO $coach_player_reset$
+DECLARE v_table text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['seguimiento_notas_jugador','seguimiento_posiciones_jugador'] LOOP
+    IF to_regclass(format('public.%I',v_table)) IS NOT NULL THEN
+      EXECUTE format($cleanup$
+        DELETE FROM public.%I x WHERE EXISTS (
+          SELECT 1 FROM private.test_dataset_entities e
+          WHERE e.dataset_id='TEST-S' AND (
+            (e.table_name='jugadores' AND e.entity_id=x.jugador_id) OR
+            (e.table_name='equipos' AND e.entity_id=x.equipo_id) OR
+            (e.table_name='temporadas' AND e.entity_id=x.temporada_id) OR
+            (e.table_name='entrenadores' AND e.entity_id=x.entrenador_id)
+          )
+        )
+      $cleanup$,v_table);
+    END IF;
+  END LOOP;
+END $coach_player_reset$;
+
 -- remaining registered entities use id as their primary key
 -- persona_participaciones_temporada and historico_participaciones_temporada are intentionally
 -- excluded here: lines above already delete both transitively by TEST-S person. Keeping them
