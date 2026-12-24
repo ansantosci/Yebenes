@@ -68,7 +68,7 @@ Si una comprobación falla, proceso sale con exit code 1. En GitHub Actions, `np
 
 ## Seguimiento de backlog V291.105
 
-Cada ejecución genera `regression-report/backlog-cobertura.json` y `BACKLOG_COBERTURA.md` con los 36 IDs del maestro, evidencia asociada y siguiente acción. No cambia el gate certificado ni ejecuta escrituras. Los estados de backlog son conservadores: un PASS de catálogo no certifica una transacción. Adjuntar el ZIP del artefacto de Actions para analizar los fallos y preparar el siguiente test.
+Cada ejecución genera `regression-report/backlog-cobertura.json` y `BACKLOG_COBERTURA.md` con los 37 IDs del maestro, evidencia asociada y siguiente acción. No cambia el gate certificado ni ejecuta escrituras. Los estados de backlog son conservadores: un PASS de catálogo no certifica una transacción. Adjuntar el ZIP del artefacto de Actions para analizar los fallos y preparar el siguiente test.
 
 
 ### V291.106 - evidencias de RPC 115 y mantenimiento diario

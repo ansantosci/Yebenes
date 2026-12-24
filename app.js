@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.72';
+const APP_VERSION='96.6.73';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.72',
+  logo_url:'assets/club-shield.png?v=96.6.73',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -2710,6 +2710,8 @@ function resetSensitiveContextForIdentityChange(message='Cargando datos del perf
   medicalDetailSerial++;independentMedicalDetailTarget=null;
   fichasListSerial++;fichasListSnapshot=null;fichasListInFlight=null;fichasDetailSerial++;fichasDetail=null;fichasDetailStale=false;
   if($('#adminPlayerModal')?.open)$('#adminPlayerModal').close();
+  if($('#coachPlayerFollowupModal')?.open)$('#coachPlayerFollowupModal').close();
+  if($('#coachPlayerFollowupBody'))$('#coachPlayerFollowupBody').replaceChildren();
   invalidateRosterRead();remoteClubPlayers=[];remoteMedicalRows=[];remoteMedicalAppointments=[];rffmResultsByTeam.clear();rffmLastBulkUpdate=null;rffmLastCoachRefresh=null;
   resetClubViewForIdentityChange(message);
   resetMedicalViewForIdentityChange(message);
@@ -4381,11 +4383,159 @@ function rosterTrustedPortrait(v){
   if(value.startsWith('assets/'))return value;
   try{const parsed=new URL(value,location.href);return parsed.protocol==='https:'?parsed.href:null}catch{return null}
 }
+// COACH-PLAYER-01: immutable notes and effective-dated positions, backed by migration 117.
+// This catalog must remain in sync with the RPC allowlist (contract tests check that).
+const COACH_PLAYER_POSITIONS=[
+  ['portero','Portero','Portería'],
+  ['central_d','Defensa central derecho','Defensa'],['central_i','Defensa central izquierdo','Defensa'],
+  ['lateral_d','Lateral derecho','Defensa'],['lateral_i','Lateral izquierdo','Defensa'],
+  ['carrilero_d','Carrilero derecho','Defensa'],['carrilero_i','Carrilero izquierdo','Defensa'],
+  ['libero','Líbero','Defensa'],
+  ['pivote','Mediocentro defensivo / pivote','Mediocampo'],
+  ['medio_centro','Mediocentro / interior','Mediocampo'],
+  ['volante_d','Volante derecho','Mediocampo'],['volante_i','Volante izquierdo','Mediocampo'],
+  ['mediapunta','Mediapunta','Mediocampo'],
+  ['extremo_d','Extremo derecho','Delantera'],['extremo_i','Extremo izquierdo','Delantera'],
+  ['segundo_delantero','Segundo delantero','Delantera'],
+  ['delantero_centro','Delantero centro','Delantera'],['falso_nueve','Falso 9','Delantera']
+];
+const COACH_PLAYER_GROUPS=['Portería','Defensa','Mediocampo','Delantera','Sin posición asignada'];
+function coachPlayerPosition(code){return COACH_PLAYER_POSITIONS.find(p=>p[0]===code)||null}
+function coachPlayerPositionLabel(code){return coachPlayerPosition(code)?.[1]||'Sin posición asignada'}
+function coachPlayerPositionGroup(code){return coachPlayerPosition(code)?.[2]||'Sin posición asignada'}
+function coachPlayerCanEdit(teamId){
+  return currentUser?.source==='supabase'&&currentRole==='coach'&&
+    can('teams.roster.read_assigned')&&can('players.read_assigned')&&
+    activeProfileCoachAssignments().some(a=>a.teamId===teamId);
+}
+async function coachPlayerLoadPositions(teamId,rows,key,generation){
+  const season=dbActiveSeason();
+  if(!sb||!season||key!==clubLoadContextKey())throw new Error('Contexto de plantilla no disponible');
+  const {data,error}=await sb.rpc('seguimiento_plantilla_v1',{
+    p_temporada_id:season.id,p_equipo_id:teamId
+  });
+  if(error?.code==='PGRST202'){
+    // Migration 117 may not yet be applied while DEVELOP frontend is already live.
+    // Keep the existing authorized roster visible, but do not expose tracking actions.
+    if(key!==clubLoadContextKey()||generation!==identityContextGeneration)return null;
+    return rows.map(v=>({...v,trackingUnavailable:true}));
+  }
+  if(error)throw error;
+  if(!Array.isArray(data))throw new Error('Respuesta de posiciones no válida');
+  if(key!==clubLoadContextKey()||generation!==identityContextGeneration)return null;
+  const byId=new Map(data.map(x=>[x.jugador_id,x]));
+  if(rows.some(r=>!byId.has(r.id)))throw new Error('Plantilla incompleta en seguimiento deportivo');
+  return rows.map(v=>({...v,predominantCode:byId.get(v.id).predominante||null,
+    availablePositions:byId.get(v.id).opciones||[]}));
+}
+function coachPlayerTrackingMarkup(row,details,editable){
+  const history=Array.isArray(details?.posiciones)?details.posiciones:[];
+  const notes=Array.isArray(details?.notas)?details.notas:[];
+  const current=history.find(x=>!x.hasta)||null;
+  const selected=new Set(current?.opciones||[]);
+  return `<section class="coach-player-tracking"><div class="meta">Temporada ${esc(dbActiveSeason()?.name||'actual')} · Historial por intervalos</div>
+    <h3>Posiciones</h3>${editable?`<form id="coachPlayerPositionsForm"><p class="meta">Marca todas las posiciones posibles y elige una predominante.</p>
+      <div class="coach-player-position-options">${COACH_PLAYER_GROUPS.filter(x=>x!=='Sin posición asignada').map(group=>
+        `<fieldset><legend>${esc(group)}</legend>${COACH_PLAYER_POSITIONS.filter(x=>x[2]===group).map(x=>
+          `<label><input type="checkbox" name="position" value="${esc(x[0])}" ${selected.has(x[0])?'checked':''}/> ${esc(x[1])}</label>`).join('')}</fieldset>`).join('')}</div>
+      <label>Posición predominante<select name="primary" id="coachPlayerPrimary"></select></label>
+      <div class="modal-actions"><button type="submit" class="primary">Guardar posiciones</button></div>
+      <div id="coachPlayerPositionsStatus" class="meta" role="status"></div></form>`:
+      `<p><strong>Predominante actual:</strong> ${esc(coachPlayerPositionLabel(current?.predominante))}</p>`}
+    <h4>Historial de posiciones</h4><div class="coach-player-history">${history.map(x=>
+      `<div class="coach-player-history-row"><strong>${esc(coachPlayerPositionLabel(x.predominante))}</strong>
+      <small>${esc(new Date(x.desde).toLocaleDateString('es-ES'))} - ${x.hasta?esc(new Date(x.hasta).toLocaleDateString('es-ES')):'Actual'} · ${esc(x.entrenador||'Entrenador')}</small>
+      <span class="meta">Otras posiciones: ${esc((x.opciones||[]).filter(code=>code!==x.predominante).map(coachPlayerPositionLabel).join(', ')||'Ninguna')}</span></div>`).join('')||'<p class="meta">Todavía no hay posiciones registradas.</p>'}</div>
+    <h3>Notas del cuerpo técnico</h3>${editable?`<form id="coachPlayerNoteForm"><label for="coachPlayerNote">Nueva nota</label>
+      <textarea id="coachPlayerNote" name="note" maxlength="1200" rows="3" required placeholder="Observación sobre el jugador"></textarea>
+      <div class="modal-actions"><button class="primary" type="submit">Añadir nota</button></div>
+      <div id="coachPlayerNoteStatus" class="meta" role="status"></div></form>`:''}
+    <div class="coach-player-history">${notes.map(n=>`<div class="coach-player-history-row"><strong>${esc(n.entrenador||'Entrenador')}</strong>
+      <small>${esc(new Date(n.fecha).toLocaleString('es-ES'))}</small><p>${esc(n.comentario)}</p></div>`).join('')||'<p class="meta">No hay notas registradas para este equipo y temporada.</p>'}</div>
+    <p class="meta">Notas internas; no visibles para jugadores ni familias. Autor y fecha registrados por el servidor.</p>
+  </section>`;
+}
+function coachPlayerSyncPrimary(dialog,preferred){
+  const select=dialog.querySelector('#coachPlayerPrimary');if(!select)return;
+  const values=[...dialog.querySelectorAll('input[name="position"]:checked')].map(x=>x.value);
+  const wanted=values.includes(preferred)?preferred:values[0];
+  select.innerHTML=values.map(code=>`<option value="${esc(code)}" ${code===wanted?'selected':''}>${esc(coachPlayerPositionLabel(code))}</option>`).join('');
+  select.disabled=!values.length;
+  const button=dialog.querySelector('#coachPlayerPositionsForm button[type="submit"]');if(button)button.disabled=!values.length;
+}
+async function openCoachPlayerTracking(row,teamId,contextKey){
+  const dialog=$('#coachPlayerFollowupModal'),content=$('#coachPlayerFollowupBody');
+  const season=dbActiveSeason(),generation=identityContextGeneration;
+  if(!dialog||!content||!sb||!season||contextKey!==clubLoadContextKey())return;
+  const clubViewer=can('structure.manage')&&can('players.read_all');
+  const editable=coachPlayerCanEdit(teamId);
+  if(!editable&&!clubViewer)return;
+  if(row.assignment?.equipo_id!==teamId)return;
+  content.innerHTML='<p class="meta">Cargando seguimiento autorizado…</p>';
+  $('#coachPlayerFollowupTitle').textContent=row.name;
+  ModalUI.enhance(dialog,{size:'wide'});
+  $('#coachPlayerClose').onclick=()=>ModalUI.close(dialog);
+  ModalUI.close(dialog);ModalUI.open(dialog);
+  const stillCurrent=()=>dialog.open&&contextKey===clubLoadContextKey()&&generation===identityContextGeneration&&dbActiveSeason()?.id===season.id;
+  const reload=async()=>{
+    const {data,error}=await sb.rpc('seguimiento_jugador_v1',{
+      p_jugador_id:row.id,p_temporada_id:season.id,p_equipo_id:teamId
+    });
+    if(error)throw error;
+    if(!stillCurrent())return;
+    content.innerHTML=coachPlayerTrackingMarkup(row,data,editable);
+    if(!editable)return;
+    coachPlayerSyncPrimary(dialog,(data.posiciones||[]).find(x=>!x.hasta)?.predominante);
+    dialog.querySelectorAll('input[name="position"]').forEach(x=>x.onchange=()=>coachPlayerSyncPrimary(dialog,dialog.querySelector('#coachPlayerPrimary')?.value));
+    const positionsForm=dialog.querySelector('#coachPlayerPositionsForm');
+    positionsForm.onsubmit=async ev=>{
+      ev.preventDefault();if(!stillCurrent()||!coachPlayerCanEdit(teamId))return;
+      const options=[...positionsForm.querySelectorAll('input[name="position"]:checked')].map(x=>x.value);
+      const primary=positionsForm.elements.primary.value;
+      if(!options.length||!options.includes(primary))return;
+      const button=positionsForm.querySelector('button[type="submit"]');button.disabled=true;
+      try{
+        const {error:writeError}=await sb.rpc('guardar_posiciones_seguimiento_v1',{
+          p_jugador_id:row.id,p_temporada_id:season.id,p_equipo_id:teamId,
+          p_opciones:options,p_predominante:primary
+        });
+        if(writeError)throw writeError;
+        if(stillCurrent()){
+          await reload();
+          if(activeClubViewId()==='rostersView')await renderAssignedRosters();
+        }
+      }catch(err){const status=dialog.querySelector('#coachPlayerPositionsStatus');if(status)status.textContent='No se ha podido guardar: '+String(err.message||err)}
+      finally{if(button.isConnected)button.disabled=false}
+    };
+    const noteForm=dialog.querySelector('#coachPlayerNoteForm');
+    noteForm.onsubmit=async ev=>{
+      ev.preventDefault();if(!stillCurrent()||!coachPlayerCanEdit(teamId))return;
+      const note=noteForm.elements.note.value.trim();if(!note||note.length>1200)return;
+      const button=noteForm.querySelector('button[type="submit"]');button.disabled=true;
+      try{
+        const {error:writeError}=await sb.rpc('anadir_nota_seguimiento_v1',{
+          p_jugador_id:row.id,p_temporada_id:season.id,p_equipo_id:teamId,p_comentario:note
+        });
+        if(writeError)throw writeError;
+        if(stillCurrent())await reload();
+      }catch(err){const status=dialog.querySelector('#coachPlayerNoteStatus');if(status)status.textContent='No se ha podido añadir: '+String(err.message||err)}
+      finally{if(button.isConnected)button.disabled=false}
+    };
+  };
+  try{await reload()}catch(err){if(stillCurrent())content.innerHTML=`<div class="app-status-panel app-status-panel--error">No se ha podido consultar el seguimiento: ${esc(String(err.message||err))}</div>`}
+}
+function coachPlayerBindButtons(container,rows,teamId,key){
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  container.querySelectorAll('.roster-track-player').forEach(button=>button.onclick=()=>{
+    const row=byId.get(button.dataset.playerId);
+    if(row&&key===clubLoadContextKey())openCoachPlayerTracking(row,teamId,key);
+  });
+}
 function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.72')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.72'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small></div>${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.73')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.73'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
@@ -4468,14 +4618,15 @@ function rosterSportRffmHtml(tab,team,data){
   }
   return `${rosterSportMatchSection('Próximos partidos',future.slice(0,3),'Sin próximos partidos publicados.')}${rosterSportMatchSection('Últimos resultados',recent,'No hay resultados publicados.')}${rosterSportFormHtml(data,team)}${data.classification?.position?`<section class="roster-sport-group"><h3>Posición en la competición</h3>${rffmClassificationHtml(data.classification)}</section>`:''}`;
 }
-function rosterSportPlayersHtml(rows,{club=false}={}){
+function rosterSportPlayersHtml(rows,{club=false,groupByPosition=false}={}){
   const sorted=[...rows].sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
-  return `<section class="roster-sport-group"><div class="roster-sport-group-heading"><h3>Plantilla</h3><span class="roster-count">${sorted.length} jugadores</span></div><div class="roster-player-grid roster-player-grid--sport">${sorted.map(v=>rosterCardHtml(v,{coach:!club})).join('')||'<p class="meta">No hay jugadores asignados.</p>'}</div></section>`;
+  const groups=groupByPosition?COACH_PLAYER_GROUPS.map(group=>({group,players:sorted.filter(p=>coachPlayerPositionGroup(p.predominantCode)===group)})).filter(g=>g.players.length):[{group:'Plantilla',players:sorted}];
+  return `<section class="roster-sport-group"><div class="roster-sport-group-heading"><h3>Plantilla</h3><span class="roster-count">${sorted.length} jugadores</span></div>${groups.map(g=>`<div class="coach-player-position-group"><h4>${esc(g.group)} <span class="roster-count">${g.players.length}</span></h4><div class="roster-player-grid roster-player-grid--sport">${g.players.map(v=>rosterCardHtml(v,{coach:!club})).join('')}</div></div>`).join('')||'<p class="meta">No hay jugadores asignados.</p>'}</section>`;
 }
 let clubTeamRosterTab='plantilla';
 async function renderTeamRoster(teamId){
   const out=$('#teamRosterContent');if(!out||!can('structure.manage')||teamId!==editingTeamId)return;
-  const key=clubLoadContextKey();out.innerHTML='<div class="meta">Cargando plantilla autorizada…</div>';
+  const key=clubLoadContextKey(),generation=identityContextGeneration;out.innerHTML='<div class="meta">Cargando plantilla autorizada…</div>';
   try{
     const all=await rosterAuthorizedPlayers();if(teamId!==editingTeamId||key!==clubLoadContextKey())return;
     const team=dbTeams.find(t=>t.id===teamId);if(!team)return;const assigned=all.filter(v=>v.active&&v.assignment?.equipo_id===teamId);
@@ -4491,7 +4642,17 @@ async function renderTeamRoster(teamId){
       clubTeamRosterTab=tab;
       out.querySelectorAll('[data-club-roster-tab]').forEach(b=>{const on=b.dataset.clubRosterTab===tab;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on))});
       out.querySelector('#clubRosterAssignPane').hidden=tab!=='plantilla';
-      if(tab==='plantilla'){pane.innerHTML=rosterSportPlayersHtml(assigned,{club:true});pane.querySelectorAll('.roster-open-player').forEach(b=>b.onclick=()=>openRosterPlayer(b.dataset.playerId,teamId));return;}
+      if(tab==='plantilla'){
+        pane.innerHTML='<div class="meta">Cargando posiciones de la plantilla…</div>';
+        try{
+          const enriched=await coachPlayerLoadPositions(teamId,assigned,key,generation);
+          if(!enriched||teamId!==editingTeamId||!pane.isConnected||clubTeamRosterTab!==tab)return;
+          pane.innerHTML=(enriched.some(r=>r.trackingUnavailable)?'<p class="meta">Seguimiento deportivo pendiente de activar en la base de datos.</p>':'')+rosterSportPlayersHtml(enriched,{club:true,groupByPosition:!enriched.some(r=>r.trackingUnavailable)});
+          pane.querySelectorAll('.roster-open-player').forEach(b=>b.onclick=()=>openRosterPlayer(b.dataset.playerId,teamId));
+          coachPlayerBindButtons(pane,enriched,teamId,key);
+        }catch(err){if(pane.isConnected)pane.innerHTML=`<div class="app-status-panel app-status-panel--error">No se han podido consultar las posiciones: ${esc(String(err.message||err))}</div>`}
+        return;
+      }
       if(!can('rffm.results.read_all'))return;
       pane.innerHTML='<div class="meta">Recuperando resultados federativos…</div>';
       try{
@@ -4562,8 +4723,13 @@ async function renderCoachRosterPane(teamId,rows,key,generation){
     return;
   }
   if(tab==='plantilla'){
-    // No reliable position/dorsal fields in this authorized snapshot: do not fake goalkeeper/defense groups.
-    panel.innerHTML=rosterSportPlayersHtml(rows);
+    panel.innerHTML='<div class="meta">Cargando posiciones de la plantilla…</div>';
+    try{
+      const enriched=await coachPlayerLoadPositions(teamId,rows,key,generation);
+      if(!enriched||!panel.isConnected||coachRosterSelectedTeam!==teamId||coachRosterSelectedTab!==tab||activeClubViewId()!=='rostersView')return;
+      panel.innerHTML=(enriched.some(r=>r.trackingUnavailable)?'<p class="meta">Seguimiento deportivo pendiente de activar en la base de datos.</p>':'')+rosterSportPlayersHtml(enriched,{groupByPosition:!enriched.some(r=>r.trackingUnavailable)});
+      coachPlayerBindButtons(panel,enriched,teamId,key);
+    }catch(err){if(panel.isConnected)panel.innerHTML=`<div class="app-status-panel app-status-panel--error">No se han podido consultar las posiciones: ${esc(String(err.message||err))}</div>`}
     return;
   }
   if(!['resultados','calendario'].includes(tab)||!can('rffm.results.read_assigned'))return;

@@ -192,6 +192,12 @@
     "anchor": "PLAYWRIGHT"
   },
   {
+    "id": "COACH-PLAYER-01",
+    "priority": "P1",
+    "objective": "Notas privadas del entrenador, posiciones habilitadas, predominante vigente e historial por temporada; prueba JWT y RESET TEST-S pendientes",
+    "anchor": "COACH-PLAYER-STATIC"
+  },
+  {
     "id": "DORSAL-POS",
     "priority": "P2",
     "objective": "Dorsales y posiciones",
