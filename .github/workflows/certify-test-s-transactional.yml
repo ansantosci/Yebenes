@@ -41,6 +41,8 @@ jobs:
           validateRequest({suite:process.env.SUITE,confirmation:process.env.CONFIRMATION,target:'TEST',sha:process.env.SHA});
           NODE
           echo "revision=$SHA" >> "$GITHUB_OUTPUT"
+      - name: Verify local frontend selects only approved TEST backend (before RESET)
+        run: node --test scripts/certification/frontend-target.test.cjs
       - name: Validate reusable gate contracts
         run: node --test scripts/certification/test-s-gate.test.cjs
       - name: Check database contract 117 on TEST (read only; before RESET)
@@ -84,12 +86,15 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${TEST_DB_URL:-}"
-          fixture=$(psql "$TEST_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-fixture.sql)
+          fixture=$(psql "$TEST_DB_URL" -X -A -t -F $'\t' -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-fixture.sql)
           FIXTURE="$fixture" node - <<'NODE'
-          const {validateRequest}=require('./scripts/certification/test-s-gate.cjs');
-          validateRequest({suite:'coach_player',confirmation:'CERTIFY_COACH_PLAYER_TEST_S',target:'TEST',sha:process.env.REVISION,fixture:process.env.FIXTURE});
+          const {validateRequest,parseCoachFixture}=require('./scripts/certification/test-s-gate.cjs');
+          const f=parseCoachFixture(process.env.FIXTURE);
+          validateRequest({suite:'coach_player',confirmation:'CERTIFY_COACH_PLAYER_TEST_S',target:'TEST',sha:process.env.REVISION,fixture:f.player});
+          const fs=require('node:fs');
+          fs.appendFileSync(process.env.GITHUB_ENV,
+            `YEB_CP_TEST_S_PLAYER_ID=${f.player}\nYEB_CP_TEST_S_TEAM_ID=${f.team}\nYEB_CP_TEST_S_SEASON_ID=${f.season}\n`);
           NODE
-          echo "YEB_CP_TEST_S_PLAYER_ID=$fixture" >> "$GITHUB_ENV"
       - name: Install isolated Playwright test dependencies
         run: |
           npm install --prefix e2e --ignore-scripts --no-audit --no-fund
@@ -113,7 +118,9 @@ jobs:
           test -n "${E2E_TEST_PASSWORD:-}"
           test -n "${YEB_CP_TEST_S_PLAYER_ID:-}"
           cd e2e
-          npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep '^YEB-CP-0[34]\b'
+          npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional' --list | tee /tmp/coach-tests-list.txt
+          grep -q 'Total: 2 tests in 1 file' /tmp/coach-tests-list.txt
+          npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional'
           node ../scripts/certification/assert-playwright-results.cjs test-results/results.json
       - name: Upload safe transaction evidence
         if: always()
