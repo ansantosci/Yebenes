@@ -1,7 +1,7 @@
 -- Read-only TEST-S fixture selection. No guessing UUIDs or touching real users.
 -- Run after RESET; exact one result, identity coach.test@yebenes.test.
 WITH candidates AS (
-  SELECT DISTINCT j.id, eq.codigo
+  SELECT DISTINCT j.id AS jugador_id, eq.id AS equipo_id, t.id AS temporada_id, eq.codigo
   FROM private.test_access_identities ta
   JOIN public.entrenadores c ON c.persona_id=ta.persona_id AND c.activo
   JOIN public.asignaciones_entrenador_equipo ace ON ace.entrenador_id=c.id
@@ -17,4 +17,4 @@ WITH candidates AS (
     AND own.table_name='jugadores' AND own.entity_id=j.id
   WHERE ta.key='coach' AND ta.email='coach.test@yebenes.test'
 )
-SELECT id FROM candidates ORDER BY codigo, id LIMIT 1;
+SELECT jugador_id, equipo_id, temporada_id FROM candidates ORDER BY codigo, jugador_id LIMIT 1;

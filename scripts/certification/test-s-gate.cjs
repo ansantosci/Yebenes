@@ -3,6 +3,12 @@
 const assert = require('node:assert/strict');
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const ALLOWED = Object.freeze({coach_player: Object.freeze({testIds: ['YEB-CP-03','YEB-CP-04'], confirmation: 'CERTIFY_COACH_PLAYER_TEST_S'})});
+function parseCoachFixture(raw) {
+  const fields=String(raw||'').trim().split('\t');
+  assert.equal(fields.length,3,'Expected exactly player, team, season from TEST-S SQL');
+  for(const field of fields)assert.match(field,UUID,'Invalid TEST-S fixture UUID');
+  return {player:fields[0],team:fields[1],season:fields[2]};
+}
 function validateRequest({suite, confirmation, target, sha, fixture}) {
   assert.ok(Object.hasOwn(ALLOWED,suite), 'Certification suite is not allowlisted');
   assert.equal(confirmation, ALLOWED[suite].confirmation, 'Explicit suite confirmation missing');
@@ -17,4 +23,4 @@ function validateEvidence({suite, before, run, after, residue}) {
   assert.equal(residue,0,'TEST-S data residue after RESET');
   return {suite,status:'CERTIFIED',stages:['RESET_BEFORE','TESTS','RESET_AFTER','RESIDUE_VERIFIED']};
 }
-module.exports={ALLOWED,validateRequest,validateEvidence};
+module.exports={ALLOWED,validateRequest,validateEvidence,parseCoachFixture};

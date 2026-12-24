@@ -101,7 +101,10 @@ test('COACH-PLAYER-01: mutation requests are denied by default and scoped to app
  assert.match(fixture,/YEB_COACH_PLAYER_PERSISTENT/);
  assert.match(fixture,/YEB_CP_TEST_S_PLAYER_ID/);
  assert.match(fixture,/body\?\.p_jugador_id===process\.env\.YEB_CP_TEST_S_PLAYER_ID/);
- assert.match(e2e,/r\.id===testPlayerId/);
+ assert.match(e2e,/r\.id===player/);
+ assert.match(e2e,/r\.assignment\?\.equipo_id===team/);
+ assert.match(e2e,/dbActiveSeason\(\)\?\.id===season/);
+ assert.match(e2e,/activeProfileCoachAssignments\(\)/);
  assert.match(e2e,/info\.skip\(!persistentApproved/);
  const runner=readFileSync(resolve(__dirname,'automation/run.mjs'),'utf8');
  assert.match(runner,/delete childEnv\.YEB_COACH_PLAYER_PERSISTENT/);

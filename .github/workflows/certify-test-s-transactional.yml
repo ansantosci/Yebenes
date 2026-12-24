@@ -86,12 +86,15 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${TEST_DB_URL:-}"
-          fixture=$(psql "$TEST_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-fixture.sql)
+          fixture=$(psql "$TEST_DB_URL" -X -A -t -F $'\t' -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-fixture.sql)
           FIXTURE="$fixture" node - <<'NODE'
-          const {validateRequest}=require('./scripts/certification/test-s-gate.cjs');
-          validateRequest({suite:'coach_player',confirmation:'CERTIFY_COACH_PLAYER_TEST_S',target:'TEST',sha:process.env.REVISION,fixture:process.env.FIXTURE});
+          const {validateRequest,parseCoachFixture}=require('./scripts/certification/test-s-gate.cjs');
+          const f=parseCoachFixture(process.env.FIXTURE);
+          validateRequest({suite:'coach_player',confirmation:'CERTIFY_COACH_PLAYER_TEST_S',target:'TEST',sha:process.env.REVISION,fixture:f.player});
+          const fs=require('node:fs');
+          fs.appendFileSync(process.env.GITHUB_ENV,
+            `YEB_CP_TEST_S_PLAYER_ID=${f.player}\nYEB_CP_TEST_S_TEAM_ID=${f.team}\nYEB_CP_TEST_S_SEASON_ID=${f.season}\n`);
           NODE
-          echo "YEB_CP_TEST_S_PLAYER_ID=$fixture" >> "$GITHUB_ENV"
       - name: Install isolated Playwright test dependencies
         run: |
           npm install --prefix e2e --ignore-scripts --no-audit --no-fund
