@@ -21,14 +21,63 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     await buttons.first().click();
     await expect(page.locator('#coachPlayerFollowupModal')).toBeVisible();
     await expect(page.locator('#coachPlayerPositionsForm')).toBeVisible();
-    await expect(page.locator('#coachPlayerNoteForm')).toBeVisible();
-    await expect(page.locator('#coachPlayerFollowupBody')).toContainText('Historial de posiciones');
-    await expect(page.locator('#coachPlayerFollowupBody')).toContainText('Notas del cuerpo técnico');
+    await expect(page.locator('#coachPlayerNoteForm')).toBeHidden();
+    await expect(page.locator('#coachPlayerPanelPositions')).toBeVisible();
+    await expect(page.locator('#coachPlayerPanelNotes')).toBeHidden();
+    await expect(page.locator('#coachPlayerPanelPositions')).toContainText('Historial de posiciones');
     const checked=await page.locator('#coachPlayerPositionsForm input[name="position"]:checked').count();
     if(checked===0)await expect(page.locator('#coachPlayerPrimary')).toBeDisabled();
     else await expect(page.locator('#coachPlayerPrimary')).toBeEnabled();
     await page.locator('#coachPlayerFollowupModal .icon-button').click();
     await expect(page.locator('#coachPlayerFollowupModal')).not.toBeVisible();
+  });
+  test('YEB-CP-05 @auth @coach: pestañas aisladas, controles estables y notas con scroll',async({page},info)=>{
+    info.skip(info.project.name!=='desktop','Validación desktop');
+    await loginAs(page,'coach');
+    await openView(page,'rostersView');
+    const buttons=page.locator('#coachRosterTabContent .roster-track-player');
+    await expect(buttons.first()).toBeVisible({timeout:30000});
+    await buttons.first().click();
+    const dialog=page.locator('#coachPlayerFollowupModal');
+    await expect(dialog).toBeVisible();
+    const positions=dialog.locator('#coachPlayerPanelPositions');
+    const notes=dialog.locator('#coachPlayerPanelNotes');
+    const positionsTab=dialog.locator('#coachPlayerTabPositions');
+    const notesTab=dialog.locator('#coachPlayerTabNotes');
+    await expect(positions).toBeVisible();
+    await expect(notes).toBeHidden();
+    await expect(positionsTab).toHaveAttribute('aria-selected','true');
+    const primary=dialog.locator('#coachPlayerPrimary');
+    if(await primary.count()){
+      const initial=await primary.boundingBox();
+      expect(initial?.width).toBeGreaterThan(0);
+      expect(initial?.width).toBeLessThanOrEqual(341);
+      const available=positions.locator('input[name="position"]:not(:checked)');
+      if(await available.count()){
+        await available.first().check();
+        const changed=await primary.boundingBox();
+        expect(Math.abs(changed.width-initial.width)).toBeLessThanOrEqual(1);
+      }
+    }
+    await notesTab.click();
+    await expect(notesTab).toHaveAttribute('aria-selected','true');
+    await expect(positionsTab).toHaveAttribute('aria-selected','false');
+    await expect(positions).toBeHidden();
+    await expect(notes).toBeVisible();
+    const textarea=notes.locator('#coachPlayerNote');
+    if(await textarea.count()){
+      const metrics=await textarea.evaluate(el=>({height:el.getBoundingClientRect().height,
+        resize:getComputedStyle(el).resize,overflow:getComputedStyle(el).overflowY}));
+      expect(metrics.height).toBeGreaterThanOrEqual(139);
+      expect(metrics.height).toBeLessThanOrEqual(141);
+      expect(metrics.resize).toBe('none');
+      expect(metrics.overflow).toBe('auto');
+    }
+    await positionsTab.click();
+    await expect(positions).toBeVisible();
+    await expect(notes).toBeHidden();
+    await dialog.locator('#coachPlayerClose').click();
+    await expect(dialog).not.toBeVisible();
   });
   test('YEB-CP-02 @auth @coach: rechaza lectura y escritura de UUID no autorizado',async({page},info)=>{
     info.skip(info.project.name!=='desktop','Validación desktop');
