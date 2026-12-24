@@ -113,7 +113,7 @@ jobs:
           test -n "${E2E_TEST_PASSWORD:-}"
           test -n "${YEB_CP_TEST_S_PLAYER_ID:-}"
           cd e2e
-          npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep '^YEB-CP-0[34]\b'
+          npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional'
           node ../scripts/certification/assert-playwright-results.cjs test-results/results.json
       - name: Upload safe transaction evidence
         if: always()
