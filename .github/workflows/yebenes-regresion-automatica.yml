@@ -2,6 +2,11 @@ name: Yebenes | Regresion automatica TEST (solo lectura)
 
 on:
   workflow_call:
+    inputs:
+      candidate_sha:
+        description: Exact TEST candidate commit to certify when called by promotion
+        required: false
+        type: string
   workflow_dispatch:
   schedule:
     # Despues del mantenimiento de las 05:00 UTC, sin disparar ningun Cron nuevo.
@@ -20,11 +25,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Checkout develop revision
+      - name: Checkout selected regression revision
         uses: actions/checkout@v5
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'push' && github.sha || 'develop' }}
+          ref: ${{ inputs.candidate_sha || (github.event_name == 'push' && github.sha) || 'develop' }}
+      - name: Verify exact candidate checkout
+        if: ${{ inputs.candidate_sha != '' }}
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid candidate SHA'; exit 2; }
+          [ "$(git rev-parse HEAD)" = "$CANDIDATE_SHA" ] || { echo '::error::Candidate checkout mismatch'; exit 3; }
       - name: Install Node 22
         uses: actions/setup-node@v5
         with:

@@ -114,6 +114,14 @@ jobs:
           frontend=0; edge=0
           if git diff --name-only "$dest" "$source" -- index.html app.js styles.css config.js sw.js version.json manifest.webmanifest assets/ | grep -q .; then frontend=1; fi
           if git diff --name-only "$dest" "$source" -- supabase/functions/ | grep -q .; then edge=1; fi
+          check_required() {
+            local job="$1" result="$2"
+            if [ "$result" != success ]; then
+              echo "::error::RELEASE_GATE_FAILED: required job ${job}=${result}; expected success. Inspect that job before retrying."
+              echo "- BLOCKED: ${job}=${result} (required success)" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          }
           if [ '${{ inputs.mode }}' = 'DEVELOP_PREVIEW' ]; then frontend=1; fi
           echo "frontend_changed=$frontend" >> "$GITHUB_OUTPUT"
           echo "edge_changed=$edge" >> "$GITHUB_OUTPUT"
@@ -232,6 +240,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       test_tree: ${{ steps.tree.outputs.test_tree }}
+      test_sha: ${{ steps.tree.outputs.test_sha }}
     steps:
       - uses: actions/checkout@v5
         with: {ref: test, fetch-depth: 0}
@@ -241,14 +250,17 @@ jobs:
         run: |
           bash scripts/release/validate-release-tree.sh origin/develop origin/test
           echo "test_tree=$(git rev-parse origin/test^{tree})" >> "$GITHUB_OUTPUT"
+          echo "test_sha=$(git rev-parse origin/test)" >> "$GITHUB_OUTPUT"
 
   full_release_tests:
     name: TEST candidate - full read-only regression
     needs: gate_tree
-    if: ${{ needs.gate_tree.result == 'success' && inputs.mode == 'TEST_TO_DEMO' }}
+    if: ${{ always() && needs.gate_tree.result == 'success' && inputs.mode == 'TEST_TO_DEMO' }}
     # Evidence is generated from the candidate in this SAME workflow run.
     # It cannot expire, refer to a historical RRMM release or be mistaken for FAST.
     uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    with:
+      candidate_sha: ${{ needs.gate_tree.outputs.test_sha }}
     secrets: inherit
 
   frontend_release_tests:
@@ -367,10 +379,14 @@ jobs:
         shell: bash
         env:
           EXPECTED_TEST_TREE: ${{ needs.gate_tree.outputs.test_tree }}
+          EXPECTED_TEST_SHA: ${{ needs.gate_tree.outputs.test_sha }}
         run: |
           set -euo pipefail
           git fetch origin develop test main --prune
           bash scripts/release/validate-release-tree.sh origin/develop origin/test
+          [ "$(git rev-parse origin/test)" = "$EXPECTED_TEST_SHA" ] || {
+            echo "::error::RELEASE_SHA_CHANGED: TEST commit changed after certification."; exit 45;
+          }
           actual="$(git rev-parse origin/test^{tree})"
           [ "$actual" = "$EXPECTED_TEST_TREE" ] || {
             echo '::error::RELEASE_TREE_CHANGED: TEST moved after certification. Rerun promotion.'; exit 45;
@@ -611,13 +627,13 @@ jobs:
             [ '${{ needs.migrations_test.result }}' = success ]
             echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           elif [ '${{ inputs.mode }}' = 'TEST_TO_DEMO' ]; then
-            [ '${{ needs.promote_demo.result }}' = success ]
-            [ '${{ needs.architecture_demo.result }}' = success ]
-            [ '${{ needs.migrations_demo.result }}' = success ]
-            [ '${{ needs.full_release_tests.result }}' = success ]
-            [ '${{ needs.gate_tree.result }}' = success ]
+            check_required 'promote_demo' '${{ needs.promote_demo.result }}'
+            check_required 'architecture_demo' '${{ needs.architecture_demo.result }}'
+            check_required 'migrations_demo' '${{ needs.migrations_demo.result }}'
+            check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
+            check_required 'gate_tree' '${{ needs.gate_tree.result }}'
             if [ '${{ needs.analyze.outputs.frontend_changed }}' = 1 ]; then
-              [ '${{ needs.frontend_release_tests.result }}' = success ]
+              check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
             fi
             echo '✅ TEST full read-only gate and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           else
