@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.75';
+const APP_VERSION='96.6.76';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.75',
+  logo_url:'assets/club-shield.png?v=96.6.76',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -4400,6 +4400,24 @@ const COACH_PLAYER_POSITIONS=[
   ['delantero_centro','Delantero centro','Delantera'],['falso_nueve','Falso 9','Delantera']
 ];
 const COACH_PLAYER_GROUPS=['Portería','Defensa','Mediocampo','Delantera','Sin posición asignada'];
+// Visual coordinates are presentation-only; RPC codes and position catalog remain unchanged.
+const COACH_PLAYER_PITCH_LAYOUT={
+  portero:['POR',50,93],central_d:['DCD',62,77],central_i:['DCI',38,77],
+  lateral_d:['LD',84,79],lateral_i:['LI',16,79],carrilero_d:['CAD',94,65],carrilero_i:['CAI',6,65],
+  libero:['LIB',50,82],pivote:['PIV',50,64],medio_centro:['MC',50,49],
+  volante_d:['VD',80,48],volante_i:['VI',20,48],mediapunta:['MP',50,34],
+  extremo_d:['ED',86,22],extremo_i:['EI',14,22],segundo_delantero:['SD',64,19],
+  delantero_centro:['DC',50,9],falso_nueve:['F9',36,19]
+};
+function coachPlayerPitchMarkup(selected){
+  return `<div class="coach-player-pitch" role="group" aria-label="Campo de fútbol: selecciona las demarcaciones aptas">
+    <div class="coach-player-pitch-markings" aria-hidden="true"><div class="coach-player-pitch-center"></div><div class="coach-player-pitch-box coach-player-pitch-box--top"></div><div class="coach-player-pitch-box coach-player-pitch-box--bottom"></div></div>
+    ${COACH_PLAYER_POSITIONS.map(([code,label])=>{
+      const [short,x,y]=COACH_PLAYER_PITCH_LAYOUT[code];
+      return `<label class="coach-player-pitch-choice" style="--pitch-x:${x}%;--pitch-y:${y}%" title="${esc(label)}" aria-label="${esc(label)}"><input type="checkbox" name="position" value="${esc(code)}" aria-label="${esc(label)}" ${selected.has(code)?'checked':''}/><span aria-hidden="true">${esc(short)}</span><span class="coach-player-pitch-tooltip" aria-hidden="true">${esc(label)}</span></label>`;
+    }).join('')}
+  </div>`;
+}
 function coachPlayerPosition(code){return COACH_PLAYER_POSITIONS.find(p=>p[0]===code)||null}
 function coachPlayerPositionLabel(code){return coachPlayerPosition(code)?.[1]||'Sin posición asignada'}
 function coachPlayerPositionGroup(code){return coachPlayerPosition(code)?.[2]||'Sin posición asignada'}
@@ -4436,9 +4454,7 @@ function coachPlayerTrackingMarkup(row,details,editable){
   return `<section class="coach-player-tracking"><div class="meta">Temporada ${esc(dbActiveSeason()?.name||'actual')} · Historial por intervalos</div>
     <div class="coach-player-tabs" role="tablist" aria-label="Seguimiento deportivo"><button type="button" class="coach-player-tab is-active" role="tab" id="coachPlayerTabPositions" aria-controls="coachPlayerPanelPositions" aria-selected="true" data-coach-player-tab="positions">Posiciones</button><button type="button" class="coach-player-tab" role="tab" id="coachPlayerTabNotes" aria-controls="coachPlayerPanelNotes" aria-selected="false" data-coach-player-tab="notes">Notas del entrenador</button></div>
     <div id="coachPlayerPanelPositions" role="tabpanel" aria-labelledby="coachPlayerTabPositions" data-coach-player-panel="positions"><h3>Posiciones</h3>${editable?`<form id="coachPlayerPositionsForm"><p class="meta">Marca todas las posiciones posibles y elige una predominante.</p>
-      <div class="coach-player-position-options">${COACH_PLAYER_GROUPS.filter(x=>x!=='Sin posición asignada').map(group=>
-        `<fieldset><legend>${esc(group)}</legend>${COACH_PLAYER_POSITIONS.filter(x=>x[2]===group).map(x=>
-          `<label class="coach-player-position-choice"><input type="checkbox" name="position" value="${esc(x[0])}" ${selected.has(x[0])?'checked':''}/><span>${esc(x[1])}</span></label>`).join('')}</fieldset>`).join('')}</div>
+      ${coachPlayerPitchMarkup(selected)}
       <label class="coach-player-primary-label" for="coachPlayerPrimary">Posición predominante</label><select name="primary" id="coachPlayerPrimary" aria-label="Posición predominante"></select>
       <div class="modal-actions"><button type="submit" class="primary">Guardar posiciones</button></div>
       <div id="coachPlayerPositionsStatus" class="meta" role="status"></div></form>`:
@@ -4556,7 +4572,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.75')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.75'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.76')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.76'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
