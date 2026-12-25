@@ -2015,3 +2015,8 @@ Pruebas: `node --test e2e/coach-player-contract.test.cjs` (estático + VM),
 tras RESET autorizado y con RESET posterior obligatorio). Nunca ejecutarlas
 contra DEMO. **No considerar certificada esta funcionalidad hasta tener
 migración aplicada, evidencias JWT reales y verificación post-reset.**
+
+### V96.6.76 - COACH-PLAYER pitch selector (frontend only)
+- Visual pitch replaces grouped checkboxes; existing codes, selection, predominant and RPC stay unchanged.
+- Hover/focus tooltip exposes full position name; accessible checkbox names remain.
+- Requires UX regression and authenticated CP-05/position save checks before certification.

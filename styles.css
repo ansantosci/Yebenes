@@ -1673,7 +1673,7 @@ button.ghost.small:hover{background:#f0f7fb}
 .coach-player-history-row p{margin:4px 0;white-space:pre-wrap}
 @media(max-width:680px){.coach-player-tracking{padding:10px 14px 20px}}
 
-/* COACH-PLAYER UX 96.6.75: separate accessible tabs and stable input controls. */
+/* COACH-PLAYER UX 96.6.76: separate accessible tabs and stable input controls. */
 .coach-player-tabs{display:flex;gap:8px;margin:18px 0 16px;border-bottom:1px solid #dfe5ec}
 .coach-player-tab{border:0;border-bottom:3px solid transparent;background:transparent;color:#526174;padding:11px 16px;font-weight:700;cursor:pointer;border-radius:8px 8px 0 0}
 .coach-player-tab.is-active{color:#093d5c;border-bottom-color:#b90835;background:#f3f6fa}
@@ -1689,3 +1689,19 @@ button.ghost.small:hover{background:#f0f7fb}
 #coachPlayerNote{display:block;width:100%;height:140px;min-height:140px;max-height:140px;resize:none;overflow-y:auto;box-sizing:border-box;padding:12px;border:1px solid #b9c5d0;border-radius:9px;font:inherit;line-height:1.45}
 #coachPlayerNoteForm label{display:block;margin-bottom:8px;font-weight:650}
 @media(max-width:520px){.coach-player-tab{flex:1;padding:10px 6px;font-size:13px}.coach-player-position-options{grid-template-columns:1fr}}
+
+/* COACH-PLAYER pitch selector: presentation-only, same position checkboxes and RPC. */
+.coach-player-pitch{position:relative;width:min(100%,560px);aspect-ratio:4/5;margin:14px auto 18px;border:4px solid #f5f9f5;border-radius:12px;background:repeating-linear-gradient(180deg,#236d45 0%,#236d45 12.5%,#2b7c4d 12.5%,#2b7c4d 25%);box-shadow:0 2px 14px #143b2926;isolation:isolate}
+.coach-player-pitch-markings{position:absolute;inset:3%;border:2px solid #ffffffa8;pointer-events:none}
+.coach-player-pitch-markings:before{content:"";position:absolute;top:50%;left:0;right:0;border-top:2px solid #ffffffa8}
+.coach-player-pitch-center{position:absolute;left:50%;top:50%;width:23%;aspect-ratio:1;border:2px solid #ffffffa8;border-radius:50%;transform:translate(-50%,-50%)}
+.coach-player-pitch-box{position:absolute;left:25%;width:50%;height:15%;border:2px solid #ffffffa8}
+.coach-player-pitch-box--top{top:0;border-top:0}.coach-player-pitch-box--bottom{bottom:0;border-bottom:0}
+.coach-player-pitch-choice{position:absolute;left:var(--pitch-x);top:var(--pitch-y);transform:translate(-50%,-50%);z-index:1;display:flex;align-items:center;gap:3px;padding:4px 6px;border:1px solid #ffffff9e;border-radius:18px;background:#102e27e8;color:white;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;min-height:29px;box-shadow:0 2px 4px #0005}
+.coach-player-pitch-choice input{width:15px;height:15px;margin:0;accent-color:#f5ca40;cursor:pointer}
+.coach-player-pitch-choice:has(input:checked){background:#f9d65b;color:#172d26;border-color:#fff}
+.coach-player-pitch-choice:focus-within{outline:3px solid white;outline-offset:2px;z-index:4}
+.coach-player-pitch-tooltip{display:none;position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);padding:6px 9px;border-radius:6px;background:#102d25;color:white;font-size:12px;font-weight:500;box-shadow:0 2px 8px #0005;pointer-events:none}
+.coach-player-pitch-choice:hover,.coach-player-pitch-choice:focus-within{z-index:5}
+.coach-player-pitch-choice:hover .coach-player-pitch-tooltip,.coach-player-pitch-choice:focus-within .coach-player-pitch-tooltip{display:block}
+@media(max-width:520px){.coach-player-pitch{width:100%;aspect-ratio:4/6}.coach-player-pitch-choice{padding:3px;font-size:9px;gap:2px;min-height:25px}.coach-player-pitch-choice input{width:13px;height:13px}}

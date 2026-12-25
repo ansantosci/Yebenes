@@ -79,6 +79,48 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     await dialog.locator('#coachPlayerClose').click();
     await expect(dialog).not.toBeVisible();
   });
+  test('YEB-CP-06 @auth @coach: campo visual, selección reversible y predominante sin guardar',async({page},info)=>{
+    info.skip(info.project.name!=='desktop','Validación desktop');
+    await loginAs(page,'coach');
+    await openView(page,'rostersView');
+    const buttons=page.locator('#coachRosterTabContent .roster-track-player');
+    await expect(buttons.first()).toBeVisible({timeout:30000});
+    await buttons.first().click();
+    const dialog=page.locator('#coachPlayerFollowupModal');
+    const pitch=dialog.locator('.coach-player-pitch');
+    await expect(pitch).toBeVisible();
+    const choices=pitch.locator('input[name="position"]');
+    await expect(choices).toHaveCount(18);
+    const codes=await choices.evaluateAll(items=>items.map(el=>el.value));
+    expect(new Set(codes).size).toBe(18);
+    const labels=pitch.locator('.coach-player-pitch-choice');
+    await expect(labels).toHaveCount(18);
+    for(const label of await labels.all()){
+      await expect(label).toHaveAttribute('title',/.+/);
+      await expect(label.locator('.coach-player-pitch-tooltip')).toHaveText(/\S/);
+    }
+    const before=await choices.evaluateAll(items=>items.filter(el=>el.checked).map(el=>el.value));
+    const primary=dialog.locator('#coachPlayerPrimary');
+    const originalPrimary=await primary.inputValue();
+    // Select a currently unchecked position without submitting the form.
+    const target=choices.locator('xpath=..').filter({has:page.locator('input:not(:checked)')}).first();
+    if(await target.count()){
+      const checkbox=target.locator('input');
+      const code=await checkbox.inputValue();
+      await checkbox.check();
+      await expect(checkbox).toBeChecked();
+      await expect(primary.locator(`option[value="${code}"]`)).toHaveCount(1);
+      await target.hover();
+      await expect(target.locator('.coach-player-pitch-tooltip')).toBeVisible();
+      await checkbox.uncheck();
+      await expect(checkbox).not.toBeChecked();
+    }
+    const after=await choices.evaluateAll(items=>items.filter(el=>el.checked).map(el=>el.value));
+    expect(after.sort()).toEqual(before.sort());
+    expect(await primary.inputValue()).toBe(originalPrimary);
+    await dialog.locator('#coachPlayerClose').click();
+    await expect(dialog).not.toBeVisible();
+  });
   test('YEB-CP-02 @auth @coach: rechaza lectura y escritura de UUID no autorizado',async({page},info)=>{
     info.skip(info.project.name!=='desktop','Validación desktop');
     await loginAs(page,'coach');
