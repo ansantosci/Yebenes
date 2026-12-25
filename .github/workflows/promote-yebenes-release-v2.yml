@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Promotion operation
+        description: "Usual: DRY_RUN; FRONTEND_ONLY_ALL for frontend + tests; DEVELOP_TO_TEST / TEST_TO_DEMO for DB/infra"
         required: true
         type: choice
         options: [DRY_RUN, DEVELOP_PREVIEW, DEVELOP_BACKEND_PREVIEW, DEVELOP_TO_TEST, TEST_TO_DEMO, FRONTEND_ONLY_TO_TEST, FRONTEND_ONLY_TO_DEMO, FRONTEND_ONLY_ALL]
         default: DRY_RUN
       confirmation:
-        description: Full promotions use PROMOTE_TO_TEST or PROMOTE_TO_DEMO. Frontend-only uses FRONTEND_TO_TEST, FRONTEND_TO_DEMO or FRONTEND_ALL; it rejects any non-frontend delta and skips Supabase contracts.
+        description: "Full: PROMOTE_TO_TEST / PROMOTE_TO_DEMO. Front+tests: FRONTEND_TO_TEST / FRONTEND_TO_DEMO / FRONTEND_ALL. No DEMO writes."
         required: false
         type: string
 
@@ -29,6 +29,9 @@ jobs:
       edge_changed: ${{ steps.delta.outputs.edge_changed }}
       target: ${{ steps.delta.outputs.target }}
       destination_ref: ${{ steps.delta.outputs.destination_ref }}
+      test_before_sha: ${{ steps.delta.outputs.test_before_sha }}
+      develop_before_sha: ${{ steps.delta.outputs.develop_before_sha }}
+      main_before_sha: ${{ steps.delta.outputs.main_before_sha }}
       develop_test_status: ${{ steps.safety.outputs.develop_test_status }}
       test_main_status: ${{ steps.safety.outputs.test_main_status }}
     steps:
@@ -105,9 +108,20 @@ jobs:
             TEST_TO_DEMO|FRONTEND_ONLY_TO_DEMO) source=origin/test; dest=origin/main; target=DEMO; destination_ref=main ;;
             *) source=origin/develop; dest=origin/test; target=NONE; destination_ref=none ;;
           esac
+          echo "test_before_sha=$(git rev-parse origin/test)" >> "$GITHUB_OUTPUT"
+          echo "develop_before_sha=$(git rev-parse origin/develop)" >> "$GITHUB_OUTPUT"
+          echo "main_before_sha=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
           frontend=0; edge=0
           if git diff --name-only "$dest" "$source" -- index.html app.js styles.css config.js sw.js version.json manifest.webmanifest assets/ | grep -q .; then frontend=1; fi
           if git diff --name-only "$dest" "$source" -- supabase/functions/ | grep -q .; then edge=1; fi
+          check_required() {
+            local job="$1" result="$2"
+            if [ "$result" != success ]; then
+              echo "::error::RELEASE_GATE_FAILED: required job ${job}=${result}; expected success. Inspect that job before retrying."
+              echo "- BLOCKED: ${job}=${result} (required success)" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          }
           if [ '${{ inputs.mode }}' = 'DEVELOP_PREVIEW' ]; then frontend=1; fi
           echo "frontend_changed=$frontend" >> "$GITHUB_OUTPUT"
           echo "edge_changed=$edge" >> "$GITHUB_OUTPUT"
@@ -123,7 +137,7 @@ jobs:
   frontend_only_delta:
     permissions:
       contents: read
-    name: Frontend-only - reject backend and infrastructure deltas
+    name: Frontend + tests - reject backend and infrastructure deltas
     needs: analyze
     if: ${{ startsWith(inputs.mode, 'FRONTEND_ONLY_') }}
     runs-on: ubuntu-26.04
@@ -133,7 +147,7 @@ jobs:
           ref: ${{ inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && 'test' || 'develop' }}
           fetch-depth: 0
       - run: git fetch origin develop test main --prune
-      - name: Validate frontend-only scope before any promotion
+      - name: Validate frontend + test evidence scope before promotion
         shell: bash
         env:
           MODE: ${{ inputs.mode }}
@@ -192,6 +206,18 @@ jobs:
           esac
           [ "$CONFIRMATION" = "$expected" ] || { echo "::error::Type $expected to confirm."; exit 2; }
           case "$ANALYZED_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe DEVELOP -> TEST relation: $ANALYZED_STATUS"; exit 3;; esac
+      - name: Reject late commits outside the analyzed release
+        shell: bash
+        env:
+          EXPECTED_DEVELOP: ${{ needs.analyze.outputs.develop_before_sha }}
+          EXPECTED_TEST: ${{ needs.analyze.outputs.test_before_sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin develop test --prune
+          [ "$(git rev-parse origin/develop)" = "$EXPECTED_DEVELOP" ] &&
+          [ "$(git rev-parse origin/test)" = "$EXPECTED_TEST" ] || {
+            echo '::error::RELEASE_SOURCE_MOVED: DEVELOP or TEST moved after analysis. Rerun promotion.'; exit 45;
+          }
       - run: bash scripts/release/validate-frontend-version.sh origin/test origin/develop
       - run: bash scripts/release/promote-branch.sh develop test
       - name: Verify TEST content alignment
@@ -200,11 +226,10 @@ jobs:
           git diff --exit-code origin/develop origin/test
           echo '✅ Git promotion DEVELOP → TEST complete.' >> "$GITHUB_STEP_SUMMARY"
 
-  promote_demo:
+  gate_tree:
     permissions:
-      contents: write
-      actions: read
-    name: Promote TEST to DEMO
+      contents: read
+    name: DEMO candidate - TEST matches DEVELOP exactly
     needs: [analyze, frontend_only_delta, promote_test, architecture_test]
     if: >-
       ${{ always() && needs.analyze.result == 'success' &&
@@ -212,6 +237,119 @@ jobs:
            (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' &&
             needs.promote_test.result == 'success' && needs.architecture_test.result == 'success')) }}
+    runs-on: ubuntu-26.04
+    outputs:
+      test_tree: ${{ steps.tree.outputs.test_tree }}
+      test_sha: ${{ steps.tree.outputs.test_sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: test, fetch-depth: 0}
+      - run: git fetch origin develop test main --prune
+      - id: tree
+        name: Ensure candidate was promoted from DEVELOP
+        run: |
+          bash scripts/release/validate-release-tree.sh origin/develop origin/test
+          echo "test_tree=$(git rev-parse origin/test^{tree})" >> "$GITHUB_OUTPUT"
+          echo "test_sha=$(git rev-parse origin/test)" >> "$GITHUB_OUTPUT"
+
+  full_release_tests:
+    name: TEST candidate - full read-only regression
+    needs: gate_tree
+    if: ${{ always() && needs.gate_tree.result == 'success' && inputs.mode == 'TEST_TO_DEMO' }}
+    # Evidence is generated from the candidate in this SAME workflow run.
+    # It cannot expire, refer to a historical RRMM release or be mistaken for FAST.
+    uses: ./.github/workflows/yebenes-regresion-automatica.yml
+    with:
+      candidate_sha: ${{ needs.gate_tree.outputs.test_sha }}
+    secrets: inherit
+
+  frontend_release_tests:
+    permissions:
+      contents: read
+    name: Frontend candidate - associated browser and contract tests on TEST
+    needs: [analyze, frontend_only_delta, promote_test, architecture_test, gate_tree]
+    if: >-
+      ${{ always() && needs.analyze.result == 'success' &&
+          ((inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success') ||
+           (inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && needs.analyze.outputs.frontend_changed == '1')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: test, fetch-depth: 0}
+      - uses: actions/setup-node@v5
+        with: {node-version: '22.14.0'}
+      - run: git fetch origin develop test main --prune
+      - name: Install browser dependencies
+        run: |
+          npm install --prefix e2e --ignore-scripts --no-audit --no-fund
+          cd e2e
+          npx playwright install --with-deps chromium
+      - name: Select tests associated with the actual promoted delta
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          TEST_BEFORE: ${{ needs.analyze.outputs.test_before_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = FRONTEND_ONLY_TO_TEST ]; then base="$TEST_BEFORE"; else base=origin/main; fi
+          if [ "$MODE" != TEST_TO_DEMO ]; then
+            bash scripts/release/validate-frontend-only-delta.sh "$base" origin/test
+          fi
+          node scripts/release/select-frontend-tests.cjs "$base" origin/test > /tmp/frontend-specs.txt
+          cat /tmp/frontend-specs.txt
+          mapfile -t units < <(git diff --name-only "$base" origin/test -- 'e2e/*.test.cjs')
+          if (( ${#units[@]} )); then node --test "${units[@]}"; fi
+          node --test scripts/release/*.test.cjs scripts/certification/frontend-target.test.cjs
+          python3 scripts/validate-architecture.py
+          node scripts/quality/check_perf01a_fast_default.cjs
+      - name: Start frontend locally with forced TEST backend (no DEMO)
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8787 --bind 127.0.0.1 > /tmp/frontend-release-http.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/version.json >/dev/null && exit 0; sleep 1; done
+          exit 1
+      - name: Run changed read-only desktop cases (no persistent writes)
+        env:
+          E2E_TEST_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          E2E_ENABLE_WRITES: NO
+          E2E_WRITE_CONFIRM: NO
+          E2E_BASE_URL: http://127.0.0.1:8787
+          E2E_ALLOWED_HOSTS: 127.0.0.1,localhost
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${E2E_TEST_PASSWORD:-}" || { echo '::error::TEST_CREDENTIAL_MISSING'; exit 24; }
+          mapfile -t specs < /tmp/frontend-specs.txt
+          (( ${#specs[@]} > 0 )) || { echo '::error::FRONTEND_COVERAGE_EMPTY'; exit 24; }
+          cd e2e
+          npx playwright test "${specs[@]}" --project=desktop --grep-invert '@transactional|@write'
+          node ../scripts/release/assert-frontend-playwright.cjs test-results/results.json | tee ../frontend-release-evidence.json
+      - name: Upload minimal frontend release evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: frontend-release-tests-${{ github.run_id }}
+          path: |
+            frontend-release-evidence.json
+            e2e/test-results/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  promote_demo:
+    permissions:
+      contents: write
+      actions: read
+    name: Promote TEST to DEMO
+    needs: [analyze, frontend_only_delta, promote_test, architecture_test, gate_tree, full_release_tests, frontend_release_tests]
+    if: >-
+      ${{ always() && needs.analyze.result == 'success' &&
+          ((inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && needs.full_release_tests.result == 'success' && (needs.analyze.outputs.frontend_changed != '1' || needs.frontend_release_tests.result == 'success')) ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' &&
+            needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success')) }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
@@ -237,29 +375,32 @@ jobs:
           fi
           case "$ANALYZED_STATUS" in OK|PROMOTION_AVAILABLE) ;; *) echo "::error::Unsafe TEST -> DEMO relation: $ANALYZED_STATUS"; exit 3;; esac
       - run: bash scripts/release/validate-frontend-version.sh origin/main origin/test
-      - name: Require exact R13 R6 FULL RRMM evidence before DEMO promotion
+      - name: Recheck certified TEST tree immediately before promotion
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
+          EXPECTED_TEST_TREE: ${{ needs.gate_tree.outputs.test_tree }}
+          EXPECTED_TEST_SHA: ${{ needs.gate_tree.outputs.test_sha }}
         run: |
           set -euo pipefail
-          # TEST and DEVELOP must be the same application tree, not simply
-          # two individually green branches or a historical FULL artifact.
-          [ "$(git rev-parse origin/test^{tree})" = "$(git rev-parse origin/develop^{tree})" ] || {
-            echo '::error::TEST tree differs from DEVELOP: no DEMO promotion.'; exit 40;
+          git fetch origin develop test main --prune
+          bash scripts/release/validate-release-tree.sh origin/develop origin/test
+          [ "$(git rev-parse origin/test)" = "$EXPECTED_TEST_SHA" ] || {
+            echo "::error::RELEASE_SHA_CHANGED: TEST commit changed after certification."; exit 45;
           }
-          sha="$(git rev-parse origin/develop)"
-          version="$(node -p "require('./version.json').version")"
-          run_id="$(gh api "repos/${GH_REPOSITORY}/actions/workflows/develop-frontend-preview.yml/runs?head_sha=${sha}&per_page=30" --jq '[.workflow_runs[] | select(.conclusion=="success")] | .[0].id // empty')"
-          [ -n "$run_id" ] || { echo '::error::No successful FULL DEVELOP run for exact SHA.'; exit 41; }
-          name="$(gh api "repos/${GH_REPOSITORY}/actions/runs/${run_id}/artifacts" --jq '[.artifacts[] | select(.name | startswith("yebenes-regresion-informe-"))] | .[0].name // empty')"
-          [ -n "$name" ] || { echo '::error::No retained FULL regression artifact for exact SHA.'; exit 42; }
-          temp="$(mktemp -d)"
-          trap 'rm -rf "$temp"' EXIT
-          gh run download "$run_id" --repo "$GH_REPOSITORY" --name "$name" --dir "$temp"
-          node scripts/release/rrmm-demo-evidence.cjs "$temp" "$sha" "$version"
-          echo 'RRMM: FULL exact-SHA and four TEST browser diagnostics PASS.' >> "$GITHUB_STEP_SUMMARY"
+          actual="$(git rev-parse origin/test^{tree})"
+          [ "$actual" = "$EXPECTED_TEST_TREE" ] || {
+            echo '::error::RELEASE_TREE_CHANGED: TEST moved after certification. Rerun promotion.'; exit 45;
+          }
+      - name: Reject late changes on destination MAIN
+        shell: bash
+        env:
+          EXPECTED_MAIN: ${{ needs.analyze.outputs.main_before_sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin main --prune
+          [ "$(git rev-parse origin/main)" = "$EXPECTED_MAIN" ] || {
+            echo '::error::RELEASE_DESTINATION_MOVED: MAIN changed after analysis. Rerun promotion.'; exit 46;
+          }
       - run: bash scripts/release/promote-branch.sh test main
       - name: Verify DEMO content alignment
         run: |
@@ -449,7 +590,7 @@ jobs:
       ${{ always() &&
           ((inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
            (inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_demo.result == 'success' && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped')) ||
-           (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.frontend_release_tests.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success')) }}
     uses: ./.github/workflows/pages-multi-environment.yml
@@ -459,7 +600,7 @@ jobs:
     permissions:
       contents: read
     name: Promotion summary
-    needs: [analyze, frontend_only_delta, frontend_develop_preview, backend_preview_gate, architecture_develop_backend_preview, migrations_develop_backend_preview, edge_develop_backend_preview, promote_test, promote_demo, architecture_test, migrations_test, edge_test, architecture_demo, migrations_demo, edge_demo, frontend]
+    needs: [analyze, frontend_only_delta, gate_tree, full_release_tests, frontend_release_tests, frontend_develop_preview, backend_preview_gate, architecture_develop_backend_preview, migrations_develop_backend_preview, edge_develop_backend_preview, promote_test, promote_demo, architecture_test, migrations_test, edge_test, architecture_demo, migrations_demo, edge_demo, frontend]
     if: ${{ always() && inputs.mode != 'DRY_RUN' }}
     runs-on: ubuntu-26.04
     steps:
@@ -467,7 +608,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo '## Promotion V2.7.2 summary' >> "$GITHUB_STEP_SUMMARY"
+          echo '## Promotion V2.8 - CI-aware frontend releases' >> "$GITHUB_STEP_SUMMARY"
           echo '- Git promotion: handled by selected operation' >> "$GITHUB_STEP_SUMMARY"
           echo '- Migrations/contracts: full promotions only; frontend-only modes skip them' >> "$GITHUB_STEP_SUMMARY"
           echo '- Edge Functions: full promotions only, conditional on source diff' >> "$GITHUB_STEP_SUMMARY"
@@ -486,12 +627,18 @@ jobs:
             [ '${{ needs.migrations_test.result }}' = success ]
             echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           elif [ '${{ inputs.mode }}' = 'TEST_TO_DEMO' ]; then
-            [ '${{ needs.promote_demo.result }}' = success ]
-            [ '${{ needs.architecture_demo.result }}' = success ]
-            [ '${{ needs.migrations_demo.result }}' = success ]
-            echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
+            check_required 'promote_demo' '${{ needs.promote_demo.result }}'
+            check_required 'architecture_demo' '${{ needs.architecture_demo.result }}'
+            check_required 'migrations_demo' '${{ needs.migrations_demo.result }}'
+            check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
+            check_required 'gate_tree' '${{ needs.gate_tree.result }}'
+            if [ '${{ needs.analyze.outputs.frontend_changed }}' = 1 ]; then
+              check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
+            fi
+            echo '✅ TEST full read-only gate and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           else
             [ '${{ needs.frontend_only_delta.result }}' = success ]
+            [ '${{ needs.frontend_release_tests.result }}' = success ]
             case '${{ inputs.mode }}' in
               FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL)
                 [ '${{ needs.promote_test.result }}' = success ]
@@ -509,5 +656,5 @@ jobs:
             [ '${{ needs.edge_test.result }}' = skipped ]
             [ '${{ needs.edge_demo.result }}' = skipped ]
             [ '${{ needs.frontend.result }}' = success ]
-            echo '✅ Frontend-only promotion published. Supabase migrations/contracts and Edge Functions skipped.' >> "$GITHUB_STEP_SUMMARY"
+            echo '✅ Frontend + associated read-only browser tests certified. Supabase migrations and Edge Functions skipped.' >> "$GITHUB_STEP_SUMMARY"
           fi
