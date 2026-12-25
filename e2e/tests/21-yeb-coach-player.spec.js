@@ -102,11 +102,12 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     const before=await choices.evaluateAll(items=>items.filter(el=>el.checked).map(el=>el.value));
     const primary=dialog.locator('#coachPlayerPrimary');
     const originalPrimary=await primary.inputValue();
-    // Select a currently unchecked position without submitting the form.
-    const target=choices.locator('xpath=..').filter({has:page.locator('input:not(:checked)')}).first();
-    if(await target.count()){
-      const checkbox=target.locator('input');
-      const code=await checkbox.inputValue();
+    // Resolve the position code once; never keep a locator filtered by checked state.
+    const uncheckedCodes=await choices.evaluateAll(items=>items.filter(el=>!el.checked).map(el=>el.value));
+    if(uncheckedCodes.length>0){
+      const code=uncheckedCodes[0];
+      const checkbox=pitch.locator(`input[name="position"][value="${code}"]`);
+      const target=checkbox.locator('xpath=..');
       await checkbox.check();
       await expect(checkbox).toBeChecked();
       await expect(primary.locator(`option[value="${code}"]`)).toHaveCount(1);
