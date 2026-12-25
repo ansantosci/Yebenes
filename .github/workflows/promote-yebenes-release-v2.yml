@@ -608,6 +608,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          check_required() {
+            local job="$1"
+            local result="$2"
+            if [ "$result" != "success" ]; then
+              echo "::error::Required release job '$job' ended with '$result' (expected success)."
+              echo "- BLOCKED: $job = $result" >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+            echo "- PASS: $job" >> "$GITHUB_STEP_SUMMARY"
+          }
           echo '## Promotion V2.8 - CI-aware frontend releases' >> "$GITHUB_STEP_SUMMARY"
           echo '- Git promotion: handled by selected operation' >> "$GITHUB_STEP_SUMMARY"
           echo '- Migrations/contracts: full promotions only; frontend-only modes skip them' >> "$GITHUB_STEP_SUMMARY"
