@@ -28,17 +28,27 @@ test.describe('TEST-ACCESS Club (solo lectura)',()=>{
   await expect(page.locator('#coachSearch')).toBeVisible();await page.locator('#coachSearch').fill('E2E_SIN_COINCIDENCIA');
   await expect(page.locator('#coachSearch')).toHaveValue('E2E_SIN_COINCIDENCIA');await page.locator('#coachSearch').clear();
  });
- test('YEB-CLB-05 @auth: Estructura permite inspeccionar temporadas y abrir alta sin guardarla',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+ test('YEB-CLB-05 @auth: Estructura remota permite consultar temporadas sin exponer altas locales',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
   await expect(page.locator('#seasonsTable')).toBeAttached();
   await expect(page.locator('#structureTeamsTable')).toBeAttached();
-  await expect(page.locator('#openSeasonModal')).toBeVisible();await page.locator('#openSeasonModal').click();
-  await expect(page.locator('#seasonModal')).toBeVisible();await expect(page.locator('#seasonForm')).toBeVisible();
-  await page.locator('#cancelSeason').click();await expect(page.locator('#seasonModal')).toBeHidden();
+  await expect.poll(()=>page.locator('#seasonsTable tr').count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(page.locator('#structureSeasonName')).not.toBeEmpty();
+  // En modo Supabase dbStructureLoaded=true; crear temporadas locales esta deshabilitado.
+  // Afirmar su ocultacion es parte del contrato, no omitir el caso.
+  await expect(page.locator('#openSeasonModal')).toBeHidden();
+  await expect(page.locator('#seasonModal')).toBeHidden();
  });
- test('YEB-CLB-06 @auth: formulario de equipo se abre y se cierra sin alterar estructura',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
-  await expect(page.locator('#openTeamModal')).toBeVisible();await page.locator('#openTeamModal').click();
-  await expect(page.locator('#teamModal')).toBeVisible();await expect(page.locator('#teamForm')).toBeVisible();
-  await page.locator('#cancelTeam').click();await expect(page.locator('#teamModal')).toBeHidden();
+ test('YEB-CLB-06 @auth @dataset: Club abre configuracion de un equipo existente y la cierra sin guardar',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+  // En Supabase se gestionan equipos existentes, pero no se ofrecen altas locales.
+  await expect(page.locator('#openTeamModal')).toBeHidden();
+  const rows=page.locator('#structureTeamsTable tr.structure-team-row');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(rows.first()).toBeVisible();
+  await rows.first().click();
+  await expect(page.locator('#teamModal')).toBeVisible();
+  await expect(page.locator('#teamForm')).toBeVisible();
+  await page.locator('#cancelTeam').click();
+  await expect(page.locator('#teamModal')).toBeHidden();
  });
  test('YEB-CLB-07 @auth: Club sin people.manage no ve administración de Personas',async({page},t)=>{desktop(t);await club(page);
   const nav=await visibleNav(page);
