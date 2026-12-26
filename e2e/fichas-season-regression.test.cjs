@@ -76,12 +76,13 @@ test('FCH-06: actual federation phases remain independent of readiness',()=>{
  assert.match(html,/value="datos_validados">Datos validados/);
  assert.match(html,/value="ficha_tramitada">Ficha tramitada/);
 });
-test('FCH-07: owner of corrections is Club; missing family docs go to family, submitted docs to Club',()=>{
+test('FCH-07: only explicit correction request delegates to family; submitted docs go to Club',()=>{
  const club={inscription:{estado:'pendiente_revision_inicial'},assignment:null,representation:{},requirements:[req('aportado')]};
  const family={inscription:{estado:'devuelta_familia'},assignment:{equipo_id:'a'},representation:{},requirements:[req('pendiente')]};
  assert.equal(states.fichasPendingActors(club).has('club'),true);
  assert.equal(states.fichasPendingActors(family).has('familia'),true);
  assert.equal(states.fichasPendingActors(family).has('club'),false);
+ assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}).has('familia'),false);
  assert.match(app,/sb\.rpc\('solicitar_correcciones_inscripcion',\{p_inscripcion_id:v\.inscription\.id,p_mensaje:msg\}\)/);
  assert.match(html,/id="clubPendingActorFilter"/);
 });
@@ -196,4 +197,38 @@ test('FCH-20: state/activity v1 RPCs stay non-executable for client; direct stat
  const migration112=fs.readFileSync(path.join(root,'supabase/migrations/112_perf01a_transacciones_y_temporalidad.sql'),'utf8');
  assert.match(migration112,/p_estado_nuevo NOT IN \('datos_validados','ficha_tramitada'\)/);
  assert.match(migration112,/PERF01A_STATE_USE_EXISTING_DOMAIN_FLOW/);
+});
+
+// FCH-2: isolated, executable business classification tests; no Supabase writes.
+test('FCH-21: 386 TEST-like records with pending docs never become 386 family actions',()=>{
+ const rows=[
+  ...Array.from({length:233},()=>({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]})),
+  ...Array.from({length:76},()=>({inscription:{estado:'ficha_tramitada'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]})),
+  ...Array.from({length:77},()=>({inscription:{estado:'pendiente_revision_inicial'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}))
+ ];
+ assert.equal(rows.filter(v=>states.fichasPendingActors(v).has('familia')).length,0);
+ assert.equal(rows.filter(v=>states.fichasPendingActors(v).has('club')).length,77);
+});
+test('FCH-22: correction request, family reply and subsequent review follow installed RPC states',()=>{
+ const returned={inscription:{estado:'devuelta_familia'},requirements:[req('pendiente')],assignment:{equipo_id:'a'}};
+ assert.deepEqual([...states.fichasPendingActors(returned)],['familia']);
+ const replied={...returned,inscription:{estado:'pendiente_revision_inicial'}};
+ assert.deepEqual([...states.fichasPendingActors(replied)],['club']);
+ assert.match(app,/sb\.rpc\('solicitar_correcciones_inscripcion'/);
+});
+test('FCH-23: missing documents, completed federation and cancelled enrollment do not imply family action',()=>{
+ for(const state of ['datos_validados','ficha_tramitada','cancelada']){
+  const actors=states.fichasPendingActors({inscription:{estado:state},assignment:{equipo_id:'a'},requirements:[req('pendiente')],birth:'2018-01-01',representation:null});
+  assert.equal(actors.has('familia'),false);
+ }
+ assert.equal(states.fichasPendingActors({inscription:{estado:'ficha_tramitada'},assignment:null,requirements:[req('aportado')]}).size,0);
+});
+test('FCH-24: Club handles uploaded/rejected mandatory docs and unassigned validated enrollment',()=>{
+ for(const state of ['aportado','declarado_realizado','rechazado','nueva_version_solicitada']){
+  const actors=states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req(state)]});
+  assert.equal(actors.has('club'),true);assert.equal(actors.has('familia'),false);
+ }
+ const unassigned=states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:null,requirements:[]});
+ assert.equal(unassigned.has('club'),true);
+ assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).size,0);
 });
