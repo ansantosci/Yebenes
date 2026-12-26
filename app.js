@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.77';
+const APP_VERSION='96.6.78';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -227,7 +227,7 @@ function canAny(...capabilities){const owned=capabilitiesForRole();return capabi
 function elementCapabilityAllowed(el){const raw=String(el?.dataset?.capabilityAny||'').trim();return !raw||raw.split(/\s+/).some(capability=>can(capability))}
 const DEFAULT_VISUAL_THEME={
   nombre_club:'C.D. Los Yebenes San Bruno',
-  logo_url:'assets/club-shield.png?v=96.6.77',
+  logo_url:'assets/club-shield.png?v=96.6.78',
   color_primario:'#d20f32',color_primario_oscuro:'#9d0b26',color_acento:'#f5c542',
   color_secundario:'#0069a8',color_secundario_oscuro:'#004f82',
   color_fondo:'#f4f7fb',color_tarjeta:'#ffffff',color_texto:'#17233b',
@@ -1972,16 +1972,22 @@ function operationalTeamMatches(player,filter){
   return filter==='unassigned'?!id:id===filter;
 }
 function fichasPendingActors(v){
+  // FCH-2: a missing requirement is NOT an open correction request to a family.
+  // Only the explicit server workflow state delegates the next action to family/player.
   const actors=new Set(),state=v.inscription?.estado;
-  if(state==='cancelada')return actors;
-  if(state==='devuelta_familia')actors.add('familia');
+  if(!state||state==='cancelada'||state==='ficha_tramitada')return actors;
+  if(state==='devuelta_familia'){
+    actors.add('familia');
+    return actors;
+  }
   if(state==='pendiente_revision_inicial')actors.add('club');
-  if(!v.assignment&&!['devuelta_familia','cancelada'].includes(state))actors.add('club');
-  if(!v.representation&&v.birth&&ageOn(v.birth)<18)actors.add('familia');
+  // An unassigned validated enrollment is an administrative assignment task.
+  if(!v.assignment&&['datos_validados','documentacion_validada','lista_para_federar'].includes(state))actors.add('club');
+  // Submitted or rejected mandatory requirements require Club review/decision;
+  // they do not prove that the family has received a correction request.
   for(const r of v.requirements||[]){
-    if(!r.obligatorio||r.estado==='validado')continue;
-    if(['aportado','declarado_realizado'].includes(r.estado))actors.add('club');
-    else actors.add('familia');
+    if(!r.obligatorio)continue;
+    if(['aportado','declarado_realizado','rechazado','nueva_version_solicitada'].includes(r.estado))actors.add('club');
   }
   return actors;
 }
@@ -4732,7 +4738,7 @@ function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.77')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.77'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.78')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.78'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.

@@ -149,3 +149,30 @@ test.describe('BIGBANG-FICHAS: temporada y responsable (solo lectura)',()=>{
   await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
  });
 });
+
+// FCH-2 browser coverage: real Club session and real TEST data, read-only.
+// A pending document is not proof of an open correction request to the family.
+test.describe('BIGBANG-FICHAS FCH-2: propietario de la siguiente accion (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-25 @auth @readonly: revision inicial corresponde al Club, no a familia',async({page},t)=>{
+  desktop(t);await club(page);
+  const phase=page.locator('#statusFilter');
+  const owner=page.locator('#clubPendingActorFilter');
+  const rows=page.locator('#adminTable tr.admin-row[data-id]');
+  await expect(phase).toBeVisible();await expect(owner).toBeVisible();
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  // Restrict to a server-defined phase rather than relying on a fixed dataset count.
+  await phase.selectOption('pendiente_revision_inicial');
+  await owner.selectOption('club');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(rows.first().locator('.workflow-pill')).toHaveClass(/pendiente_revision_inicial/);
+  // Same phase must never be treated as an outstanding family correction request.
+  await owner.selectOption('familia');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBe(0);
+  await expect(page.locator('#adminTable')).toContainText('No hay jugadores que coincidan con los filtros.');
+  // Reset both filters, including pagination, without any write request.
+  await owner.selectOption('all');await phase.selectOption('all');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
+ });
+});
