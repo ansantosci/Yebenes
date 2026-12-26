@@ -101,7 +101,41 @@ test.describe('Fichas: detalle e integridad (Club TEST)',()=>{
   desktop(t);await club(page);
   await expect(page.locator('#clubPaginationTop .pagination-size')).toBeVisible({timeout:30000});
   const size=page.locator('#clubPaginationTop .pagination-size');
-  await size.selectOption('10');await expect(size).toHaveValue('10');
+  await size.selectOption('25');await expect(size).toHaveValue('25');
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('yebenes-list-page-size-v1'))).not.toBeNull();
+ });
+});
+
+// FCH-1 regression (READ ONLY): these scenarios use an authorized Club JWT
+// and do not bypass the fixture's write protections or mutate TEST/DEMO.
+test.describe('BIGBANG-FICHAS: temporada y responsable (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-02 @auth @readonly: cambiar temporada recarga la RPC con la temporada elegida',async({page},t)=>{
+  desktop(t);await club(page);
+  const select=page.locator('#seasonContextSelect');
+  if(!await select.isVisible())t.skip(true,'Sin selector de gestión para este perfil');
+  const options=await select.locator('option').evaluateAll(nodes=>nodes.map(el=>el.value));
+  if(options.length<2)t.skip(true,'Solo existe una temporada en TEST');
+  const initial=await select.inputValue();const target=options.find(id=>id!==initial);
+  const request=page.waitForRequest(req=>req.url().includes('/rpc/participacion_autorizada_v1')&&
+    req.method()==='POST'&&req.postDataJSON()?.p_temporada_id===target,{timeout:30000});
+  await select.selectOption(target);
+  await request;
+  await expect(select).toHaveValue(target);
+  await expect(page.locator('#adminTable')).not.toContainText('Cargando fichas', {timeout:30000});
+  // Restore previous context without writing business data.
+  await select.selectOption(initial);
+  await expect(select).toHaveValue(initial);
+ });
+ test('YEB-FCH-03 @auth @readonly: fase federativa y responsable son filtros independientes',async({page},t)=>{
+  desktop(t);await club(page);
+  const phase=page.locator('#statusFilter'),owner=page.locator('#clubPendingActorFilter');
+  await expect(phase).toBeVisible();await expect(owner).toBeVisible();
+  await phase.selectOption('datos_validados');await expect(phase).toHaveValue('datos_validados');
+  await owner.selectOption('club');await expect(owner).toHaveValue('club');
+  await expect(page.locator('#adminTable')).not.toContainText('Cargando fichas');
+  await owner.selectOption('familia');await expect(owner).toHaveValue('familia');
+  await owner.selectOption('all');await phase.selectOption('all');
+  await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
  });
 });
