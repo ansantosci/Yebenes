@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.80';
+const APP_VERSION='96.6.81';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1998,6 +1998,17 @@ function fichasWorkItems(v){
   if(!work.has('club')&&!work.has('familia'))work.add('no_assigned_action');
   return work;
 }
+// FCH-3C: navigation hint only; never authorizes or mutates a record.
+function fichasTargetTab(queue){
+  if(queue==='review_data'||queue==='assign_team')return 'data';
+  if(queue==='review_docs'||queue==='docs_incomplete')return 'docs';
+  if(queue==='waiting_family'||queue==='familia')return 'history';
+  return 'summary';
+}
+function fichasOpenContextTab(){
+  if(activeClubViewId()!=='clubView')return 'summary';
+  return fichasTargetTab($('#clubPendingActorFilter')?.value||'all');
+}
 function fichasPendingActors(v){return fichasWorkItems(v)}
 function fichasNeedsReview(v){
   const work=fichasWorkItems(v);
@@ -2047,7 +2058,7 @@ async function renderRemoteClub(options={}){
       return `<tr class="admin-row" data-id="${esc(v.id)}" tabindex="0"><td><strong>${esc(v.name)}</strong></td><td>${esc(v.categoryName)}</td><td>${esc(v.teamName)}</td><td><span class="workflow-pill ${esc(v.inscription?.estado||'')}">${esc(remotePlayerStateLabel(v))}</span></td><td>${pending.length?esc(pending.join(' · ')):'—'}</td><td>${economic?`<span class="status ${economic.ok?'complete':'pending'}">${esc(economic.label)}</span>`:'—'}</td><td><span class="status ${medicalVisualClass(med)}">${esc(med.label)}</span></td></tr>`;
     }).join(''):'<tr><td colspan="7">No hay jugadores que coincidan con los filtros.</td></tr>';
     perf01aCheckpoint(perfRenderTrace,'tabla_dom');
-    $$('.admin-row').forEach(r=>{r.onclick=()=>useFast?openFastFichasDetail(r.dataset.id):openRemoteAdminPlayer(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(useFast)openFastFichasDetail(r.dataset.id);else openRemoteAdminPlayer(r.dataset.id)}}});
+    $$('.admin-row').forEach(r=>{r.onclick=()=>{activeAdminPlayerTab=fichasOpenContextTab();return useFast?openFastFichasDetail(r.dataset.id):openRemoteAdminPlayer(r.dataset.id)};r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activeAdminPlayerTab=fichasOpenContextTab();if(useFast)openFastFichasDetail(r.dataset.id);else openRemoteAdminPlayer(r.dataset.id)}}});
     renderListPagination('club',rows.length,listPlayers.length,()=>renderRemoteClub({silent:true,refresh:false}));
     const operational=listPlayers.filter(v=>fichasSeasonIncludes(v));$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>remoteFederationReadiness(v).isReady).length;$('#statDocs').textContent=operational.filter(v=>!federationDocsComplete(v)).length;$('#statReview').textContent=operational.filter(v=>fichasNeedsReview(v)).length;$('#statMedical90').textContent=operational.filter(v=>remoteMedicalEvaluation(v).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;return d!==null&&d>=0&&d<=30}).length;if(currentRole!=='coach')$('#statPaymentPending').textContent=operational.filter(v=>!economicState(v).ok).length;updateQuickFilterUI();
     perf01aCheckpoint(perfRenderTrace,'paginacion_y_kpis');

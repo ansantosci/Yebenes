@@ -217,3 +217,22 @@ test.describe('BIGBANG-FICHAS FCH-3B: cola administrativa (solo lectura)',()=>{
   await filter.selectOption('all');await expect(filter).toHaveValue('all');
  });
 });
+
+// FCH-3C: authenticated, read-only contextual entry and return to existing list.
+test.describe('BIGBANG-FICHAS FCH-3C: navegacion contextual (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-28 @auth @readonly: cola revisar datos abre Datos y conserva filtros',async({page},t)=>{
+  desktop(t);await club(page);
+  const queue=page.locator('#clubPendingActorFilter');
+  await queue.selectOption('review_data');
+  const row=page.locator('#adminTable tr.admin-row[data-id]').first();
+  await expect(row).toBeVisible({timeout:30000});
+  await row.click();
+  const modal=page.locator('#adminPlayerModal');await expect(modal).toBeVisible({timeout:30000});
+  await expect(modal.locator('[data-player-tab="data"]')).toHaveAttribute('aria-selected','true');
+  await page.locator('#closeAdminModal').click();
+  await expect(modal).toBeHidden();
+  await expect(queue).toHaveValue('review_data');
+  await expect(row).toBeVisible();
+ });
+});

@@ -283,3 +283,18 @@ test('FCH-30: all work options are present in existing responsive filter',()=>{
   assert.match(html,new RegExp('value="'+name+'"'));
  assert.match(fch3browser,/YEB-FCH-27/);
 });
+
+// FCH-3C contextual navigation is a UI hint; it does not change permissions.
+const fch3cSource = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+require('node:test')('FCH-31: queue navigation maps data, docs and family to existing tabs',()=>{
+ const assert=require('node:assert/strict');
+ assert.match(fch3cSource,/function fichasTargetTab\(queue\)/);
+ for(const tab of ['data','docs','history','summary'])assert.match(fch3cSource,new RegExp("return '"+tab+"'"));
+ assert.match(fch3cSource,/activeAdminPlayerTab=fichasOpenContextTab\(\)/);
+});
+require('node:test')('FCH-32: existing pagination and filters survive detail opening',()=>{
+ const assert=require('node:assert/strict');
+ assert.match(fch3cSource,/function fichasOpenContextTab\(\)/);
+ assert.match(fch3cSource,/renderListPagination\('club'/);
+ assert.match(fch3cSource,/setAdminPlayerTab\(activeAdminPlayerTab\|\|'summary'\)/);
+});
