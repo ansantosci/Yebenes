@@ -176,3 +176,22 @@ test.describe('BIGBANG-FICHAS FCH-2: propietario de la siguiente accion (solo le
   await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
  });
 });
+
+// FCH-3A responsive regression. Authenticated Club TEST, no writes.
+test.describe('BIGBANG-FICHAS FCH-3A: filtros responsive (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ for(const width of [390,768,1280,1716]){
+  test(`YEB-FCH-26 @auth @readonly: filtros dentro del viewport ${width}px`,async({page})=>{
+   await page.setViewportSize({width,height:900});await club(page);
+   const filters=page.locator('#clubView .fichas-filters');
+   await expect(filters).toBeVisible();
+   for(const selector of ['#searchInput','#clubCategoryFilter','#clubTeamFilter','#clubPaymentFilter','#clubMedicalFilter','#statusFilter','#clubPendingActorFilter']){
+    const el=page.locator(selector);if(!(await el.isVisible()))continue;
+    const box=await el.boundingBox();expect(box,selector).not.toBeNull();
+    expect(box.x,selector).toBeGreaterThanOrEqual(-1);
+    expect(box.x+box.width,selector).toBeLessThanOrEqual(width+1);
+   }
+   const box=await filters.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  });
+ }
+});

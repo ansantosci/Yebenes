@@ -1705,3 +1705,14 @@ button.ghost.small:hover{background:#f0f7fb}
 .coach-player-pitch-choice:hover,.coach-player-pitch-choice:focus-within{z-index:5}
 .coach-player-pitch-choice:hover .coach-player-pitch-tooltip,.coach-player-pitch-choice:focus-within .coach-player-pitch-tooltip{display:block}
 @media(max-width:520px){.coach-player-pitch{width:100%;aspect-ratio:4/6}.coach-player-pitch-choice{padding:3px;font-size:9px;gap:2px;min-height:25px}.coach-player-pitch-choice input{width:13px;height:13px}}
+
+/* FCH-3A: Fichas filters stay within their own viewport; only table may scroll.
+   Scoped to Club Fichas to avoid changing other application filters. */
+#clubView .fichas-section-head{display:block;min-width:0}
+#clubView .fichas-section-head>div:first-child{margin-bottom:12px}
+#clubView .fichas-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%;max-width:100%;min-width:0}
+#clubView .fichas-filters>input:not([hidden]),#clubView .fichas-filters>select:not([hidden]){display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:44px;margin:0}
+#clubView .fichas-filters>[hidden]{display:none!important}
+@media(max-width:1050px){#clubView .fichas-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){#clubView .fichas-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){#clubView .fichas-filters{grid-template-columns:minmax(0,1fr)}}

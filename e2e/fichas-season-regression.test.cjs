@@ -232,3 +232,17 @@ test('FCH-24: Club handles uploaded/rejected mandatory docs and unassigned valid
  assert.equal(unassigned.has('club'),true);
  assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).size,0);
 });
+
+// FCH-3A static guard: responsive layout is scoped, breakpoints and Playwright coverage exist.
+const fch3fs=require('node:fs');
+const fch3css=fch3fs.readFileSync(require('node:path').join(__dirname,'../styles.css'),'utf8');
+const fch3html=fch3fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const fch3browser=fch3fs.readFileSync(require('node:path').join(__dirname,'tests/13-yeb-club.spec.js'),'utf8');
+require('node:test')('FCH-25: Fichas filter grid has bounded responsive widths and associated browser tests',()=>{
+ const assert=require('node:assert/strict');
+ assert.match(fch3html,/class="filters fichas-filters"/);
+ assert.match(fch3css,/#clubView \.fichas-filters\{display:grid/);
+ for(const w of [1050,720,420])assert.ok(fch3css.includes(`max-width:${w}px`));
+ assert.match(fch3css,/grid-template-columns:minmax\(0,1fr\)/);
+ assert.match(fch3browser,/YEB-FCH-26/);
+});
