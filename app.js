@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.79';
+const APP_VERSION='96.6.80';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1971,25 +1971,37 @@ function operationalTeamMatches(player,filter){
   const id=player.assignment?.equipo_id||null;
   return filter==='unassigned'?!id:id===filter;
 }
-function fichasPendingActors(v){
-  // FCH-2: a missing requirement is NOT an open correction request to a family.
-  // Only the explicit server workflow state delegates the next action to family/player.
-  const actors=new Set(),state=v.inscription?.estado;
-  if(!state||state==='cancelada'||state==='ficha_tramitada')return actors;
+function fichasWorkItems(v){
+  // FCH-3B: a queue is not the same as federation readiness, RRMM or payment.
+  // Never infer an open family request from a pending document alone.
+  const work=new Set(),state=v.inscription?.estado;
+  if(!state||state==='cancelada')return work;
   if(state==='devuelta_familia'){
-    actors.add('familia');
-    return actors;
+    work.add('familia');work.add('waiting_family');
+    return work;
   }
-  if(state==='pendiente_revision_inicial')actors.add('club');
-  // An unassigned validated enrollment is an administrative assignment task.
-  if(!v.assignment&&['datos_validados','documentacion_validada','lista_para_federar'].includes(state))actors.add('club');
-  // Submitted or rejected mandatory requirements require Club review/decision;
-  // they do not prove that the family has received a correction request.
-  for(const r of v.requirements||[]){
-    if(!r.obligatorio)continue;
-    if(['aportado','declarado_realizado','rechazado','nueva_version_solicitada'].includes(r.estado))actors.add('club');
+  if(state==='pendiente_revision_inicial'){
+    work.add('club');work.add('review_data');
   }
-  return actors;
+  if((v.requirements||[]).some(r=>r.obligatorio&&r.estado!=='validado'))work.add('docs_incomplete');
+  if(state!=='ficha_tramitada'){
+    if(!v.assignment&&['datos_validados','documentacion_validada','lista_para_federar'].includes(state)){
+      work.add('club');work.add('assign_team');
+    }
+    const mandatory=(v.requirements||[]).filter(r=>r.obligatorio);
+    if(mandatory.some(r=>['aportado','declarado_realizado','rechazado','nueva_version_solicitada'].includes(r.estado))){
+      work.add('club');work.add('review_docs');
+    }
+    // This is a readiness signal, NOT proof of a federation state transition.
+    if(['datos_validados','documentacion_validada','lista_para_federar'].includes(state)&&remoteFederationReadiness(v).isReady)work.add('ready_to_process');
+  }
+  if(!work.has('club')&&!work.has('familia'))work.add('no_assigned_action');
+  return work;
+}
+function fichasPendingActors(v){return fichasWorkItems(v)}
+function fichasNeedsReview(v){
+  const work=fichasWorkItems(v);
+  return work.has('review_data')||work.has('review_docs');
 }
 function fichasPhaseMatches(v,filter){
   return filter==='all'||filter===v.inscription?.estado||
@@ -2026,7 +2038,7 @@ async function renderRemoteClub(options={}){
     const tf=$('#clubTeamFilter')?.value||'all',pf=can('economy.read_all')?$('#clubPaymentFilter')?.value||'all':'all',mf=$('#clubMedicalFilter')?.value||'all';
     if($('#clubPaymentFilter'))$('#clubPaymentFilter').hidden=!can('economy.read_all');
     const q=$('#searchInput').value.trim().toLowerCase(),f=$('#statusFilter').value,cf=$('#clubCategoryFilter')?.value||'all',actorFilter=$('#clubPendingActorFilter')?.value||'all';
-    const rows=listPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&(['pendiente_revision_inicial','devuelta_familia'].includes(v.inscription?.estado)||(v.requirements||[]).some(r=>['aportado','declarado_realizado'].includes(r.estado))))||(clubQuickFilter==='medical90'&&remoteMedicalEvaluation(v).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&fichasPhaseMatches(v,f)&&(actorFilter==='all'||fichasPendingActors(v).has(actorFilter))&&(cf==='all'||v.inscription?.categoria_id===cf)&&fichasSeasonIncludes(v)&&operationalTeamMatches(v,tf)&&(pf==='all'||(pf==='pending'?!economicState(v).ok:economicState(v).ok))&&(mf==='all'||operationMedicalAlert(v))&&v.name.toLowerCase().includes(q)});
+    const rows=listPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&fichasNeedsReview(v))||(clubQuickFilter==='medical90'&&remoteMedicalEvaluation(v).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&fichasPhaseMatches(v,f)&&(actorFilter==='all'||fichasPendingActors(v).has(actorFilter))&&(cf==='all'||v.inscription?.categoria_id===cf)&&fichasSeasonIncludes(v)&&operationalTeamMatches(v,tf)&&(pf==='all'||(pf==='pending'?!economicState(v).ok:economicState(v).ok))&&(mf==='all'||operationMedicalAlert(v))&&v.name.toLowerCase().includes(q)});
     perf01aCheckpoint(perfRenderTrace,'filtrado_indicadores');
     const sortedRows=sportingListSort(rows,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
     const pageRows=pagedRows('club',sortedRows);
@@ -2037,7 +2049,7 @@ async function renderRemoteClub(options={}){
     perf01aCheckpoint(perfRenderTrace,'tabla_dom');
     $$('.admin-row').forEach(r=>{r.onclick=()=>useFast?openFastFichasDetail(r.dataset.id):openRemoteAdminPlayer(r.dataset.id);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(useFast)openFastFichasDetail(r.dataset.id);else openRemoteAdminPlayer(r.dataset.id)}}});
     renderListPagination('club',rows.length,listPlayers.length,()=>renderRemoteClub({silent:true,refresh:false}));
-    const operational=listPlayers.filter(v=>fichasSeasonIncludes(v));$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>remoteFederationReadiness(v).isReady).length;$('#statDocs').textContent=operational.filter(v=>!federationDocsComplete(v)).length;$('#statReview').textContent=operational.filter(v=>['pendiente_revision_inicial','devuelta_familia'].includes(v.inscription?.estado)||(v.requirements||[]).some(r=>['aportado','declarado_realizado'].includes(r.estado))).length;$('#statMedical90').textContent=operational.filter(v=>remoteMedicalEvaluation(v).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;return d!==null&&d>=0&&d<=30}).length;if(currentRole!=='coach')$('#statPaymentPending').textContent=operational.filter(v=>!economicState(v).ok).length;updateQuickFilterUI();
+    const operational=listPlayers.filter(v=>fichasSeasonIncludes(v));$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>remoteFederationReadiness(v).isReady).length;$('#statDocs').textContent=operational.filter(v=>!federationDocsComplete(v)).length;$('#statReview').textContent=operational.filter(v=>fichasNeedsReview(v)).length;$('#statMedical90').textContent=operational.filter(v=>remoteMedicalEvaluation(v).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;return d!==null&&d>=0&&d<=30}).length;if(currentRole!=='coach')$('#statPaymentPending').textContent=operational.filter(v=>!economicState(v).ok).length;updateQuickFilterUI();
     perf01aCheckpoint(perfRenderTrace,'paginacion_y_kpis');
     if(perfRenderTrace)requestAnimationFrame(()=>requestAnimationFrame(()=>perf01aCheckpoint(perfRenderTrace,'pintado_dos_frames')));
   }catch(err){console.error('Carga fichas Supabase',err);if(!silent)$('#adminTable').innerHTML=`<tr><td colspan="7">No se pudieron cargar las fichas: ${esc(err.message||err)}</td></tr>`;if(options?.requireFresh)throw err}
