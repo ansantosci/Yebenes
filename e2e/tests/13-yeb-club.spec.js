@@ -195,3 +195,25 @@ test.describe('BIGBANG-FICHAS FCH-3A: filtros responsive (solo lectura)',()=>{
   });
  }
 });
+
+// FCH-3B: no writes; filters are independent of pagination and preserve scope.
+test.describe('BIGBANG-FICHAS FCH-3B: cola administrativa (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-27 @auth @readonly: cola, KPI y filtros coherentes',async({page},t)=>{
+  desktop(t);await club(page);
+  const filter=page.locator('#clubPendingActorFilter');
+  const count=page.locator('#clubPaginationTop');
+  await expect(filter).toBeVisible();
+  for(const key of ['review_data','review_docs','docs_incomplete','familia','no_assigned_action']){
+   await filter.selectOption(key);await expect(filter).toHaveValue(key);
+   await expect(count).toBeVisible();
+   await expect(page.locator('#adminTable tr').first()).toBeVisible();
+  }
+  await filter.selectOption('review_data');
+  await expect.poll(()=>page.locator('#adminTable tr.admin-row[data-id]').count(),{timeout:30000}).toBeGreaterThan(0);
+  await filter.selectOption('familia');
+  // The number may be zero or positive; never assume a fixed TEST dataset.
+  await expect(page.locator('#adminTable tr').first()).toBeVisible();
+  await filter.selectOption('all');await expect(filter).toHaveValue('all');
+ });
+});

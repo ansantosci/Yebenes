@@ -12,7 +12,7 @@ const migration113=fs.readFileSync(path.join(root,'supabase/migrations/113_perf0
 const funcs=(begin,end)=>app.slice(app.indexOf(begin),app.indexOf(end,app.indexOf(begin)));
 const calendar=funcs('function fichasManagementSeason(){','function dbCategoryName(');
 const paging=funcs('const FICHAS_READ_PAGE_SIZE=400;','function fichasRejectLimitedLists(');
-const workflow=funcs('function fichasPendingActors(v){','function operationPendingLabels(');
+const workflow=funcs('function fichasWorkItems(v){','function operationPendingLabels(');
 function context(script,extra={}){
  const globals={Date,Intl,Math,Set,Map,Promise,...extra};vm.createContext(globals);vm.runInContext(script,globals);return globals;
 }
@@ -211,9 +211,9 @@ test('FCH-21: 386 TEST-like records with pending docs never become 386 family ac
 });
 test('FCH-22: correction request, family reply and subsequent review follow installed RPC states',()=>{
  const returned={inscription:{estado:'devuelta_familia'},requirements:[req('pendiente')],assignment:{equipo_id:'a'}};
- assert.deepEqual([...states.fichasPendingActors(returned)],['familia']);
+ assert.equal(states.fichasPendingActors(returned).has('familia'),true);
  const replied={...returned,inscription:{estado:'pendiente_revision_inicial'}};
- assert.deepEqual([...states.fichasPendingActors(replied)],['club']);
+ assert.equal(states.fichasPendingActors(replied).has('club'),true);
  assert.match(app,/sb\.rpc\('solicitar_correcciones_inscripcion'/);
 });
 test('FCH-23: missing documents, completed federation and cancelled enrollment do not imply family action',()=>{
@@ -221,7 +221,7 @@ test('FCH-23: missing documents, completed federation and cancelled enrollment d
   const actors=states.fichasPendingActors({inscription:{estado:state},assignment:{equipo_id:'a'},requirements:[req('pendiente')],birth:'2018-01-01',representation:null});
   assert.equal(actors.has('familia'),false);
  }
- assert.equal(states.fichasPendingActors({inscription:{estado:'ficha_tramitada'},assignment:null,requirements:[req('aportado')]}).size,0);
+ assert.equal(states.fichasPendingActors({inscription:{estado:'ficha_tramitada'},assignment:null,requirements:[req('aportado')]}).has('club'),false);
 });
 test('FCH-24: Club handles uploaded/rejected mandatory docs and unassigned validated enrollment',()=>{
  for(const state of ['aportado','declarado_realizado','rechazado','nueva_version_solicitada']){
@@ -230,7 +230,7 @@ test('FCH-24: Club handles uploaded/rejected mandatory docs and unassigned valid
  }
  const unassigned=states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:null,requirements:[]});
  assert.equal(unassigned.has('club'),true);
- assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).size,0);
+ assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).has('club'),false);
 });
 
 // FCH-3A static guard: responsive layout is scoped, breakpoints and Playwright coverage exist.
@@ -245,4 +245,41 @@ require('node:test')('FCH-25: Fichas filter grid has bounded responsive widths a
  for(const w of [1050,720,420])assert.ok(fch3css.includes(`max-width:${w}px`));
  assert.match(fch3css,/grid-template-columns:minmax\(0,1fr\)/);
  assert.match(fch3browser,/YEB-FCH-26/);
+});
+
+// FCH-3B: all work queues use the same classification as quick-filter/KPI.
+test('FCH-26: single review predicate is shared by KPI and quick filter',()=>{
+ assert.match(app,/clubQuickFilter==='review'&&fichasNeedsReview\(v\)/);
+ assert.match(app,/statReview'\)\.textContent=operational\.filter\(v=>fichasNeedsReview\(v\)\)\.length/);
+ const a={inscription:{estado:'pendiente_revision_inicial'},requirements:[req('pendiente')]};
+ assert.equal(states.fichasNeedsReview(a),true);
+ assert.equal(states.fichasNeedsReview({inscription:{estado:'ficha_tramitada'},requirements:[req('pendiente')]}),false);
+});
+test('FCH-27: pending requirement is not an explicit family request',()=>{
+ const p={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]};
+ const flags=states.fichasWorkItems(p);
+ assert.equal(flags.has('docs_incomplete'),true);
+ assert.equal(flags.has('familia'),false);
+ assert.equal(flags.has('club'),false);
+ assert.equal(flags.has('no_assigned_action'),true);
+});
+test('FCH-28: submitted document and family reply are different work queues',()=>{
+ const club={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado')]};
+ assert.equal(states.fichasWorkItems(club).has('review_docs'),true);
+ assert.equal(states.fichasWorkItems(club).has('club'),true);
+ const family={inscription:{estado:'devuelta_familia'},requirements:[req('pendiente')]};
+ assert.equal(states.fichasWorkItems(family).has('waiting_family'),true);
+ assert.equal(states.fichasWorkItems(family).has('review_docs'),false);
+});
+test('FCH-29: readiness never conflates a tramitada record with ready to process',()=>{
+ const processed={inscription:{estado:'ficha_tramitada'},requirements:[req('pendiente')]};
+ assert.equal(states.fichasWorkItems(processed).has('ready_to_process'),false);
+ const eligible={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('validado')]};
+ assert.equal(states.fichasWorkItems(eligible).has('ready_to_process'),false); // default readiness stub false
+ assert.equal(states.fichasWorkItems({...eligible,ready:true}).has('ready_to_process'),true);
+});
+test('FCH-30: all work options are present in existing responsive filter',()=>{
+ for(const name of ['review_data','review_docs','docs_incomplete','assign_team','ready_to_process','no_assigned_action','familia'])
+  assert.match(html,new RegExp('value="'+name+'"'));
+ assert.match(fch3browser,/YEB-FCH-27/);
 });
