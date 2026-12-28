@@ -16,3 +16,18 @@ test('unexpected cross-family Storage success stays blocking and reports only sa
  assert.match(runner,/diagnostic\('cross_family_storage_http'/);
  assert.doesNotMatch(runner,/diagnostic\('cross_family_storage_http',[^\n]*positivePath/);
 });
+
+test('owner must verify exact downloaded bytes before accepting concealed NoSuchKey',()=>{
+ assert.match(runner,/readable\.raw\.equals\(PNG\)/);
+ assert.ok(runner.indexOf('OWNER_STORAGE_CONTENT_MISMATCH')<runner.indexOf('const unrelatedRead='));
+ assert.match(runner,/storageReadDenied\(unrelatedRead,ownerConfirmed\)/);
+ assert.match(runner,/storageReadDenied\(adultRead,ownerConfirmed\)/);
+});
+test('NoSuchKey is denied only after owner confirmation; successful foreign download fails',()=>{
+ const {storageReadDenied}=require('./fch3d3-jwt-test-s.cjs');
+ const missing={ok:false,status:400,data:{code:'NoSuchKey'}};
+ assert.equal(storageReadDenied(missing,false),false);
+ assert.equal(storageReadDenied(missing,true),true);
+ assert.equal(storageReadDenied({ok:true,status:200,data:{}},true),false);
+ assert.equal(storageReadDenied({ok:false,status:400,data:{code:'OtherError'}},true),false);
+});

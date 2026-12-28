@@ -47,6 +47,10 @@ function ownedFile(insc,label){
 }
 const allowedDenial=r=>!r.ok&&[400,401,403,404].includes(r.status) &&
  (r.status===404 || /row.level.security|not authorized|unauthorized|permission|access.denied|forbidden/i.test(JSON.stringify(r.data)));
+// Supabase Storage may conceal an RLS-denied object as NoSuchKey (HTTP 400).
+// Accept this ONLY for a confirmed existing object readable byte-for-byte by its owner.
+const storageReadDenied=(r,ownerConfirmed)=>!r.ok &&
+ (allowedDenial(r) || (ownerConfirmed && r.status===400 && r.data?.code==='NoSuchKey'));
 const rpcDenied=r=>!r.ok&&r.data?.code==='P0001'&&
  /No autorizado|Solo el club puede revisar/i.test(String(r.data?.message||''));
 const rpcRuleRejected=(r,fragment)=>!r.ok&&r.data?.code==='P0001'&&
@@ -109,11 +113,16 @@ async function main(){
    pass('tutor_owned_storage_upload');
    const readable=await download(tutor1,positivePath);
    assert.ok(readable.ok,`TUTOR_STORAGE_READ_FAILED_${readable.status}`);
+   assert.ok(Buffer.isBuffer(readable.raw)&&readable.raw.equals(PNG),
+     'OWNER_STORAGE_CONTENT_MISMATCH');
+   const ownerConfirmed=true;
+   pass('owner_storage_exact_content_verified');
    const unrelatedRead=await download(tutor2,positivePath);
    diagnostic('cross_family_storage_http',`HTTP_${unrelatedRead.status}; error_code_${String(unrelatedRead.data?.code||'none').replace(/[^a-z0-9_-]/gi,'').slice(0,40)}`);
-   assert.ok(allowedDenial(unrelatedRead),'CROSS_FAMILY_STORAGE_READ_ALLOWED_AFTER_ACL_PREFLIGHT');
+   assert.ok(storageReadDenied(unrelatedRead,ownerConfirmed),
+     'CROSS_FAMILY_STORAGE_READ_ALLOWED_AFTER_ACL_PREFLIGHT');
    const adultRead=await download(adult,positivePath);
-   assert.ok(allowedDenial(adultRead),'UNRELATED_ADULT_STORAGE_READ_ALLOWED');
+   assert.ok(storageReadDenied(adultRead,ownerConfirmed),'UNRELATED_ADULT_STORAGE_READ_ALLOWED');
    const multiRead=await download(multi,positivePath);
    assert.ok(multiRead.ok,`CLUB_MULTIPROFILE_STORAGE_READ_FAILED_${multiRead.status}`);
    pass('cross_family_and_multiprofile_storage_isolation');
@@ -199,4 +208,4 @@ async function main(){
  }
 }
 if(require.main===module)main();
-module.exports={ownedFile,allowedDenial,rpcDenied,rpcRuleRejected};
+module.exports={ownedFile,allowedDenial,storageReadDenied,rpcDenied,rpcRuleRejected};
