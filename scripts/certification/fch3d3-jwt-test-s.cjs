@@ -86,6 +86,23 @@ async function main(){
    function register(req,name,subtype=null){return {
      p_requisito_id:req,p_storage_path:name,p_nombre_original:'FCH3D3 synthetic.png',p_mime_type:'image/png',p_subtipo:subtype};}
    const target=f.family1_file;
+   // Establish the negative-test precondition using the same scoped JWTs.
+   // A different inscription UUID does NOT establish a different ACL boundary.
+   async function visibleRequirement(jwt){
+     const endpoint=`/rest/v1/requisitos_federativos_inscripcion?select=id&id=eq.${encodeURIComponent(target.req)}&limit=1`;
+     return request(cfg,endpoint,{jwt});
+   }
+   const [ownerView,otherView,adultView]=await Promise.all([
+     visibleRequirement(tutor1),visibleRequirement(tutor2),visibleRequirement(adult)]);
+   assert.ok(ownerView.ok&&Array.isArray(ownerView.data)&&ownerView.data.length===1,
+     'FIXTURE_OWNER_REQUIREMENT_NOT_VISIBLE');
+   assert.ok(otherView.ok&&Array.isArray(otherView.data),
+     `FIXTURE_OTHER_REQUIREMENT_PREFLIGHT_HTTP_${otherView.status}`);
+   assert.ok(adultView.ok&&Array.isArray(adultView.data),
+     `FIXTURE_ADULT_REQUIREMENT_PREFLIGHT_HTTP_${adultView.status}`);
+   assert.equal(otherView.data.length,0,'FIXTURE_CROSS_FAMILY_ACL_NOT_ISOLATED');
+   assert.equal(adultView.data.length,0,'FIXTURE_ADULT_ACL_NOT_ISOLATED');
+   pass('cross_family_acl_precondition');
    const positivePath=ownedFile(target.insc,'family1-positive');
    const uploaded=await upload(tutor1,positivePath);
    assert.ok(uploaded.ok,`TUTOR_STORAGE_UPLOAD_FAILED_${uploaded.status}`);
@@ -93,7 +110,8 @@ async function main(){
    const readable=await download(tutor1,positivePath);
    assert.ok(readable.ok,`TUTOR_STORAGE_READ_FAILED_${readable.status}`);
    const unrelatedRead=await download(tutor2,positivePath);
-   assert.ok(allowedDenial(unrelatedRead),'CROSS_FAMILY_STORAGE_READ_ALLOWED');
+   diagnostic('cross_family_storage_http',`HTTP_${unrelatedRead.status}; error_code_${String(unrelatedRead.data?.code||'none').replace(/[^a-z0-9_-]/gi,'').slice(0,40)}`);
+   assert.ok(allowedDenial(unrelatedRead),'CROSS_FAMILY_STORAGE_READ_ALLOWED_AFTER_ACL_PREFLIGHT');
    const adultRead=await download(adult,positivePath);
    assert.ok(allowedDenial(adultRead),'UNRELATED_ADULT_STORAGE_READ_ALLOWED');
    const multiRead=await download(multi,positivePath);
