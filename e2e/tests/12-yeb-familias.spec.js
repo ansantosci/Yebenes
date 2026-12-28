@@ -1,7 +1,14 @@
 const {test,expect}=require('../config/fixtures');
 const {loginAs,available}=require('../config/auth');
 function noMobile(t){t.skip(t.project.name!=='desktop','Los flujos autenticados se ejecutan en desktop; mobile en caso dedicado.');}
-async function family(page,key='tutor'){await loginAs(page,key);await expect(page.locator('#familyView')).toBeVisible();}
+async function family(page,key='tutor'){
+ await loginAs(page,key);
+ await expect(page.locator('#familyView')).toBeVisible();
+ // El shell se abre antes de terminar la carga asíncrona de jugadores.
+ // No pulsar navegación ni perfil hasta que la tarjeta y sus handlers estén montados.
+ await expect(page.locator('#familyPlayerSelector [data-family-select-player].active')).toBeVisible({timeout:30000});
+ await expect(page.locator('#playersList .player-card[data-family-player]')).toBeVisible({timeout:30000});
+}
 test.describe('TEST-ACCESS Tutor/Familia',()=>{
  test.skip(!available('tutor'),'Sin E2E_TEST_PASSWORD; no certificar familias sin ejecutar');
  test('YEB-FAM-01 @auth: acceso familia y navegación sin funciones administrativas',async({page},t)=>{noMobile(t);await family(page);
@@ -17,7 +24,9 @@ test.describe('TEST-ACCESS Tutor/Familia',()=>{
  test('YEB-FAM-03 @auth: pestañas familiares cambian vista sin guardar datos',async({page},t)=>{noMobile(t);await family(page);
    for(const tab of ['data','docs','medical','inscription','summary']){
      const button=page.locator(`#familyContextNav [data-family-context-tab="${tab}"]`);
-     await expect(button).toBeVisible();await button.click();await expect(button).toHaveClass(/active/);
+     await expect(button).toBeVisible();await button.click();
+     await expect(button).toHaveClass(/active/);
+     await expect(page.locator(`#playersList .player-card[data-family-player] [data-family-card-panel="${tab}"]`)).toBeVisible();
    }
  });
  test('YEB-FAM-04 @auth: alta de jugador abre y cierra sin escritura',async({page},t)=>{noMobile(t);await family(page);
@@ -58,7 +67,14 @@ test.describe('Familia móvil',()=>{
  test('YEB-FAM-07 @auth @mobile: tutor navega documentos y ficha en móvil emulado',async({page},t)=>{
    t.skip(t.project.name==='desktop','Solo emulaciones móviles');
    await family(page);
-   const b=page.locator('#familyContextNav [data-family-context-tab="docs"]');await expect(b).toBeVisible();await b.click();await expect(b).toHaveClass(/active/);
+   // En móvil el menú contextual lateral está oculto por diseño:
+   // la navegación visible son las pestañas de la tarjeta del jugador.
+   const card=page.locator('#playersList .player-card[data-family-player]');
+   for(const tab of ['docs','data']){
+     const button=card.locator(`[data-family-card-tab="${tab}"]`);
+     await expect(button).toBeVisible();await button.click();await expect(button).toHaveClass(/active/);
+     await expect(card.locator(`[data-family-card-panel="${tab}"]`)).toBeVisible();
+   }
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
    expect(overflow).toBeLessThanOrEqual(4);
  });
@@ -76,10 +92,12 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await form.locator('[name="playerEmailConfirm"]').fill('no-crear-e2e@yebenes.test');
   await form.locator('[name="dni"]').fill('12345678Z');
   await form.locator('input[type="checkbox"]').check();
-  const alerts=[];page.on('dialog',async dialog=>{alerts.push(dialog.message());await dialog.dismiss();});
+  // loginAs ya registra el único manejador de dismiss. Escuchar el evento
+  // sin intentar gestionar por segunda vez el mismo diálogo.
+  const alertPromise=page.waitForEvent('dialog',{timeout:5000});
   await form.locator('#savePlayer').click();
-  await expect.poll(()=>alerts.length,{timeout:5000}).toBeGreaterThan(0);
-  expect(alerts.join(' ')).toMatch(/menores de 18|adulto/i);
+  const alert=await alertPromise;
+  expect(alert.message()).toMatch(/menores de 18|adulto/i);
   await expect(page.locator('#playerModal')).toBeVisible();
  });
  test('YEB-FAM-09 @auth: jugador de 14 años exige DNI/NIE del propio menor',async({page},t)=>{

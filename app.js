@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.81';
+const APP_VERSION='96.6.82';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
