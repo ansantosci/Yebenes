@@ -7,9 +7,9 @@ on:
         description: Explicitly approved TEST-S suite
         required: true
         type: choice
-        options: [coach_player]
+        options: [coach_player, fch3d3]
       confirmation:
-        description: Type CERTIFY_COACH_PLAYER_TEST_S to authorize RESET + writes on TEST-S
+        description: Type CERTIFY_COACH_PLAYER_TEST_S or CERTIFY_FCH3D3_TEST_S (per suite)
         required: true
         type: string
 permissions:
@@ -45,7 +45,14 @@ jobs:
         run: node --test scripts/certification/frontend-target.test.cjs
       - name: Validate reusable gate contracts
         run: node --test scripts/certification/test-s-gate.test.cjs
+      - name: Validate FCH3D3 synthetic/RESET offline contracts
+        if: ${{ inputs.suite == 'fch3d3' }}
+        run: |
+          node --test scripts/certification/fch3d3-contracts.test.cjs
+          node --check scripts/certification/fch3d3-jwt-test-s.cjs
+          node --check scripts/certification/fch3d3-storage-clean.cjs
       - name: Check database contract 117 on TEST (read only; before RESET)
+        if: ${{ inputs.suite == 'coach_player' }}
         env:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
@@ -80,6 +87,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
       - name: Derive registered TEST-S player from coach assignment (read only)
+        if: ${{ inputs.suite == 'coach_player' }}
         env:
           REVISION: ${{ needs.authorize.outputs.revision }}
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
@@ -96,16 +104,19 @@ jobs:
             `YEB_CP_TEST_S_PLAYER_ID=${f.player}\nYEB_CP_TEST_S_TEAM_ID=${f.team}\nYEB_CP_TEST_S_SEASON_ID=${f.season}\n`);
           NODE
       - name: Install isolated Playwright test dependencies
+        if: ${{ inputs.suite == 'coach_player' }}
         run: |
           npm install --prefix e2e --ignore-scripts --no-audit --no-fund
           cd e2e
           npx playwright install --with-deps chromium
       - name: Start local TEST frontend (no DEMO)
+        if: ${{ inputs.suite == 'coach_player' }}
         run: |
           python3 -m http.server 8787 --bind 127.0.0.1 > /tmp/yebenes-cp-http.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/version.json >/dev/null && exit 0; sleep 1; done
           exit 1
       - name: Execute only allowlisted CP-03/04 browser tests on TEST-S
+        if: ${{ inputs.suite == 'coach_player' }}
         env:
           E2E_TEST_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
           E2E_ENABLE_WRITES: YES_TEST_ONLY
@@ -122,16 +133,25 @@ jobs:
           grep -q 'Total: 2 tests in 1 file' /tmp/coach-tests-list.txt
           npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional'
           node ../scripts/certification/assert-playwright-results.cjs test-results/results.json
+      - name: Execute FCH3D3 real JWT/Storage tests (TEST-S only)
+        if: ${{ inputs.suite == 'fch3d3' }}
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          FCH3D3_RUN_CONFIRM: CERTIFY_FCH3D3_TEST_S
+        run: node scripts/certification/fch3d3-jwt-test-s.cjs
       - name: Upload safe transaction evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: coach-player-test-s-transaction-${{ github.run_number }}
+          name: test-s-${{ inputs.suite }}-transaction-${{ github.run_number }}
           retention-days: 7
           if-no-files-found: warn
           path: |
             e2e/test-results/results.json
             e2e/playwright-report/**
+            e2e/transactional-report/FCH3D3_JWT_TEST_S.json
   reset_after:
     needs: [authorize, reset_before, certify]
     if: ${{ always() && needs.reset_before.result == 'success' }}
@@ -151,6 +171,7 @@ jobs:
           ref: ${{ needs.authorize.outputs.revision }}
           persist-credentials: false
       - name: Verify no CP records survive on any registered TEST-S player
+        if: ${{ inputs.suite == 'coach_player' }}
         env:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
@@ -158,6 +179,15 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-no-residue.sql
+      - name: Verify no FCH3D3 Storage or SQL residue after RESET
+        if: ${{ inputs.suite == 'fch3d3' }}
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3d3-no-residue.sql
   verdict:
     needs: [authorize, reset_before, certify, reset_after, verify]
     if: always()
@@ -170,11 +200,12 @@ jobs:
       - name: Fail closed unless tests and both resets and cleanup pass
         env:
           RESULTS: ${{ toJSON(needs) }}
+          SUITE: ${{ inputs.suite }}
         run: |
           node - <<'NODE'
           const {validateEvidence}=require('./scripts/certification/test-s-gate.cjs');
           const jobs=JSON.parse(process.env.RESULTS);
           const s=n=>jobs[n]?.result;
-          try {validateEvidence({suite:'coach_player',before:s('reset_before'),run:s('certify'),after:s('reset_after'),residue:s('verify')==='success'?0:1});}
+          try {validateEvidence({suite:process.env.SUITE,before:s('reset_before'),run:s('certify'),after:s('reset_after'),residue:s('verify')==='success'?0:1});}
           catch(e){console.error('NOT CERTIFIED:',e.message);process.exitCode=1;}
           NODE

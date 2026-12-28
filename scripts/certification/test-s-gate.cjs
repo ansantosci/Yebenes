@@ -2,7 +2,10 @@
 // Reusable fail-closed authorization and evidence contracts for TEST-S suites.
 const assert = require('node:assert/strict');
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const ALLOWED = Object.freeze({coach_player: Object.freeze({testIds: ['YEB-CP-03','YEB-CP-04'], confirmation: 'CERTIFY_COACH_PLAYER_TEST_S'})});
+const ALLOWED = Object.freeze({
+ coach_player: Object.freeze({testIds: ['YEB-CP-03','YEB-CP-04'], confirmation: 'CERTIFY_COACH_PLAYER_TEST_S'}),
+ fch3d3: Object.freeze({testIds: ['FCH-3D.3-JWT','FCH-3D.3-STORAGE','FCH-3D.3-RESET'], confirmation: 'CERTIFY_FCH3D3_TEST_S'})
+});
 function parseCoachFixture(raw) {
   const fields=String(raw||'').trim().split('\t');
   assert.equal(fields.length,3,'Expected exactly player, team, season from TEST-S SQL');
