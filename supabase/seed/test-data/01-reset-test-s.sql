@@ -3,6 +3,23 @@ begin;
 -- break the known circular reference before deleting documents/requisites
 update public.requisitos_federativos_inscripcion r set current_documento_id=null
 where exists (select 1 from private.test_dataset_entities e where e.dataset_id='TEST-S' and e.table_name='requisitos_federativos_inscripcion' and e.entity_id=r.id);
+-- FCH-3D.3: RPC-generated document and history IDs are random, NOT registered
+-- individually. Clean them transitively using only TEST-S-owned inscriptions.
+-- This is repair-safe even when a test crashed before adding registry entries.
+-- No TEST-BASE or real inscription can match the ownership predicate.
+delete from public.historial_requisitos_federativos h
+where exists (
+  select 1 from private.test_dataset_entities own
+  where own.dataset_id='TEST-S' and own.table_name='inscripciones'
+    and own.entity_id=h.inscripcion_id
+);
+delete from public.documentos_federativos d
+where exists (
+  select 1 from private.test_dataset_entities own
+  where own.dataset_id='TEST-S' and own.table_name='inscripciones'
+    and own.entity_id=d.inscripcion_id
+);
+
 -- entrenador_privacidad is keyed by entrenador_id, not id.
 delete from public.entrenador_privacidad x
 where exists (

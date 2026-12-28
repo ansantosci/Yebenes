@@ -302,7 +302,7 @@ jobs:
           cat /tmp/frontend-specs.txt
           mapfile -t units < <(git diff --name-only "$base" origin/test -- 'e2e/*.test.cjs')
           if (( ${#units[@]} )); then node --test "${units[@]}"; fi
-          node --test scripts/release/*.test.cjs scripts/certification/frontend-target.test.cjs
+          node --test scripts/release/*.test.cjs scripts/certification/frontend-target.test.cjs scripts/certification/fch3d3-contracts.test.cjs
           python3 scripts/validate-architecture.py
           node scripts/quality/check_perf01a_fast_default.cjs
       - name: Start frontend locally with forced TEST backend (no DEMO)

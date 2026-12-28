@@ -130,6 +130,12 @@ jobs:
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/test-support/00-test-infrastructure.sql
           psql "$TEST_DB_URL" -X -A -t -F '|' -v ON_ERROR_STOP=1 -c "select id,auth_user_id from public.personas where auth_user_id is not null order by id,auth_user_id" > protected-auth-before.txt
           test -s protected-auth-before.txt
+          # Storage bytes are outside PostgreSQL transactions. Remove only objects
+          # under TEST-S-owned UUID/fch3d3/ paths BEFORE dropping the registry.
+          FCH3D3_RESET_CONFIRM=RESET_SYNTHETIC_TEST_S_ONLY \
+            SUPABASE_TEST_DB_URL="$TEST_DB_URL" \
+            SUPABASE_TEST_PROJECT_REF="${{ secrets.SUPABASE_TEST_PROJECT_REF }}" \
+            node scripts/certification/fch3d3-storage-clean.cjs
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/01-reset-test-s.sql
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-access/00-test-access-personas.sql
           node scripts/bootstrap-test-access.mjs
