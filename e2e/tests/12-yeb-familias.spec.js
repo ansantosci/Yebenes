@@ -92,12 +92,13 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await form.locator('[name="playerEmailConfirm"]').fill('no-crear-e2e@yebenes.test');
   await form.locator('[name="dni"]').fill('12345678Z');
   await form.locator('input[type="checkbox"]').check();
-  // loginAs ya registra el único manejador de dismiss. Escuchar el evento
-  // sin intentar gestionar por segunda vez el mismo diálogo.
-  const alertPromise=page.waitForEvent('dialog',{timeout:5000});
+  // La validación sigue bloqueando el alta: el mensaje usa el modal
+  // de la aplicación (no el alert nativo del navegador).
   await form.locator('#savePlayer').click();
-  const alert=await alertPromise;
-  expect(alert.message()).toMatch(/menores de 18|adulto/i);
+  await expect(page.locator('#appConfirmModal')).toBeVisible();
+  await expect(page.locator('#appConfirmMessage')).toContainText(/menores de 18|adulto/i);
+  await page.locator('#appConfirmAccept').click();
+  await expect(page.locator('#appConfirmModal')).toBeHidden();
   await expect(page.locator('#playerModal')).toBeVisible();
  });
  test('YEB-FAM-09 @auth: jugador de 14 años exige DNI/NIE del propio menor',async({page},t)=>{

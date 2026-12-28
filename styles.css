@@ -1716,3 +1716,7 @@ button.ghost.small:hover{background:#f0f7fb}
 @media(max-width:1050px){#clubView .fichas-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){#clubView .fichas-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){#clubView .fichas-filters{grid-template-columns:minmax(0,1fr)}}
+
+/* FCH-3D.4: reason prompt within the shared application modal. */
+.app-confirm-reason{box-sizing:border-box;display:block;width:100%;margin-top:12px;min-height:84px;resize:vertical;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font:inherit;color:#1e293b;background:#fff}
+.app-confirm-reason[hidden]{display:none}
