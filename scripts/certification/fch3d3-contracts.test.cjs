@@ -182,3 +182,10 @@ test('transactional certification is one cumulative suite, without feature dispa
  const reset=w.indexOf('  reset_before:');const certify=w.indexOf('  certify:');const after=w.indexOf('  reset_after:');const verify=w.indexOf('  verify:');
  assert.ok(reset>0&&certify>reset&&after>certify&&verify>after);
 });
+
+// Guard against shell nounset failures in the generic authorization job.
+test('transaction authorization does not reference removed suite environment',()=>{
+ const w=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.doesNotMatch(w,/\$SUITE|process\.env\.SUITE|inputs\.suite|env\.SUITE/);
+ assert.match(w,/CONFIRMATION="\$CONFIRMATION" SHA="\$SHA" node - <<'NODE'/);
+});

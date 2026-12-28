@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test "${GITHUB_REF}" = "refs/heads/develop" || { echo "::error::Run this workflow from develop only"; exit 2; }
           SHA=$(git rev-parse HEAD)
-          SUITE="$SUITE" CONFIRMATION="$CONFIRMATION" SHA="$SHA" node - <<'NODE'
+          CONFIRMATION="$CONFIRMATION" SHA="$SHA" node - <<'NODE'
           const {validateRequest}=require('./scripts/certification/test-s-gate.cjs');
           validateRequest({confirmation:process.env.CONFIRMATION,target:'TEST',sha:process.env.SHA});
           NODE
