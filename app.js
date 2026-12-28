@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.83';
+const APP_VERSION='96.6.84';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2111,7 +2111,28 @@ async function refreshAdminAfterWorkflowWrite(playerId){
     await openRemoteAdminPlayer(playerId);
   }else{await renderRemoteClub({refresh:true});await openRemoteAdminPlayer(playerId);}
 }
-async function loadRemoteHistory(inscriptionId){const {data,error}=await sb.from('historico_estados_inscripcion').select('estado_anterior,estado_nuevo,comentario,fecha').eq('inscripcion_id',inscriptionId).order('fecha',{ascending:false});if(error)throw error;return data||[]}
+async function loadRemoteHistory(inscriptionId){
+  const grant=activeProfileForRole()?.grantId;
+  if(!grant||!can('players.manage'))throw new Error('No hay perfil autorizado para consultar el historial administrativo.');
+  const {data,error}=await sb.rpc('obtener_historial_administrativo_jugador_v1',{
+    p_inscripcion_id:inscriptionId,p_persona_rol_id:grant
+  });
+  if(error)throw error;
+  if(!Array.isArray(data))throw new Error('El historial no tiene el formato esperado.');
+  return data;
+}
+function adminHistoryEventView(row,player){
+  const type=String(row.tipo||'');
+  const before=String(row.anterior||'');
+  const after=String(row.nuevo||'');
+  const title=type==='estado'?'Estado: '+remotePlayerStateLabel(player,after)
+    :type==='equipo'?'Cambio de equipo'
+    :type==='equipo_historico'?'Asignación deportiva histórica'
+    :type==='actividad'?(after==='Activo'?'Jugador reactivado':'Jugador desactivado'):'Evento administrativo';
+  const detail=type==='estado'?[before?'Anterior: '+remotePlayerStateLabel(player,before):'',row.motivo].filter(Boolean).join(' · ')
+    :[before&&type!=='equipo_historico'?before+' → '+after:after,row.motivo].filter(Boolean).join(' · ');
+  return {date:String(row.fecha||''),title,detail,actor:String(row.actor||'')};
+}
 let activeAdminPlayerTab='summary';
 function setAdminPlayerTab(tab){
   activeAdminPlayerTab=tab||'summary';
@@ -2169,7 +2190,7 @@ async function openRemoteAdminPlayer(id){
   const adultSelf=remotePlayerIsAdult(v)&&!v.representation;const states=[['pendiente_revision_inicial','Pendiente de revisión inicial'],['devuelta_familia',adultSelf?'Correcciones solicitadas':'Devuelta a la familia'],['datos_validados','Datos validados'],['documentacion_validada','Documentación validada'],['lista_para_federar','Listo para federar'],['ficha_tramitada','Ficha tramitada']];$('#adminWorkflow').innerHTML=states.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');$('#adminWorkflow').value=state;$('#adminWorkflow').disabled=readOnlyView;$('#saveWorkflow').disabled=readOnlyView;const primary=workflowPrimaryMeta(v);const autoState=['datos_validados','documentacion_validada'].includes(state);let primaryText=primary.text;if(state==='datos_validados')primaryText=`El estado avanza automáticamente al validar todos los requisitos documentales. Ahora hay ${federationDocsProgress(v).valid}/${federationDocsProgress(v).total} validados.`;if(state==='documentacion_validada')primaryText='Documentación completa. El sistema marcará automáticamente “Listo para federar” cuando equipo y situación económica estén habilitados.';$('#workflowActionContext').innerHTML=`<strong>${esc(remotePlayerStateLabel(v))}</strong><p>${esc(primaryText)}</p>`;$('#advanceStatus').textContent=primary.label;$('#advanceStatus').hidden=autoState;$('#advanceStatus').disabled=readOnlyView||['ficha_tramitada','cancelada'].includes(state)||autoState;
   $('#returnMessage').value=state==='devuelta_familia'?(v.inscription?.observaciones||''):'';$('#returnToFamily').disabled=readOnlyView||(!v.representation&&!adultSelf);$('#returnSectionTitle').textContent=adultSelf?'Solicitar correcciones al jugador':'Solicitar correcciones a la familia';$('#returnSectionText').textContent=adultSelf?'Indica exactamente qué información debe corregir o completar el jugador.':'Indica exactamente qué información debe corregir o completar la familia.';$('#returnToFamily').textContent=adultSelf?'↩ Solicitar correcciones al jugador':'↩ Solicitar correcciones a la familia';$('#returnHint').textContent=v.representation?'La familia verá este mensaje en su ficha.':adultSelf?'El jugador recibirá la solicitud en su propia ficha y por correo si tiene dirección informada.':'No hay un tutor activo ni autorrepresentación disponible.';
   renderAdminFederationRequirements(v);$('#adminFederationReadiness').innerHTML=readinessProgressHtml(v);$$('#adminFederationReadiness .tab-jump').forEach(x=>{const go=()=>setAdminPlayerTab(x.dataset.jumpTab);x.onclick=go;x.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});updateAdminTabAlerts(v);const msTab=remoteMedicalEvaluation(v);$('#adminMedicalTabSummary').innerHTML=`<div class="checklist"><div class="check"><span>Estado</span><strong>${esc(msTab.label)}</strong></div>${v.medical?`<div class="check"><span>Último reconocimiento</span><strong>${fmt(v.medical.fecha_reconocimiento)}</strong></div><div class="check"><span>Válido hasta</span><strong>${fmt(v.medical.fecha_valido_hasta)}</strong></div>`:''}${v.appointment?`<div class="check"><span>Próxima cita</span><strong>${esc(formatDateTime(v.appointment.fecha_hora))}</strong></div>`:''}</div>`;
-  try{const hist=await loadRemoteHistory(v.inscription.id);if(detailContext&&(detailContext!==fichasListContextKey()||detailSerial!==fichasDetailSerial||fichasDetail?.id!==id||activeClubViewId()!=='clubView'))return;const events=hist.map(h=>({date:String(h.fecha||''),title:remotePlayerStateLabel(v,h.estado_nuevo),detail:h.comentario||''}));for(const r of (v.representationHistory||[])){if(r.fecha_desde)events.push({date:String(r.fecha_desde),title:'Representación iniciada',detail:`${r.representativeName}${r.motivo_alta?' · '+r.motivo_alta:''}`});if(r.fecha_hasta)events.push({date:String(r.fecha_hasta),title:r.motivo_fin==='Mayoria de edad'?'Mayoría de edad / fin de representación':'Fin de representación',detail:`${r.representativeName}${r.motivo_fin?' · '+r.motivo_fin:''}${r.motivo_fin==='Mayoria de edad'?' · El jugador pasa a autorrepresentación.':''}`})}events.sort((a,b)=>b.date.localeCompare(a.date));$('#playerHistory').innerHTML=events.length?events.map(e=>`<div class="history-item"><strong>${esc(e.title)}</strong><span>${fmt(String(e.date||'').slice(0,10))}${e.detail?' · '+esc(e.detail):''}</span></div>`).join(''):'<div class="meta">Sin movimientos registrados.</div>'}catch(err){if(detailContext&&(detailContext!==fichasListContextKey()||detailSerial!==fichasDetailSerial))return;$('#playerHistory').innerHTML='<div class="meta">No se pudo cargar el histórico.</div>'}
+  try{const hist=await loadRemoteHistory(v.inscription.id);if(detailContext&&(detailContext!==fichasListContextKey()||detailSerial!==fichasDetailSerial||fichasDetail?.id!==id||activeClubViewId()!=='clubView'))return;const events=hist.map(h=>adminHistoryEventView(h,v));for(const r of (v.representationHistory||[])){if(r.fecha_desde)events.push({date:String(r.fecha_desde),title:'Representación iniciada',detail:`${r.representativeName}${r.motivo_alta?' · '+r.motivo_alta:''}`});if(r.fecha_hasta)events.push({date:String(r.fecha_hasta),title:r.motivo_fin==='Mayoria de edad'?'Mayoría de edad / fin de representación':'Fin de representación',detail:`${r.representativeName}${r.motivo_fin?' · '+r.motivo_fin:''}${r.motivo_fin==='Mayoria de edad'?' · El jugador pasa a autorrepresentación.':''}`})}events.sort((a,b)=>b.date.localeCompare(a.date));$('#playerHistory').innerHTML=events.length?events.map(e=>`<div class="history-item"><strong>${esc(e.title)}</strong><span>${esc(/T\d{2}:\d{2}/.test(e.date||'')?formatDateTime(e.date):fmt(String(e.date||'').slice(0,10)))}${e.detail?' · '+esc(e.detail):''}${e.actor?' · Por '+esc(e.actor):''}</span></div>`).join(''):'<div class="meta">Sin movimientos registrados.</div>'}catch(err){if(detailContext&&(detailContext!==fichasListContextKey()||detailSerial!==fichasDetailSerial))return;$('#playerHistory').innerHTML='<div class="meta">No se pudo cargar el histórico.</div>'}
   if(detailContext&&(detailContext!==fichasListContextKey()||detailSerial!==fichasDetailSerial||fichasDetail?.id!==id||activeClubViewId()!=='clubView'))return;
   if(historicReadOnly){
     $$('#adminPlayerModal button, #adminPlayerModal input, #adminPlayerModal select, #adminPlayerModal textarea').forEach(el=>{

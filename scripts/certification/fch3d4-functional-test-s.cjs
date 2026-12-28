@@ -91,6 +91,12 @@ async function callActivity(db,args){
   const r=await db.query(`SELECT public.${ACTIVITY_RPC}($1,$2,$3,$4,$5,$6) AS result`,args);
   return r.rows[0].result;
 }
+async function readUnifiedHistory(db,inscriptionId,grantId){
+  const r=await db.query('SELECT public.obtener_historial_administrativo_jugador_v1($1,$2) AS events',
+    [inscriptionId,grantId]);
+  assert.ok(Array.isArray(r.rows[0]?.events),'FCH3D4_HISTORY_RESPONSE_INVALID');
+  return r.rows[0].events;
+}
 async function expectedError(db,fn,code){
   await db.query('SAVEPOINT fch34_expected');
   let caught;
@@ -232,6 +238,26 @@ async function main(){
       assert.equal(restored.fecha_baja,null);
       assert.equal(restored.motivo_baja,null);
       assert.ok(restored.audit_count>=before.audit_count+2,'ACTIVITY_AUDIT_MISSING');
+      const history=await readUnifiedHistory(db,t.insc,t.role_id);
+      assert.ok(history.some(e=>e.tipo==='actividad'&&e.nuevo==='Inactivo'),
+        'INACTIVE_NOT_VISIBLE_IN_UNIFIED_HISTORY');
+      assert.ok(history.some(e=>e.tipo==='actividad'&&e.nuevo==='Activo'),
+        'REACTIVATION_NOT_VISIBLE_IN_UNIFIED_HISTORY');
+    },passed);
+    await isolatedCase(db,'team_audit_visible_in_unified_history',async()=>{
+      // Proyecta el contrato de auditoria 112/115 en una transaccion sintética.
+      // No simula aqui una transicion de asignacion real ni concede permisos nuevos.
+      const q=await db.query('SELECT id FROM public.equipos ORDER BY id LIMIT 1');
+      const team=q.rows[0]?.id||null;
+      await db.query(`INSERT INTO public.auditoria
+        (entidad,entidad_id,accion,actor_auth_user_id,datos_anteriores,datos_nuevos,metadata)
+        VALUES ('asignaciones_jugador_equipo',$1,'perf01a_cambiar_equipo',$2,
+          jsonb_build_object('equipo_id',NULL),jsonb_build_object('equipo_id',$3::uuid),
+          jsonb_build_object('motivo','FCH3D4 TEST-S history projector'))`,
+        [t.insc,t.actor,team]);
+      const rows=await readUnifiedHistory(db,t.insc,t.role_id);
+      assert.ok(rows.some(e=>e.tipo==='equipo'&&e.motivo==='FCH3D4 TEST-S history projector'),
+        'TEAM_AUDIT_NOT_VISIBLE_IN_UNIFIED_HISTORY');
     },passed);
     const inTx=await snapshot(db,t.insc,t.player);
     assert.deepEqual(inTx,before,'FCH3D4_SAVEPOINT_LEFT_DATA_CHANGED');
