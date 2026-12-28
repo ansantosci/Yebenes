@@ -85,7 +85,7 @@ async function main(){
      return request(cfg,objectUrl(name),{jwt,method:'POST',contentType:'image/png',body:PNG});
    }
    async function download(jwt,name){
-     return request(cfg,objectUrl(name,'object/authenticated'),{jwt});
+     return request(cfg,objectUrl(name,'object/authenticated'),{jwt,binary:true});
    }
    function register(req,name,subtype=null){return {
      p_requisito_id:req,p_storage_path:name,p_nombre_original:'FCH3D3 synthetic.png',p_mime_type:'image/png',p_subtipo:subtype};}

@@ -37,11 +37,15 @@ function apiConfig(){
  assert.match(key||'',/^sb_publishable_/,'No approved TEST publishable key');
  return {url,key};
 }
-async function request(cfg,endpoint,{jwt,method='GET',body,contentType}={}){
+async function request(cfg,endpoint,{jwt,method='GET',body,contentType,binary=false}={}){
  const headers={apikey:cfg.key};
  if(jwt)headers.Authorization=`Bearer ${jwt}`;
  if(contentType)headers['Content-Type']=contentType;
  const response=await fetch(cfg.url+endpoint,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(18000)});
+ if(binary&&response.ok){
+  const raw=Buffer.from(await response.arrayBuffer());
+  return {status:response.status,ok:true,data:{},raw};
+ }
  const t=await response.text();let data;
  try{data=JSON.parse(t)}catch{data={}};
  return {status:response.status,ok:response.ok,data};
