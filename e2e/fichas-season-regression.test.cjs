@@ -83,7 +83,7 @@ test('FCH-07: only explicit correction request delegates to family; submitted do
  assert.equal(states.fichasPendingActors(family).has('familia'),true);
  assert.equal(states.fichasPendingActors(family).has('club'),false);
  assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}).has('familia'),false);
- assert.match(app,/sb\.rpc\('solicitar_correcciones_inscripcion',\{p_inscripcion_id:v\.inscription\.id,p_mensaje:msg\}\)/);
+ assert.match(app,/updateRemoteInscriptionState\(v,'devuelta_familia',[^\n]+,msg\)/);
  assert.match(html,/id="clubPendingActorFilter"/);
 });
 async function pagedRunner(size,{truncateAt,changeCount,missingCount}={}){
@@ -187,18 +187,19 @@ test('FCH-19: owner/phase and historical cancellations never forge backend permi
  assert.match(app,/fichasHistoricalSeason\(\)\)throw new Error\('No autorizado para asignar equipo'\)/);
  assert.match(app,/const cancelledIds=activeClubViewId\(\)==='clubView'&&can\('players.read_all'\)/);
 });
-test('FCH-20: state/activity v1 RPCs stay non-executable for client; direct state writer is a known backend gate',()=>{
- const migration115=fs.readFileSync(path.join(root,'supabase/migrations/115_perf01a_cambio_equipo_fachada_autorizada.sql'),'utf8');
- assert.match(migration115,/has_function_privilege\('authenticated','public\.perf01a_cambiar_estado_inscripcion_v1/);
- assert.match(migration115,/has_function_privilege\('authenticated','public\.perf01a_cambiar_actividad_jugador_v1/);
- assert.match(app,/sb\.from\('inscripciones'\)\.update\(patch\)\.eq\('id',ins\.id\)/);
- assert.match(app,/sb\.from\('historico_estados_inscripcion'\)\.insert/);
- assert.match(app,/sb\.from\('jugadores'\)\.update\(/);
+test('FCH-20: authorized state/activity facades replace direct writes; legacy RPCs remain non-executable',()=>{
+ const migration118=fs.readFileSync(path.join(root,'supabase/migrations/118_fch3d4_admin_state_activity_facades.sql'),'utf8');
+ assert.match(migration118,/has_function_privilege\('authenticated','public\.perf01a_cambiar_estado_inscripcion_v1/);
+ assert.match(migration118,/has_function_privilege\('authenticated','public\.perf01a_cambiar_actividad_jugador_v1/);
+ assert.match(migration118,/GRANT EXECUTE ON FUNCTION public\.perf01a_cambiar_estado_inscripcion_autorizado_v2/);
+ assert.match(migration118,/GRANT EXECUTE ON FUNCTION public\.perf01a_cambiar_actividad_jugador_autorizado_v2/);
+ assert.match(app,/sb\.rpc\('perf01a_cambiar_estado_inscripcion_autorizado_v2'/);
+ assert.match(app,/sb\.rpc\('perf01a_cambiar_actividad_jugador_autorizado_v2'/);
+ assert.doesNotMatch(app,/sb\.from\('inscripciones'\)\.update\(patch\)\.eq\('id',ins\.id\)/);
+ assert.doesNotMatch(app,/sb\.from\('historico_estados_inscripcion'\)\.insert/);
  const migration112=fs.readFileSync(path.join(root,'supabase/migrations/112_perf01a_transacciones_y_temporalidad.sql'),'utf8');
  assert.match(migration112,/p_estado_nuevo NOT IN \('datos_validados','ficha_tramitada'\)/);
- assert.match(migration112,/PERF01A_STATE_USE_EXISTING_DOMAIN_FLOW/);
 });
-
 // FCH-2: isolated, executable business classification tests; no Supabase writes.
 test('FCH-21: 386 TEST-like records with pending docs never become 386 family actions',()=>{
  const rows=[
@@ -214,7 +215,7 @@ test('FCH-22: correction request, family reply and subsequent review follow inst
  assert.equal(states.fichasPendingActors(returned).has('familia'),true);
  const replied={...returned,inscription:{estado:'pendiente_revision_inicial'}};
  assert.equal(states.fichasPendingActors(replied).has('club'),true);
- assert.match(app,/sb\.rpc\('solicitar_correcciones_inscripcion'/);
+ assert.match(app,/sb\.rpc\('perf01a_cambiar_estado_inscripcion_autorizado_v2'/); assert.match(app,/p_observaciones:observaciones/);
 });
 test('FCH-23: missing documents, completed federation and cancelled enrollment do not imply family action',()=>{
  for(const state of ['datos_validados','ficha_tramitada','cancelada']){
