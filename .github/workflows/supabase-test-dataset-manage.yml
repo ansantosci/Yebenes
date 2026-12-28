@@ -88,7 +88,6 @@ jobs:
             test -s supabase/seed/test-data/scenarios/equipaciones-v1.sql
             test -s supabase/seed/test-data/scenarios/notifications-v1.sql
             test -s supabase/seed/test-data/scenarios/completo-v1.sql
-            test -s supabase/seed/test-data/25-fch3d3-federative.sql
           fi
       - name: V290.6 RRMM schema preflight BEFORE reset (fail closed)
         if: ${{ inputs.action == 'RESET' }}
@@ -157,7 +156,6 @@ jobs:
             psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/scenarios/equipaciones-v1.sql
             psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/scenarios/notifications-v1.sql
             psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/scenarios/completo-v1.sql
-            psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/25-fch3d3-federative.sql
           fi
       - name: Verify protected TEST login identities survived unchanged
         if: ${{ always() && inputs.action == 'RESET' }}

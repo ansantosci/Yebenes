@@ -1,15 +1,12 @@
--- Check after RESET: stable fixture IDs and reserved TEST-S file namespace are gone.
+-- After global RESET: the isolated FCH extra requirements and file namespace are gone.
 DO $$
 DECLARE n integer;
 BEGIN
- -- RESET rebuilds COMPLETO: the SIX synthetic requirements must exist
- -- in their initial state, while RPC-generated documents/history must be gone.
+ -- Only the isolated suite creates FCH3D3 extras. Generic COMPLETO must NOT
+ -- seed those requirements for unrelated deployments/regressions.
  select count(*) into n from public.requisitos_federativos_inscripcion r
- where r.nombre like 'FCH3D3 TEST-S %'
-   and r.current_documento_id is null
-   and r.estado=case when r.nombre='FCH3D3 TEST-S family1_step'
-      then 'declarado_realizado' else 'pendiente' end;
- if n<>6 then raise exception 'FCH3D3 restored requirement baseline %/6',n; end if;
+ where r.nombre like 'FCH3D3 TEST-S %';
+ if n<>0 then raise exception 'FCH3D3 residual requirements %',n; end if;
  select count(*) into n from public.documentos_federativos d
  join public.requisitos_federativos_inscripcion r on r.id=d.requisito_id
  where r.nombre like 'FCH3D3 TEST-S %';
@@ -26,6 +23,6 @@ BEGIN
  join public.requisitos_federativos_inscripcion r on r.id=own.entity_id
  where own.dataset_id='TEST-S' and own.table_name='requisitos_federativos_inscripcion'
  and r.nombre like 'FCH3D3 TEST-S %';
- if n<>6 then raise exception 'FCH3D3 restored registry %/6',n; end if;
- raise notice 'FCH3D3 RESET: six restored cases; zero documents/history/Storage PASS';
+ if n<>0 then raise exception 'FCH3D3 residual registry %',n; end if;
+ raise notice 'FCH3D3 RESET: isolated fixture absent; zero document/history/Storage residue PASS';
 END $$;

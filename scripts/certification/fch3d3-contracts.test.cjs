@@ -48,12 +48,12 @@ test('reset removes dynamically generated history/doc rows before registered par
  assert.match(reset,/own\.dataset_id='TEST-S' and own\.table_name='inscripciones'/);
  assert.match(reset,/update public\.requisitos_federativos_inscripcion r set current_documento_id=null/);
 });
-test('existing dataset manager always cleans Storage using API before dropping SQL registry',()=>{
+test('shared dataset RESET cleans old owned bytes, without injecting feature-specific cases',()=>{
  const w=read('.github/workflows/supabase-test-dataset-manage.yml');
  const clean=w.indexOf('node scripts/certification/fch3d3-storage-clean.cjs');
  const reset=w.indexOf('-f supabase/seed/test-data/01-reset-test-s.sql',clean);
  assert.ok(clean>0&&reset>clean);
- assert.match(w,/scenario }}" = "COMPLETO"[\s\S]*-f supabase\/seed\/test-data\/25-fch3d3-federative.sql/);
+ assert.doesNotMatch(w,/psql [^\n]+-f supabase\/seed\/test-data\/25-fch3d3-federative.sql/);
  const cleaner=read('scripts/certification/fch3d3-storage-clean.cjs');
  assert.match(cleaner,/method:'DELETE'/);
  assert.match(cleaner,/object\/\$\{BUCKET\}/);
@@ -65,15 +65,19 @@ test('the existing isolated workflow retains failure-safe RESET and mandatory af
  assert.match(w,/options: \[coach_player, fch3d3\]/);
  assert.match(w,/if: \$\{\{ always\(\) && needs\.reset_before\.result == 'success' \}\}/);
  assert.match(w,/scripts\/certification\/fch3d3-no-residue\.sql/);
+ const seed=w.indexOf('-f supabase/seed/test-data/25-fch3d3-federative.sql');
+ const runner=w.indexOf('node scripts/certification/fch3d3-jwt-test-s.cjs');
+ assert.ok(seed>0 && runner>seed,'Feature-only seed must precede isolated JWT writes');
  assert.match(w,/FCH3D3_RUN_CONFIRM: CERTIFY_FCH3D3_TEST_S/);
  assert.match(w,/validateEvidence\(\{suite:process\.env\.SUITE/);
 });
 test('after reset validates restored fixture not its total absence',()=>{
  const sql=read('scripts/certification/fch3d3-no-residue.sql');
- assert.match(sql,/if n<>6 then raise exception 'FCH3D3 restored requirement baseline/);
+ assert.match(sql,/if n<>0 then raise exception 'FCH3D3 residual requirements/);
  assert.match(sql,/if n<>0 then raise exception 'FCH3D3 residual Storage objects/);
  assert.match(sql,/if n<>0 then raise exception 'FCH3D3 residual documents/);
  assert.match(sql,/if n<>0 then raise exception 'FCH3D3 residual history/);
+ assert.match(sql,/if n<>0 then raise exception 'FCH3D3 residual registry/);
 });
 test('Storage cleanup executes DELETE against allowlisted synthetic objects and confirms zero residue',async()=>{
  const oldEnv={...process.env};const oldFetch=global.fetch;
@@ -139,4 +143,33 @@ test('known replay idempotency gap is reported but does not red-gate the certifi
  assert.doesNotMatch(runner,/assert\.equal\(countAfter,countBefore/);
  assert.match(runner,/assert\.ok\(replay\.ok \|\| countAfter===countBefore/);
  assert.match(runner,/assert\.equal\(retryState\.dangling,0/);
+});
+
+test('all four established RESET callers remain and default dataset is feature-independent',()=>{
+ for(const source of [
+   '.github/workflows/develop-frontend-preview.yml',
+   '.github/workflows/test-full-certification.yml',
+   '.github/workflows/manage-synthetic-data.yml',
+   '.github/workflows/certify-test-s-transactional.yml'
+ ]){
+   assert.match(read(source),/uses: \.\/\.github\/workflows\/supabase-test-dataset-manage\.yml/,`${source} must retain the shared RESET`);
+ }
+ const manager=read('.github/workflows/supabase-test-dataset-manage.yml');
+ assert.doesNotMatch(manager,/psql\s+[^\n]*25-fch3d3-federative\.sql/);
+ assert.match(manager,/node scripts\/certification\/fch3d3-storage-clean\.cjs/);
+});
+
+test('automatic FAST, regression and promotion gates include the safe new contracts without new release modes',()=>{
+ const fast=read('.github/workflows/develop-frontend-preview.yml');
+ const regression=read('.github/workflows/yebenes-regresion-automatica.yml');
+ const promotion=read('.github/workflows/promote-yebenes-release-v2.yml');
+ const frontendOnly=read('scripts/release/validate-frontend-only-delta.sh');
+ assert.match(fast,/branches: \[develop\]/);
+ assert.match(fast,/node --test scripts\/certification\/fch3d3-contracts\.test\.cjs/);
+ assert.match(regression,/schedule:[\s\S]*cron:/);
+ assert.match(regression,/node --test scripts\/certification\/fch3d3-contracts\.test\.cjs/);
+ assert.match(promotion,/node --test scripts\/release\/\*\.test\.cjs scripts\/certification\/frontend-target\.test\.cjs scripts\/certification\/fch3d3-contracts\.test\.cjs/);
+ assert.match(frontendOnly,/Infrastructure, DB changes, auth fixtures, release scripts and workflows/);
+ assert.match(frontendOnly,/unsafe path/);
+ assert.doesNotMatch(promotion,/FCH3D3_RUN_CONFIRM|CERTIFY_FCH3D3_TEST_S/);
 });

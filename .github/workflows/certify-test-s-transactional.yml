@@ -133,6 +133,14 @@ jobs:
           grep -q 'Total: 2 tests in 1 file' /tmp/coach-tests-list.txt
           npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional'
           node ../scripts/certification/assert-playwright-results.cjs test-results/results.json
+      - name: Seed FCH3D3 fixtures on the isolated RESET dataset (TEST-S only)
+        if: ${{ inputs.suite == 'fch3d3' }}
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/25-fch3d3-federative.sql
       - name: Execute FCH3D3 real JWT/Storage tests (TEST-S only)
         if: ${{ inputs.suite == 'fch3d3' }}
         env:
