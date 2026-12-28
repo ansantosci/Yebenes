@@ -62,14 +62,14 @@ test('shared dataset RESET cleans old owned bytes, without injecting feature-spe
 });
 test('the existing isolated workflow retains failure-safe RESET and mandatory after-reset verification',()=>{
  const w=read('.github/workflows/certify-test-s-transactional.yml');
- assert.match(w,/options: \[coach_player, fch3d3\]/);
+ assert.doesNotMatch(w,/options: \[coach_player, fch3d3\]/);
  assert.match(w,/if: \$\{\{ always\(\) && needs\.reset_before\.result == 'success' \}\}/);
  assert.match(w,/scripts\/certification\/fch3d3-no-residue\.sql/);
  const seed=w.indexOf('-f supabase/seed/test-data/25-fch3d3-federative.sql');
  const runner=w.indexOf('node scripts/certification/fch3d3-jwt-test-s.cjs');
  assert.ok(seed>0 && runner>seed,'Feature-only seed must precede isolated JWT writes');
- assert.match(w,/FCH3D3_RUN_CONFIRM: CERTIFY_FCH3D3_TEST_S/);
- assert.match(w,/validateEvidence\(\{suite:process\.env\.SUITE/);
+ assert.match(w,/FCH3D3_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS/);
+ assert.match(w,/validateEvidence\(\{before:/);
 });
 test('after reset validates restored fixture not its total absence',()=>{
  const sql=read('scripts/certification/fch3d3-no-residue.sql');
@@ -172,4 +172,13 @@ test('automatic FAST, regression and promotion gates include the safe new contra
  assert.match(frontendOnly,/Infrastructure, DB changes, auth fixtures, release scripts and workflows/);
  assert.match(frontendOnly,/unsafe path/);
  assert.doesNotMatch(promotion,/FCH3D3_RUN_CONFIRM|CERTIFY_FCH3D3_TEST_S/);
+});
+
+test('transactional certification is one cumulative suite, without feature dispatch',()=>{
+ const w=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.doesNotMatch(w,/inputs\.suite|options: \[coach_player, fch3d3\]/);
+ assert.match(w,/CERTIFY_TEST_S_TRANSACTIONS/);
+ for(const name of ['coach-player-fixture.sql','21-yeb-coach-player.spec.js','25-fch3d3-federative.sql','fch3d3-jwt-test-s.cjs','coach-player-no-residue.sql','fch3d3-no-residue.sql'])assert.ok(w.includes(name),name);
+ const reset=w.indexOf('  reset_before:');const certify=w.indexOf('  certify:');const after=w.indexOf('  reset_after:');const verify=w.indexOf('  verify:');
+ assert.ok(reset>0&&certify>reset&&after>certify&&verify>after);
 });

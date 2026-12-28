@@ -57,7 +57,7 @@ async function main(){
  const pass=(name)=>report.checks.push({name,status:'PASS'});
  const diagnostic=(name,detail)=>report.diagnostics.push({name,detail});
  try{
-   assert.equal(process.env.FCH3D3_RUN_CONFIRM,'CERTIFY_FCH3D3_TEST_S','Explicit TEST-S opt-in required');
+   assert.equal(process.env.FCH3D3_RUN_CONFIRM,'CERTIFY_TEST_S_TRANSACTIONS','Explicit TEST-S opt-in required');
    assert.ok(process.env.TEST_APP_USER_PASSWORD,'TEST-ACCESS password missing in GitHub Secrets');
    const cfg=apiConfig();const f=fixture();
    assert.equal(snapshot(f).requirements,6);
