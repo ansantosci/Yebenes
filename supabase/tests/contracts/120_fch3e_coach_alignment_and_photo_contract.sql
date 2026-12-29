@@ -22,7 +22,7 @@ BEGIN
  v_definition := lower(pg_catalog.pg_get_functiondef(v_proc));
  v_result := lower(pg_catalog.pg_get_function_result(v_proc));
  IF position('roles rol' IN v_definition)=0
-   OR position('rol.codigo = ''entrenador''' IN v_definition)=0
+   OR v_definition !~ 'rol[.]codigo[[:space:]]*=[[:space:]]*''entrenador'''
    OR position('auth.uid()' IN v_definition)=0
    OR position('persona_role_is_active' IN v_definition)=0
    OR position('participacion_autorizada_v1' IN v_definition)=0
