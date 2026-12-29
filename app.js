@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.85';
+const APP_VERSION='96.6.86';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2063,6 +2063,7 @@ function operationPendingLabels(v){
 }
 function operationMedicalAlert(v){const m=remoteMedicalEvaluation(v);return !m.apto||m.key==='soon';}
 async function renderRemoteClub(options={}){
+  if(currentRole==='coach'||!can('players.read_all'))return;
   const silent=Boolean(options?.silent),refresh=options?.refresh!==false,useFast=canUseFastFichas();
   const perfRenderTrace=perf01aStart(useFast?'fast-render':'legacy-render');
   const renderContext=useFast?fichasListContextKey():clubLoadContextKey(),renderSerial=++clubRenderSerial;
@@ -2187,6 +2188,7 @@ function populateEconomicPlayerTab(){
   $('#economicPlayerCurrent').innerHTML=economicSummaryHtml(v);f.elements.clubberPlayerId.value=v.clubberPlayer?.clubber_id||'';f.elements.clubberTutorId.value=v.clubberTutor?.clubber_id||'';f.elements.paymentAmount.value='';const paymentMethodSelect=f.elements.paymentMethod;paymentMethodSelect.innerHTML=PAYMENT_FEATURES.manualMethods.filter(m=>m.enabled).map(m=>`<option value="${esc(m.value)}">${esc(m.label)}</option>`).join('');paymentMethodSelect.value='efectivo';f.elements.paymentDate.value=isoToday();f.elements.paymentReference.value='';f.elements.paymentNotes.value='';const cfg=v.economicConfig;$('#installmentValidationSummary').textContent=v.economic?.fraccionamiento_clubber_validado?`✓ Validado el ${v.economic.fecha_validacion_fraccionamiento?formatDateTime(v.economic.fecha_validacion_fraccionamiento):''}`:(cfg?.admite_fraccionamiento?'Pendiente de validar en Cluber.':'Este equipo no admite fraccionamiento.');$('#validateClubberInstallments').disabled=!cfg?.admite_fraccionamiento||!!v.economic?.fraccionamiento_clubber_validado;$('#revokeClubberInstallments').disabled=!v.economic?.fraccionamiento_clubber_validado;$('#economicPaymentsHistory').innerHTML=(v.payments||[]).length?v.payments.map(p=>`<div class="history-item"><strong>${moneyEUR(p.importe)} · ${esc(p.metodo==='efectivo'?'Efectivo':p.metodo==='clubber'?'Cluber':'Otro')}</strong><span>${fmt(p.fecha_pago)} · ${esc(p.estado)}${p.referencia_externa?' · '+esc(p.referencia_externa):''}</span></div>`).join(''):'<div class="meta">Sin pagos registrados.</div>';
 }
 async function openRemoteAdminPlayer(id){
+  if(currentRole==='coach'||!can('players.manage'))return;
   if(activeClubViewId()==='clubView'&&canUseFastFichas()&&(!fichasDetailFor(id)||fichasDetailStale))return openFastFichasDetail(id);
   const v=fichasDetailFor(id);if(!v)return;selectedRemotePlayerId=id;selectedPlayerId=id;
   const detailContext=canUseFastFichas()&&activeClubViewId()==='clubView'?fichasListContextKey():null,detailSerial=fichasDetailSerial;
@@ -3022,7 +3024,7 @@ function renderEquipment(){
 }
 
 
-function setView(id){if(id!=='medicalView')medicalDetailSerial++;if(id!=='clubView'){fichasDetailSerial++;if(!$('#adminPlayerModal')?.open)fichasDetail=null;}['clubView','medicalView','coachesView','structureView','rostersView','historyView','usersView','personsView','equipmentView','sponsorsView'].forEach(v=>$('#'+v)?.classList.toggle('active',v===id));$$('.club-nav .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.clubView===id))}
+function setView(id){if(currentRole==='coach'&&id!=='rostersView')id='rostersView';if(id!=='medicalView')medicalDetailSerial++;if(id!=='clubView'){fichasDetailSerial++;if(!$('#adminPlayerModal')?.open)fichasDetail=null;}['clubView','medicalView','coachesView','structureView','rostersView','historyView','usersView','personsView','equipmentView','sponsorsView'].forEach(v=>$('#'+v)?.classList.toggle('active',v===id));$$('.club-nav .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.clubView===id))}
 function resetClubViewForIdentityChange(message='Cargando datos del perfil…'){
   ['statPlayers','statComplete','statDocs','statReview','statMedical90','statAdult30','statPaymentPending'].forEach(id=>{const el=$('#'+id);if(el)el.textContent='—'});
   const search=$('#searchInput');if(search)search.value='';
@@ -3075,7 +3077,7 @@ function showApp(options={}){
   const familyLike=['family','player'].includes(currentRole);
   $('#familyNav').classList.toggle('hidden',!familyLike);$('#clubNav').classList.toggle('hidden',familyLike);$('#familyView').classList.toggle('active',familyLike);
   if(familyLike){syncFamilyPlayerSidebarTitle();['clubView','medicalView','coachesView','structureView','rostersView','historyView','usersView','personsView','equipmentView','sponsorsView'].forEach(v=>$('#'+v)?.classList.remove('active'));$('#addPlayerButton').classList.toggle('hidden',currentRole==='player');$('#familyHeroEyebrow').textContent=currentRole==='player'?'Área del jugador':'Área de familias';$('#familyHeroTitle').textContent=currentRole==='player'?'Gestiona tu ficha desde el móvil':'Gestiona la ficha de los menores a tu cargo';$('#familyHeroText').textContent=currentRole==='player'?'Consulta tu inscripción, documentación y estado federativo.':'Completa datos, adjunta documentación y consulta el estado de cada inscripción.';$('#familyTitle').textContent=currentRole==='player'?'Mi ficha':currentUser.name;const fpEyebrow=$('#familyPlayersSection .eyebrow');if(fpEyebrow){fpEyebrow.hidden=currentRole==='player';fpEyebrow.textContent='Mis jugadores';}const fsEyebrow=$('#familyStatusSection .eyebrow');if(fsEyebrow)fsEyebrow.textContent=currentRole==='player'?'Estado de mi ficha':'Estado familiar';(currentUser.source==='supabase'?renderRemoteFamily():renderFamily());return}
-  $('#familyView').classList.remove('active');if(!preserveView||!activeClubViewId())setView('clubView');const isCoach=currentRole==='coach';applyCapabilityNavigation();
+  $('#familyView').classList.remove('active');if(!preserveView||!activeClubViewId()||(currentRole==='coach'&&activeClubViewId()!=='rostersView'))setView(currentRole==='coach'?'rostersView':'clubView');const isCoach=currentRole==='coach';applyCapabilityNavigation();
   const openCoachModal=$('#openCoachModal');
   if(openCoachModal)openCoachModal.style.display=can('coaches.manage')?'inline-flex':'none';
   if($('#paymentPendingStat'))$('#paymentPendingStat').style.display=isCoach?'none':'';if($('#paymentTableHead'))$('#paymentTableHead').style.display=isCoach?'none':'';if(isCoach&&clubQuickFilter==='payment')clubQuickFilter='all';
@@ -3088,6 +3090,7 @@ function showApp(options={}){
   // several production-sized domains in every tab even when never opened.
   const activeView=activeClubViewId()||'clubView';
   if(activeView==='clubView')renderClub();
+  else if(activeView==='rostersView')renderAssignedRosters();
 }
 
 function renderFamily(){
@@ -4691,19 +4694,27 @@ async function rosterAuthorizedPlayers(){
   if(rosterReadSnapshot?.key===key)return rosterReadSnapshot.rows;
   if(rosterReadInFlight?.key===key)return rosterReadInFlight.promise;
   const promise=(async()=>{
-    const {data,error}=await sb.rpc('participacion_autorizada_v1',{
+    const coachScope=currentRole==='coach';
+    // FCH-3E I2: the coach receives ONLY the minimal scoped roster with two
+    // derived booleans. Never call the administrative 111 projection as coach.
+    const {data,error}=await sb.rpc(coachScope?'plantilla_alineabilidad_v1':'participacion_autorizada_v1',{
       p_temporada_id:season.id,p_persona_rol_id:grant
     });
     if(error)throw error;
     if(!Array.isArray(data))throw new Error('Respuesta de plantillas no válida');
     if(data.length>=1000)throw new Error('Plantilla en límite de página: verificar paginación antes de mostrar resultados incompletos');
+    if(coachScope&&data.some(p=>typeof p.ficha_tramitada!=='boolean'||typeof p.reconocimiento_vigente!=='boolean'))
+      throw new Error('Faltan estados de alineabilidad confirmados por el servidor');
     const rows=data.map(p=>({
-      id:p.jugador_id,personId:p.persona_id,
+      id:p.jugador_id,personId:coachScope?null:p.persona_id,
       name:[p.nombre,p.primer_apellido,p.segundo_apellido].filter(Boolean).join(' '),
       active:p.jugador_activo!==false,categoryName:p.categoria_nombre||dbCategoryName(p.categoria_id),
-      inscription:{id:p.inscripcion_id,estado:p.inscripcion_estado,categoria_id:p.categoria_id},
+      inscription:coachScope?null:{id:p.inscripcion_id,estado:p.inscripcion_estado,categoria_id:p.categoria_id},
       assignment:p.equipo_id?{id:p.asignacion_id,equipo_id:p.equipo_id}:null,
-      teamName:p.equipo_nombre||'Sin equipo'
+      teamName:p.equipo_nombre||'Sin equipo',
+      ...(coachScope?{fichaTramitada:p.ficha_tramitada===true,
+        reconocimientoVigente:p.reconocimiento_vigente===true,
+        photoPath:typeof p.foto_path==='string'?p.foto_path:null}:{})
     }));
     // Never publish rows retrieved under a former user, grant, role or season.
     if(key!==rosterListContextKey()||!canAny('players.read_all','players.read_assigned'))return [];
@@ -4714,7 +4725,7 @@ async function rosterAuthorizedPlayers(){
   try{return await promise;}finally{if(rosterReadInFlight?.promise===promise)rosterReadInFlight=null;}
 }
 
-function rosterStatus(v){return v.inscription?.estado?remotePlayerStateLabel(v):'Pendiente';}
+function rosterStatus(v){return currentRole==='coach'?'Jugador de la plantilla':v.inscription?.estado?remotePlayerStateLabel(v):'Pendiente';}
 function rosterInitials(name){return String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';}
 // Sports-style list component shared by Team > Plantilla and Coach > Mis plantillas.
 // Position, shirt number and portrait are not inferred from the player's name or category.
@@ -4913,11 +4924,36 @@ function coachPlayerBindButtons(container,rows,teamId,key){
     if(row&&key===clubLoadContextKey())openCoachPlayerTracking(row,teamId,key);
   });
 }
+// These are two independent confirmations; never infer a medical result from
+// the federation state, and never call a failed/missing RPC result "apto".
+function coachAlignmentState(v){
+  const ficha=v?.fichaTramitada===true,rrmm=v?.reconocimientoVigente===true;
+  return {ficha,rrmm,alineable:ficha&&rrmm};
+}
+function coachAlignmentHtml(v){
+  const state=coachAlignmentState(v);
+  const item=(icon,text,ok,description)=>`<span class="roster-eligibility-signal ${ok?'is-ready':'is-blocked'}" title="${esc(description)}"><span aria-hidden="true">${icon}</span><span>${esc(text)}</span></span>`;
+  return `<div class="roster-eligibility" role="group" aria-label="Alineabilidad de ${esc(v.name)}">${item('▤',state.ficha?'Ficha tramitada':'Ficha sin tramitar',state.ficha,state.ficha?'Ficha federativa tramitada':'La ficha federativa no consta como tramitada')}${item('♥',state.rrmm?'RRMM apto y vigente':'RRMM no apto o no vigente',state.rrmm,state.rrmm?'Reconocimiento apto y vigente':'No consta reconocimiento apto y vigente')}<span class="roster-eligibility-result ${state.alineable?'is-ready':'is-blocked'}" role="status">${state.alineable?'✓ Alineable':'✕ No alineable'}</span></div>`;
+}
+async function coachRosterWithPortraits(rows,key,generation){
+  const safe=(rows||[]).filter(v=>v?.photoPath&&typeof v.photoPath==='string');
+  if(!safe.length)return rows;
+  const signed=await Promise.all(safe.map(async v=>{
+    try{
+      const {data,error}=await sb.storage.from('documentacion-federativa').createSignedUrl(v.photoPath,900);
+      if(error||!data?.signedUrl)return [v.id,null];
+      return [v.id,data.signedUrl];
+    }catch{return [v.id,null]}
+  }));
+  if(key!==clubLoadContextKey()||generation!==identityContextGeneration)return null;
+  const photos=new Map(signed);
+  return rows.map(v=>photos.get(v.id)?{...v,photoUrl:photos.get(v.id)}:v);
+}
 function rosterCardHtml(v,{coach=false}={}){
   const initials=rosterInitials(v.name),portrait=rosterTrustedPortrait(v);
   const dorsal=v.dorsal??v.numero_camiseta??null;
   const dorsalLabel=Number.isInteger(Number(dorsal))&&Number(dorsal)>0&&Number(dorsal)<=99?`#${Number(dorsal)}`:'Dorsal —';
-  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.78')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.78'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
+  return `<article class="roster-player-card"><div class="roster-player-identity"><span class="roster-player-avatar" aria-label="${esc(`Imagen de ${v.name}`)}"><img src="${esc(portrait||'assets/jugador-yebenes.png?v=96.6.78')}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/jugador-yebenes.png?v=96.6.78'" /></span><span class="roster-player-identity-meta"><b>${esc(initials)}</b><small>${esc(dorsalLabel)}</small></span></div><div class="roster-player-copy"><strong>${esc(v.name)}</strong><small>${esc(v.categoryName||'')} · ${esc(rosterStatus(v))}</small>${coach?coachAlignmentHtml(v):''}${v.trackingUnavailable?'':`<small>${esc(coachPlayerPositionLabel(v.predominantCode))}</small>`}</div>${!v.trackingUnavailable&&(coach?coachPlayerCanEdit(v.assignment?.equipo_id):can('structure.manage'))?`<button type="button" class="secondary tiny roster-track-player" data-player-id="${esc(v.id)}">Seguimiento</button>`:''}${!coach&&can('players.manage')?`<button type="button" class="secondary tiny roster-open-player" data-player-id="${esc(v.id)}">Ver ficha</button>`:''}</article>`;
 }
 // V96.6.60: one sporting presentation for authorized Coach and Club rosters.
 // Scores, fixtures and scorer statistics come exclusively from the existing RFFM snapshots.
@@ -5085,7 +5121,7 @@ async function renderAssignedRosters(){
     // Defense in depth: the selection comes exclusively from active authorized coach assignments.
     const rows=list.filter(v=>v.active&&v.assignment?.equipo_id===teamId).sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
     const canRffm=can('rffm.results.read_assigned');
-    const tabs=[['ficha','Ficha'],['plantilla','Plantilla'],['resultados','Resultados'],['calendario','Calendario']].filter(x=>canRffm||!['resultados','calendario'].includes(x[0]));
+    const tabs=[['plantilla','Plantilla'],['resultados','Resultados'],['calendario','Calendario']].filter(x=>canRffm||x[0]==='plantilla');
     if(!tabs.some(t=>t[0]===coachRosterSelectedTab))coachRosterSelectedTab='plantilla';
     out.innerHTML=`<div class="roster-team-switch" role="tablist" aria-label="Mis equipos">${teamIds.map(id=>{const t=dbTeams.find(x=>x.id===id);const selected=id===teamId;return `<button type="button" role="tab" class="roster-switch-btn ${selected?'active':''}" aria-selected="${selected}" data-roster-team="${esc(id)}">${esc(t.name)}</button>`}).join('')}</div><article class="roster-team-card roster-team-card--sport"><header class="roster-team-identity"><div><span class="eyebrow dark">${esc(dbCategoryName(team.categoryId))}</span><h2>${esc(team.name)}</h2><span class="meta">Temporada ${esc(dbContextSeason()?.name||dbActiveSeason()?.name||'vigente')} · ${rows.length} jugadores</span></div></header><nav class="roster-sport-tabs" role="tablist" aria-label="Información del equipo">${tabs.map(([tab,label])=>`<button type="button" role="tab" class="roster-sport-tab ${coachRosterSelectedTab===tab?'active':''}" data-roster-tab="${tab}" aria-selected="${coachRosterSelectedTab===tab}">${label}</button>`).join('')}</nav><div class="roster-sport-panel" id="coachRosterTabContent" role="tabpanel" aria-live="polite"></div></article>`;
     out.querySelectorAll('[data-roster-team]').forEach(b=>b.onclick=()=>{if(!teamIds.includes(b.dataset.rosterTeam))return;coachRosterSelectedTeam=b.dataset.rosterTeam;coachRosterSelectedTab='plantilla';renderAssignedRosters()});
@@ -5097,19 +5133,14 @@ async function renderCoachRosterPane(teamId,rows,key,generation){
   const panel=$('#coachRosterTabContent');
   if(!panel||!can('teams.roster.read_assigned')||!activeProfileCoachAssignments().some(x=>x.teamId===teamId))return;
   const tab=coachRosterSelectedTab;
-  if(tab==='ficha'){
-    const team=dbTeams.find(t=>t.id===teamId);
-    panel.innerHTML=`<section class="roster-sport-group"><h3>Ficha del equipo</h3><div class="roster-facts"><div><span class="meta">Equipo</span><strong>${esc(team?.name||'')}</strong></div><div><span class="meta">Categoría</span><strong>${esc(dbCategoryName(team?.categoryId))}</strong></div><div><span class="meta">Jugadores</span><strong>${rows.length}</strong></div></div></section>`;
-    // Ficha shares the federation-backed sports presentation with Results and Calendar.
-    if(can('rffm.results.read_assigned'))await renderCoachRosterFederation(teamId,'ficha',key,generation,panel);
-    return;
-  }
   if(tab==='plantilla'){
     panel.innerHTML='<div class="meta">Cargando posiciones de la plantilla…</div>';
     try{
       const enriched=await coachPlayerLoadPositions(teamId,rows,key,generation);
       if(!enriched||!panel.isConnected||coachRosterSelectedTeam!==teamId||coachRosterSelectedTab!==tab||activeClubViewId()!=='rostersView')return;
-      panel.innerHTML=(enriched.some(r=>r.trackingUnavailable)?'<p class="meta">Seguimiento deportivo pendiente de activar en la base de datos.</p>':'')+rosterSportPlayersHtml(enriched,{groupByPosition:!enriched.some(r=>r.trackingUnavailable)});
+      const withPhotos=await coachRosterWithPortraits(enriched,key,generation);
+      if(!withPhotos||!panel.isConnected||coachRosterSelectedTeam!==teamId||coachRosterSelectedTab!==tab)return;
+      panel.innerHTML=(withPhotos.some(r=>r.trackingUnavailable)?'<p class="meta">Seguimiento deportivo pendiente de activar en la base de datos.</p>':'')+rosterSportPlayersHtml(withPhotos,{groupByPosition:!withPhotos.some(r=>r.trackingUnavailable)});
       coachPlayerBindButtons(panel,enriched,teamId,key);
     }catch(err){if(panel.isConnected)panel.innerHTML=`<div class="app-status-panel app-status-panel--error">No se han podido consultar las posiciones: ${esc(String(err.message||err))}</div>`}
     return;
@@ -5119,18 +5150,17 @@ async function renderCoachRosterPane(teamId,rows,key,generation){
 }
 async function renderCoachRosterFederation(teamId,tab,key,generation,panel){
   if(!panel?.isConnected||!can('rffm.results.read_assigned')||!activeProfileCoachAssignments().some(x=>x.teamId===teamId))return;
-  const existing=panel.innerHTML;
-  if(tab!=='ficha')panel.innerHTML='<div class="meta">Recuperando información RFFM autorizada…</div>';
+  panel.innerHTML='<div class="meta">Recuperando información RFFM autorizada…</div>';
   try{
     await loadRffmCachedResults();
     if(key!==clubLoadContextKey()||generation!==identityContextGeneration||activeClubViewId()!=='rostersView'||coachRosterSelectedTeam!==teamId||coachRosterSelectedTab!==tab||!panel.isConnected)return;
     const team=dbTeams.find(t=>t.id===teamId);
     const content=rosterSportRffmHtml(tab,team,rffmResultsByTeam.get(teamId));
-    panel.innerHTML=tab==='ficha'?existing+content:content;
+    panel.innerHTML=content;
   }catch(err){
     if(key===clubLoadContextKey()&&generation===identityContextGeneration&&coachRosterSelectedTeam===teamId&&coachRosterSelectedTab===tab&&panel.isConnected){
       const message=`<div class="rffm-empty">No se han podido consultar los datos federativos: ${esc(String(err.message||err))}</div>`;
-      panel.innerHTML=tab==='ficha'?existing+message:message;
+      panel.innerHTML=message;
     }
   }
 }
@@ -5491,7 +5521,7 @@ $('#rffmResultsNavButton')?.addEventListener('click',openRffmResultsView);
 $('#closeRffmResults')?.addEventListener('click',()=>ModalUI.close($('#rffmResultsModal')));
 $('#rffmRefreshAll')?.addEventListener('click',loadAllRffm);
 $('#rffmExportPdf')?.addEventListener('click',exportRffmPdf);
-$$('[data-club-view]').forEach(b=>b.onclick=async()=>{if(!elementCapabilityAllowed(b))return;const view=b.dataset.clubView;setView(view);try{if(view==='clubView')renderClub();else if(view==='medicalView')renderMedical();else if(view==='coachesView'){await loadAndRenderCoachesView();}else if(view==='structureView')renderStructure();else if(view==='rostersView')await renderAssignedRosters();else if(view==='historyView')await renderInactiveHistory();else if(view==='sponsorsView')await loadSponsorAdmin();else if(view==='usersView')renderClubUsers();else if(view==='personsView'){if(currentUser?.source==='supabase'&&!dbPersons.length)await loadSupabasePersons();renderPersons();}}catch(err){console.error('Carga diferida de vista',view,err);if(view==='sponsorsView')showAppMessage('No se han podido cargar los patrocinadores.')}scrollActiveListToStart(view)});
+$$('[data-club-view]').forEach(b=>b.onclick=async()=>{if(!elementCapabilityAllowed(b)||(currentRole==='coach'&&b.dataset.clubView!=='rostersView'))return;const view=b.dataset.clubView;setView(view);try{if(view==='clubView')renderClub();else if(view==='medicalView')renderMedical();else if(view==='coachesView'){await loadAndRenderCoachesView();}else if(view==='structureView')renderStructure();else if(view==='rostersView')await renderAssignedRosters();else if(view==='historyView')await renderInactiveHistory();else if(view==='sponsorsView')await loadSponsorAdmin();else if(view==='usersView')renderClubUsers();else if(view==='personsView'){if(currentUser?.source==='supabase'&&!dbPersons.length)await loadSupabasePersons();renderPersons();}}catch(err){console.error('Carga diferida de vista',view,err);if(view==='sponsorsView')showAppMessage('No se han podido cargar los patrocinadores.')}scrollActiveListToStart(view)});
 
 function syncFamilyPlayerSidebarTitle(){
   const title=$('#familyPlayerSidebarTitle');
@@ -5599,7 +5629,8 @@ async function restoreNavigationSnapshot(allowLive=false){
   const maxAge=source==='version'?5*60*1000:24*60*60*1000;
   if(Date.now()-Number(snap.createdAt||0)>maxAge||snap.targetVersion&&snap.targetVersion!==APP_VERSION||snap.role!==currentRole)return false;
   try{
-    if(!['family','player'].includes(currentRole)&&snap.view&&$('#'+snap.view)){setView(snap.view);if(snap.view==='medicalView')await renderRemoteMedical();else if(snap.view==='coachesView')await loadAndRenderCoachesView();else if(snap.view==='structureView')renderStructure();else if(snap.view==='rostersView')await renderAssignedRosters();else if(snap.view==='historyView')await renderInactiveHistory();else if(snap.view==='personsView'&&can('people.manage')){await loadSupabasePersons();renderPersons()}else if(snap.view==='usersView'&&can('people.manage'))renderClubUsers();else if(snap.view==='sponsorsView'&&can('sponsors.manage'))await loadSponsorAdmin();else if(snap.view==='equipmentView'&&equipmentAllowed()){setEquipmentTab(snap.equipmentTab||storedEquipmentTab(),{persist:true});await loadEquipmentData({preserveTab:true,tab:equipmentTab});}}
+    if(!['family','player'].includes(currentRole)&&snap.view&&$('#'+snap.view)&&
+       (currentRole!=='coach'||snap.view==='rostersView')){setView(snap.view);if(snap.view==='medicalView')await renderRemoteMedical();else if(snap.view==='coachesView')await loadAndRenderCoachesView();else if(snap.view==='structureView')renderStructure();else if(snap.view==='rostersView')await renderAssignedRosters();else if(snap.view==='historyView')await renderInactiveHistory();else if(snap.view==='personsView'&&can('people.manage')){await loadSupabasePersons();renderPersons()}else if(snap.view==='usersView'&&can('people.manage'))renderClubUsers();else if(snap.view==='sponsorsView'&&can('sponsors.manage'))await loadSponsorAdmin();else if(snap.view==='equipmentView'&&equipmentAllowed()){setEquipmentTab(snap.equipmentTab||storedEquipmentTab(),{persist:true});await loadEquipmentData({preserveTab:true,tab:equipmentTab});}}
     if(snap.accountOpen){openAccountProfile();if(snap.accountTab)setSimpleTabs('#accountProfileModal',snap.accountTab);}
     if(snap.coachOpen&&snap.coachId&&coaches.some(c=>c.id===snap.coachId)){openCoachForEdit(snap.coachId);if(snap.coachTab)await coachAdminTab(snap.coachTab);}
     authDiag('NAVIGATION_RESTORED',{source,view:snap.view,account_tab:snap.accountTab,coach_id:snap.coachId,coach_tab:snap.coachTab});return true;
@@ -5866,7 +5897,8 @@ function sidebarPinned(){return sidebarDesktop()&&localStorage.getItem(SIDEBAR_P
 function managementRole(){return canAny('players.read_all','players.read_assigned','medical.read_all','medical.read_assigned','structure.manage','rffm.results.read_all','rffm.results.read_assigned')}
 function applyCapabilityNavigation(){
   $$('#clubNav .nav-item').forEach(el=>{
-    const allowed=elementCapabilityAllowed(el);
+    const allowed=elementCapabilityAllowed(el)&&
+      (currentRole!=='coach'||!el.dataset.clubView||el.dataset.clubView==='rostersView');
     el.classList.toggle('hidden',!allowed);
     if(allowed)el.style.removeProperty('display');else el.style.setProperty('display','none','important');
   });
