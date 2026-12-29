@@ -122,6 +122,55 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
     await dialog.locator('#coachPlayerClose').click();
     await expect(dialog).not.toBeVisible();
   });
+  test('YEB-CP-07 @auth @coach: signals are explicit and admin fichas are unavailable',async({page},info)=>{
+    info.skip(info.project.name!=='desktop','Validacion desktop');
+    await loginAs(page,'coach');
+    await openView(page,'rostersView');
+    const cards=page.locator('#coachRosterTabContent .roster-player-card');
+    await expect(cards.first()).toBeVisible({timeout:30000});
+    await expect(page.locator('[data-club-view="clubView"]')).toBeHidden();
+    await expect(page.locator('[data-club-view="medicalView"]')).toBeHidden();
+    await expect(page.locator('[data-roster-tab="ficha"]')).toHaveCount(0);
+    await expect(page.locator('#coachRosterTabContent .roster-open-player')).toHaveCount(0);
+    const statuses=await cards.evaluateAll(elements=>elements.map(card=>({
+      photo:!!card.querySelector('.roster-player-avatar img'),
+      signals:card.querySelectorAll('.roster-eligibility-signal').length,
+      hasFicha:/Ficha (?:tramitada|sin tramitar)/.test(card.textContent||''),
+      hasRrmm:/RRMM (?:apto y vigente|no apto o no vigente)/.test(card.textContent||''),
+      ready:!!card.querySelector('.roster-eligibility-result.is-ready'),
+      positive:card.querySelectorAll('.roster-eligibility-signal.is-ready').length
+    })));
+    expect(statuses.length).toBeGreaterThan(0);
+    for(const s of statuses){
+      expect(s.photo).toBe(true);
+      expect(s.signals).toBe(2);
+      expect(s.hasFicha).toBe(true);
+      expect(s.hasRrmm).toBe(true);
+      expect(s.ready).toBe(s.positive===2);
+    }
+  });
+  test('YEB-CP-08 @auth @coach: restricted server projection and wrong-grant denial',async({page},info)=>{
+    info.skip(info.project.name!=='desktop','Validacion desktop');
+    await loginAs(page,'coach');
+    await openView(page,'rostersView');
+    await expect(page.locator('#coachRosterTabContent .roster-player-card').first()).toBeVisible({timeout:30000});
+    const outcome=await page.evaluate(async()=>{
+      const p_temporada_id=dbActiveSeason()?.id;
+      const p_persona_rol_id=activeProfileForRole()?.grantId;
+      if(!p_temporada_id||!p_persona_rol_id)return {status:'MISSING_SCOPE'};
+      const good=await sb.rpc('plantilla_alineabilidad_v1',{p_temporada_id,p_persona_rol_id});
+      const denied=await sb.rpc('plantilla_alineabilidad_v1',{
+        p_temporada_id,p_persona_rol_id:'00000000-0000-4000-8000-000000000001'
+      });
+      return {status:'CHECKED',success:!good.error&&Array.isArray(good.data)&&good.data.length>0,
+        safe:(good.data||[]).every(row=>typeof row.ficha_tramitada==='boolean'&&
+          typeof row.reconocimiento_vigente==='boolean'&&
+          !('resultado' in row)&&!('inscripcion_estado' in row)&&
+          !('fecha_valido_hasta' in row)&&!('storage_path' in row)),
+        denied:!denied.error&&Array.isArray(denied.data)&&denied.data.length===0};
+    });
+    expect(outcome).toEqual({status:'CHECKED',success:true,safe:true,denied:true});
+  });
   test('YEB-CP-02 @auth @coach: rechaza lectura y escritura de UUID no autorizado',async({page},info)=>{
     info.skip(info.project.name!=='desktop','Validación desktop');
     await loginAs(page,'coach');

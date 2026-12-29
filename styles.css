@@ -1720,3 +1720,20 @@ button.ghost.small:hover{background:#f0f7fb}
 /* FCH-3D.4: reason prompt within the shared application modal. */
 .app-confirm-reason{box-sizing:border-box;display:block;width:100%;margin-top:12px;min-height:84px;resize:vertical;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font:inherit;color:#1e293b;background:#fff}
 .app-confirm-reason[hidden]{display:none}
+
+/* FCH-3E I2: two independent eligibility signals directly beside the portrait. */
+.roster-eligibility{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px}
+.roster-eligibility-signal,.roster-eligibility-result{display:inline-flex;align-items:center;gap:5px;border:1px solid;border-radius:20px;padding:4px 8px;font-size:.73rem;font-weight:700;line-height:1.2;white-space:nowrap}
+.roster-eligibility-signal.is-ready,.roster-eligibility-result.is-ready{background:#e8f7ed;color:#165c36;border-color:#94c5a5}
+.roster-eligibility-signal.is-blocked,.roster-eligibility-result.is-blocked{background:#fff0eb;color:#992d21;border-color:#e4afa3}
+.roster-eligibility-signal [aria-hidden]{font-size:1rem;font-weight:900}
+.roster-eligibility-result{border-radius:8px}
+@media(max-width:680px){.roster-eligibility{gap:4px}.roster-eligibility-signal,.roster-eligibility-result{font-size:.67rem;padding:4px 6px;white-space:normal}}
+
+/* FCH-3E/I7: actionable family correction navigation, within existing surfaces. */
+.family-action-item:focus-visible{outline:3px solid #0d78af;outline-offset:2px}
+.family-action-item .family-action-reason{font-style:italic;overflow-wrap:anywhere}
+.family-document-corrections{font-size:.84rem;color:#765015;margin:4px 0 12px}
+#documentModal .federation-requirement.family-requirement-target{border:2px solid #0d78af;outline:2px solid rgba(13,120,175,.22);outline-offset:2px}
+.self-player-form .app-modal__actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+@media(max-width:720px){.self-player-form .app-modal__actions{display:grid;grid-template-columns:1fr}.self-player-form .app-modal__actions button{width:100%}}
