@@ -168,7 +168,7 @@ test('automatic FAST, regression and promotion gates include the safe new contra
  assert.match(fast,/node --test scripts\/certification\/fch3d3-contracts\.test\.cjs/);
  assert.match(regression,/schedule:[\s\S]*cron:/);
  assert.match(regression,/node --test scripts\/certification\/fch3d3-contracts\.test\.cjs/);
- assert.match(promotion,/node --test scripts\/release\/\*\.test\.cjs scripts\/certification\/frontend-target\.test\.cjs scripts\/certification\/fch3d3-contracts\.test\.cjs/);
+ assert.match(promotion,/node --test [^\n]*scripts\/release\/\*\.test\.cjs scripts\/certification\/frontend-target\.test\.cjs scripts\/certification\/fch3d3-contracts\.test\.cjs/);
  assert.match(frontendOnly,/Infrastructure, DB changes, auth fixtures, release scripts and workflows/);
  assert.match(frontendOnly,/unsafe path/);
  assert.doesNotMatch(promotion,/FCH3D3_RUN_CONFIRM|CERTIFY_FCH3D3_TEST_S/);

@@ -73,11 +73,36 @@ test('read-only browser assertions reject skip/fail/missing tests',()=>{
 });
 test('workflow gates TEST->DEMO on actual candidate tests, not old RRMM artifact',()=>{
   const y=fs.readFileSync(path.join(ROOT,'.github/workflows/promote-yebenes-release-v2.yml'),'utf8');
-  assert.match(y,/frontend_release_tests:[\s\S]*?select-frontend-tests\.cjs/);
+  assert.match(y,/frontend_release_tests:[\s\S]*?Run common read-only desktop and mobile browser certification/);
+  assert.match(y,/--project=mobile-chrome/);
   assert.match(y,/full_release_tests:[\s\S]*?yebenes-regresion-automatica\.yml/);
   assert.match(y,/promote_demo:[\s\S]*?needs\.frontend_release_tests\.result == 'success'/);
   assert.match(y,/promote_demo:[\s\S]*?needs\.full_release_tests\.result == 'success'/);
   assert.match(y,/validate-release-tree\.sh/);
   assert.doesNotMatch(y,/Require exact R13 R6 FULL RRMM evidence|No retained FULL regression artifact/);
   assert.doesNotMatch(y,/gh run download/);
+});
+
+test('all frontend publishing paths explicitly require common FAST/FULL gates',()=>{
+ const y=fs.readFileSync(path.join(ROOT,'.github/workflows/promote-yebenes-release-v2.yml'),'utf8');
+ const frontend=y.split('\n  frontend:\n')[1].split('\n  summary:\n')[0];
+ for(const mode of ['DEVELOP_TO_TEST','TEST_TO_DEMO','FRONTEND_ONLY_TO_TEST','FRONTEND_ONLY_TO_DEMO','FRONTEND_ONLY_ALL']){
+   const branch=frontend.split(`inputs.mode == '${mode}'`)[1].split(/\n|\|\|(?=\s*\(inputs\.mode)/)[0];
+   assert.match(branch,/needs.frontend_release_tests.result == 'success'/,mode);
+   assert.match(branch,/needs.analyze.outputs.certification_mode != 'FULL' \|\| needs.full_release_tests.result == 'success'/,mode);
+ }
+});
+test('FULL for combined frontend-only promotion uses gate_tree TEST SHA and fail-closed dependencies',()=>{
+ const y=fs.readFileSync(path.join(ROOT,'.github/workflows/promote-yebenes-release-v2.yml'),'utf8');
+ const full=y.split('\n  full_release_tests:\n')[1].split('\n  frontend_release_tests:\n')[0];
+ assert.match(full,/needs: \[gate_tree, analyze, migrations_test, edge_test, promote_test\]/);
+ assert.match(full,/FRONTEND_ONLY_ALL/);
+ assert.match(full,/needs.gate_tree.result == 'success'/);
+ assert.match(full,/needs.gate_tree.outputs.test_sha/);
+});
+test('summary reports requested certification mode instead of claiming unconditional FULL',()=>{
+ const y=fs.readFileSync(path.join(ROOT,'.github/workflows/promote-yebenes-release-v2.yml'),'utf8');
+ const summary=y.split('\n  summary:\n')[1];
+ assert.match(summary,/Certification mode: \$\{\{ needs.analyze.outputs.certification_mode \}\}/);
+ assert.doesNotMatch(summary,/TEST full read-only gate and mandatory backend validation completed/);
 });
