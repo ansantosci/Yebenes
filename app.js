@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.87';
+const APP_VERSION='96.6.88';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1194,8 +1194,71 @@ function focusFamilyPlayerData(playerId){
   const card=document.querySelector(`.player-card[data-family-player="${CSS.escape(playerId)}"]`);if(!card)return;
   const tab=card.querySelector('[data-family-card-tab="data"]');if(tab)tab.click();card.scrollIntoView({behavior:'smooth',block:'center'});
 }
+// FCH-3E/I4: an existing identity can request a NEW seasonal inscription.
+// This CTA never creates a new persona, jugador or representation.
+function canRenewRemoteInscription(p){
+  const season=dbActiveSeason(),age=ageOn(p?.birth,madridToday());
+  return !!sb&&currentUser?.source==='supabase'&&['family','player'].includes(currentRole)
+    &&season?.status==='activa'&&!!p?.id&&p.active!==false&&!p.inscription&&age!==null
+    &&(currentRole==='family'?age<18:age>=18);
+}
+function remoteFamilyRenewalCard(p){
+  const season=dbActiveSeason(),enabled=canRenewRemoteInscription(p);
+  const explanation=enabled
+    ?'Este jugador ya existe en el club, pero todavía no tiene inscripción en la temporada vigente. La renovación conserva su identidad e historial y crea una nueva inscripción pendiente de revisión.'
+    :!season||season.status!=='activa'
+      ?'No hay una temporada activa disponible para renovar.'
+      :p.active===false?'El jugador está inactivo. Contacta con el club para revisar su situación.'
+      :currentRole==='family'&&ageOn(p.birth,madridToday())>=18
+        ?'Al cumplir 18 años, el jugador debe gestionar su inscripción desde su propia cuenta de Jugador.'
+        :'No está disponible la renovación desde este perfil. Contacta con el club para revisar la inscripción.';
+  return `<article class="player-card" data-family-player="${esc(p.id)}"><div class="row"><div><h3>${esc(p.name)}</h3><div class="meta">${esc(season?.name||'Temporada')} · Sin inscripción</div></div><span class="status pending">Sin inscripción</span></div><div class="family-alert"><strong>Renovación de temporada</strong><p>${esc(explanation)}</p>${enabled?`<button type="button" class="primary small renew-remote-inscription" data-id="${esc(p.id)}">Solicitar renovación de inscripción</button>`:''}</div></article>`;
+}
+const remoteRenewalsInFlight=new Set();
+function remoteRenewalErrorMessage(error){
+  const message=String(error?.message||error||'');
+  const messages={
+    FCH3E_RENEWAL_SEASON_NOT_ACTIVE:'La temporada ya no está activa. Actualiza la página o consulta al club.',
+    FCH3E_RENEWAL_PLAYER_UNAVAILABLE:'El jugador no está activo o no está disponible. Contacta con el club.',
+    FCH3E_RENEWAL_ADULT_SELF_REQUIRED:'Un jugador adulto debe renovar desde su propia cuenta de Jugador.',
+    FCH3E_RENEWAL_TUTOR_UNAUTHORIZED:'No consta una representación legal vigente para este menor. Contacta con el club.',
+    FCH3E_RENEWAL_CANCELLED_CONTACT_CLUB:'Esta temporada tiene una inscripción cancelada. El club debe revisar su situación.',
+    FCH3E_RENEWAL_CATEGORY_NOT_CONFIGURED:'No existe una categoría única configurada para su edad en la temporada. Contacta con el club.',
+    FCH3E_RENEWAL_MINOR_DOCUMENT_REQUIRED:'Para renovar, informa primero el DNI/NIE del jugador que ya tiene 14 años.',
+    FCH3E_RENEWAL_MINOR_EMAIL_REQUIRED:'Para renovar, informa primero el correo propio del jugador que ya tiene 16 años.',
+    FCH3E_RENEWAL_TUTOR_DOCUMENT_REQUIRED:'El tutor debe tener un documento principal registrado para renovar.',
+    FCH3E_RENEWAL_BIRTH_REQUIRED:'Falta la fecha de nacimiento. Completa los datos del jugador antes de renovar.'
+  };
+  return Object.entries(messages).find(([key])=>message.includes(key))?.[1]||message;
+}
+async function renewRemoteInscription(playerId){
+  if(remoteRenewalsInFlight.has(playerId))return;
+  const p=remoteFamilyPlayers.find(x=>x.id===playerId),season=dbActiveSeason();
+  if(!canRenewRemoteInscription(p)||!season)return;
+  remoteRenewalsInFlight.add(playerId);
+  const button=[...document.querySelectorAll('.renew-remote-inscription')].find(x=>x.dataset.id===playerId);
+  if(button){button.disabled=true;button.textContent='Preparando renovación…'}
+  try{
+    const confirmed=await showAppConfirm({eyebrow:'INSCRIPCIONES',title:'Renovar inscripción',
+      message:`¿Solicitar la inscripción de ${p.name} en ${season.name}? Se conservarán su identidad y temporadas anteriores; los requisitos federativos y económicos de la nueva temporada se gestionan por separado.`,
+      confirmLabel:'Solicitar renovación',cancelLabel:'Cancelar'});
+    if(!confirmed)return;
+    if(button)button.textContent='Solicitando…';
+    const {data,error}=await sb.rpc('renovar_inscripcion_jugador_v1',{p_jugador_id:p.id,p_temporada_id:season.id});
+    if(error)throw error;
+    const created=Array.isArray(data)?data[0]?.creada:data?.creada;
+    await renderRemoteFamily({refresh:true});
+    await showAppMessage(created===false?'La inscripción ya existía. Hemos actualizado la información disponible.':'Inscripción solicitada. Queda pendiente de revisión por el club.',{title:'Renovación de temporada',tone:'success'});
+  }catch(err){
+    console.error('Renovación de inscripción',err);
+    await showAppMessage(`No se ha podido renovar la inscripción: ${remoteRenewalErrorMessage(err)}`,{title:'Renovación no completada',tone:'warning'});
+  }finally{
+    remoteRenewalsInFlight.delete(playerId);
+    if(button?.isConnected){button.disabled=false;button.textContent='Solicitar renovación de inscripción'}
+  }
+}
 function familyPlayerTabbedCard(p){
-  const i=p.inscription;if(!i)return `<article class="player-card"><div class="row"><div><h3>${esc(p.name)}</h3><div class="meta">Sin inscripción en la temporada activa</div></div><span class="status pending">Pendiente</span></div></article>`;
+  const i=p.inscription;if(!i)return remoteFamilyRenewalCard(p);
   const [cls,badge]=remoteStateMeta(i.estado),fed=remotePlayerStateLabel(p,i.estado),returned=i.estado==='devuelta_familia';
   const docs=federationDocsProgress(p),m=remoteMedicalEvaluation(p),econ=economicState(p),attention=familyAttentionFor(p);
   const dataAlert=returned||attention.length>0;
@@ -1292,7 +1355,7 @@ function getFamilySelectedPlayer(){
   familySelectedPlayerId=player.id;sessionStorage.setItem(contextKey,player.id);return player;
 }
 function familyPlayerSelectorItem(p,selected){
-  const [cls,badge]=p.inscription?remoteStateMeta(p.inscription.estado):['pending','Pendiente'];
+  const [cls,badge]=p.inscription?remoteStateMeta(p.inscription.estado):['pending','Sin inscripción'];
   return `<button type="button" class="family-player-choice ${selected?'active':''}" data-family-select-player="${esc(p.id)}" aria-pressed="${selected?'true':'false'}"><span class="family-player-avatar" aria-hidden="true">${esc((p.name||'?').trim().charAt(0).toUpperCase())}</span><span class="family-player-choice-copy"><strong>${esc(p.name)}</strong><small>${esc(p.categoryName||'Sin categoría')} · ${esc(dbActiveSeason()?.name||'')}</small></span><span class="status ${cls}">${esc(badge)}</span></button>`;
 }
 function bindFamilyPlayerSelector(){
@@ -1311,7 +1374,7 @@ function paintRemoteFamily(){
   const mobile=$('#familySelectedPlayerMobile');
   if(mobile)mobile.innerHTML=selected?`<span>Jugador seleccionado</span><strong>${esc(selected.name)}</strong><small>${esc(selected.categoryName||'')} · ${esc(dbActiveSeason()?.name||'')}</small>`:'';
   $('#playersList').innerHTML=selected?familyPlayerTabbedCard(selected):'<div class="empty-card">No hay jugadores asociados a tu cuenta.</div>';
-  $$('.edit-remote-family').forEach(b=>b.onclick=()=>openRemoteFamilyEdit(b.dataset.id));$$('.edit-self-player').forEach(b=>b.onclick=()=>openSelfPlayerEdit(b.dataset.id));
+  $$('.edit-remote-family').forEach(b=>b.onclick=()=>openRemoteFamilyEdit(b.dataset.id));$$('.edit-self-player').forEach(b=>b.onclick=()=>openSelfPlayerEdit(b.dataset.id));$$('.renew-remote-inscription').forEach(b=>b.onclick=()=>renewRemoteInscription(b.dataset.id));
   bindFamilyCardTabs();bindFamilyPlayerSelector();bindFamilyContextNav();
   bindMinorCoachConsentButtons($('#playersList'));
   renderFamilyActionBanner();renderFamilyDocumentsSummary();

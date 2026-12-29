@@ -187,3 +187,47 @@ test.describe('FCH-3E/I3 · identidad de jugador adulto',()=>{
     await expect(dialog).toBeHidden();
   });
 });
+
+// FCH-3E/I4: read-only season renewal UX; the test NEVER invokes the write RPC.
+test.describe('FCH-3E/I4 · renovación de temporada',()=>{
+ test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+ test('YEB-FAM-14 @auth: la inscripción existente no muestra renovación',async({page},t)=>{
+   noMobile(t);await family(page);
+   await expect(page.locator('#playersList .player-card[data-family-player]')).toBeVisible();
+   await expect(page.locator('#playersList .renew-remote-inscription')).toHaveCount(0);
+ });
+ test('YEB-FAM-15 @auth: una ficha sin temporada ofrece renovar y permite cancelar sin escritura',async({page},t)=>{
+   noMobile(t);await family(page);
+   const eligible=await page.evaluate(()=>{
+     const p=remoteFamilyPlayers.find(x=>x.inscription&&x.active!==false&&ageOn(x.birth)!==null&&ageOn(x.birth)<18);
+     if(!p||dbActiveSeason()?.status!=='activa')return false;
+     // Client-side ephemeral fixture ONLY. No Supabase write and no state persisted.
+     p.inscription=null;paintRemoteFamily();return true;
+   });
+   t.skip(!eligible,'El dataset TEST-ACCESS no tiene un menor representado con temporada activa');
+   const button=page.locator('#playersList .renew-remote-inscription');
+   await expect(button).toBeVisible();await button.click();
+   await expect(page.locator('#appConfirmModal')).toBeVisible();
+   await expect(page.locator('#appConfirmMessage')).toContainText(/temporadas anteriores/);
+   await page.locator('#appConfirmCancel').click();
+   await expect(page.locator('#appConfirmModal')).toBeHidden();
+   await expect(button).toBeEnabled();
+ });
+});
+test.describe('FCH-3E/I4 · renovación de jugador adulto',()=>{
+ test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+ test('YEB-ADU-04 @auth: adulto sin inscripción solicita desde su perfil, cancelar no escribe',async({page},t)=>{
+   noMobile(t);await family(page,'adult');
+   const eligible=await page.evaluate(()=>{
+     const p=remoteFamilyPlayers.find(x=>x.inscription&&x.active!==false&&ageOn(x.birth)>=18);
+     if(!p||dbActiveSeason()?.status!=='activa')return false;
+     p.inscription=null;paintRemoteFamily();return true;
+   });
+   t.skip(!eligible,'El dataset TEST-ACCESS no tiene un adulto activo');
+   const button=page.locator('#playersList .renew-remote-inscription');
+   await expect(button).toBeVisible();await button.click();
+   await expect(page.locator('#appConfirmModal')).toBeVisible();
+   await page.locator('#appConfirmCancel').click();
+   await expect(page.locator('#appConfirmModal')).toBeHidden();
+ });
+});
