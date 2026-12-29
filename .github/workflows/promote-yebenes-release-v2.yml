@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       frontend_changed: ${{ steps.delta.outputs.frontend_changed }}
+      certification_mode: ${{ steps.certification.outputs.mode }}
       edge_changed: ${{ steps.delta.outputs.edge_changed }}
       target: ${{ steps.delta.outputs.target }}
       destination_ref: ${{ steps.delta.outputs.destination_ref }}
@@ -133,6 +134,20 @@ jobs:
             echo "- Edge Functions changed: $edge"
             echo "- Backend target: $target"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Determine FAST/FULL from the existing certification request delta
+        id: certification
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            DEVELOP_TO_TEST|FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL) base=origin/test; candidate=origin/develop ;;
+            TEST_TO_DEMO|FRONTEND_ONLY_TO_DEMO) base=origin/main; candidate=origin/test ;;
+            *) base=origin/test; candidate=origin/develop ;;
+          esac
+          node scripts/release/promotion-certification-mode.cjs "$base" "$candidate" >> "$GITHUB_OUTPUT"
 
   frontend_only_delta:
     permissions:
@@ -256,13 +271,15 @@ jobs:
     name: TEST candidate - full read-only regression
     needs: [gate_tree, analyze, migrations_test, edge_test, promote_test]
     if: >-
-      ${{ always() && ((inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success') ||
-          (inputs.mode == 'DEVELOP_TO_TEST' && needs.promote_test.result == 'success' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped'))) }}
+      ${{ always() && ((inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && needs.analyze.outputs.certification_mode == 'FULL') ||
+          (inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.certification_mode == 'FULL' && needs.promote_test.result == 'success' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
+          (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.analyze.outputs.certification_mode == 'FULL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
+          ((inputs.mode == 'FRONTEND_ONLY_TO_DEMO' || inputs.mode == 'FRONTEND_ONLY_ALL') && needs.analyze.outputs.certification_mode == 'FULL' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success')) }}
     # Evidence is generated from the candidate in this SAME workflow run.
     # It cannot expire, refer to a historical RRMM release or be mistaken for FAST.
     uses: ./.github/workflows/yebenes-regresion-automatica.yml
     with:
-      candidate_sha: ${{ inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.develop_before_sha || needs.gate_tree.outputs.test_sha }}
+      candidate_sha: ${{ (inputs.mode == 'DEVELOP_TO_TEST' || inputs.mode == 'FRONTEND_ONLY_TO_TEST') && needs.analyze.outputs.develop_before_sha || needs.gate_tree.outputs.test_sha }}
     secrets: inherit
 
   frontend_release_tests:
@@ -272,11 +289,11 @@ jobs:
     needs: [analyze, frontend_only_delta, promote_test, architecture_test, migrations_test, edge_test, gate_tree]
     if: >-
       ${{ always() && needs.analyze.result == 'success' &&
-          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.promote_test.result == 'success' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped') && needs.analyze.outputs.frontend_changed == '1') ||
+          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.promote_test.result == 'success' && needs.migrations_test.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped') ) ||
            (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success') ||
            (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success') ||
-           (inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && needs.analyze.outputs.frontend_changed == '1')) }}
+           (inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -290,22 +307,12 @@ jobs:
           npm install --prefix e2e --ignore-scripts --no-audit --no-fund
           cd e2e
           npx playwright install --with-deps chromium
-      - name: Select tests associated with the actual promoted delta
+      - name: Run common release contracts (same FAST/FULL baseline for TEST and DEMO)
         shell: bash
-        env:
-          MODE: ${{ inputs.mode }}
-          TEST_BEFORE: ${{ needs.analyze.outputs.test_before_sha }}
         run: |
           set -euo pipefail
-          if [ "$MODE" = FRONTEND_ONLY_TO_TEST ] || [ "$MODE" = DEVELOP_TO_TEST ]; then base="$TEST_BEFORE"; else base=origin/main; fi
-          if [[ "$MODE" == FRONTEND_ONLY_* ]]; then
-            bash scripts/release/validate-frontend-only-delta.sh "$base" origin/test
-          fi
-          node scripts/release/select-frontend-tests.cjs "$base" origin/test > /tmp/frontend-specs.txt
-          cat /tmp/frontend-specs.txt
-          mapfile -t units < <(git diff --name-only "$base" origin/test -- 'e2e/*.test.cjs')
-          if (( ${#units[@]} )); then node --test "${units[@]}"; fi
-          node --test scripts/release/*.test.cjs scripts/certification/frontend-target.test.cjs scripts/certification/fch3d3-contracts.test.cjs
+          node --test e2e/fichas-season-regression.test.cjs scripts/release/*.test.cjs scripts/certification/frontend-target.test.cjs scripts/certification/fch3d3-contracts.test.cjs
+          python3 scripts/quality/check_sec_notif_a.py
           python3 scripts/validate-architecture.py
           node scripts/quality/check_perf01a_fast_default.cjs
       - name: Start frontend locally with forced TEST backend (no DEMO)
@@ -314,7 +321,7 @@ jobs:
           python3 -m http.server 8787 --bind 127.0.0.1 > /tmp/frontend-release-http.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/version.json >/dev/null && exit 0; sleep 1; done
           exit 1
-      - name: Run changed read-only desktop cases (no persistent writes)
+      - name: Run common read-only desktop and mobile browser certification
         env:
           E2E_TEST_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
           E2E_ENABLE_WRITES: NO
@@ -325,11 +332,13 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${E2E_TEST_PASSWORD:-}" || { echo '::error::TEST_CREDENTIAL_MISSING'; exit 24; }
-          mapfile -t specs < /tmp/frontend-specs.txt
-          (( ${#specs[@]} > 0 )) || { echo '::error::FRONTEND_COVERAGE_EMPTY'; exit 24; }
           cd e2e
-          npx playwright test "${specs[@]}" --project=desktop --grep-invert '@transactional|@write'
-          node ../scripts/release/assert-frontend-playwright.cjs test-results/results.json | tee ../frontend-release-evidence.json
+          # Stable mandatory set; never select different functional coverage from the destination delta.
+          specs=(tests/12-yeb-familias.spec.js tests/13-yeb-club.spec.js)
+          npx playwright test "${specs[@]}" --project=desktop --grep-invert '@transactional|@write|@mobile'
+          node ../scripts/release/assert-frontend-playwright.cjs test-results/results.json
+          npx playwright test "${specs[@]}" --project=mobile-chrome --grep '@mobile' --grep-invert '@transactional|@write'
+          node ../scripts/release/assert-frontend-playwright.cjs test-results/results.json mobile-chrome
       - name: Upload minimal frontend release evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -349,10 +358,10 @@ jobs:
     needs: [analyze, frontend_only_delta, promote_test, architecture_test, gate_tree, full_release_tests, frontend_release_tests]
     if: >-
       ${{ always() && needs.analyze.result == 'success' &&
-          ((inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && needs.full_release_tests.result == 'success' && (needs.analyze.outputs.frontend_changed != '1' || needs.frontend_release_tests.result == 'success')) ||
-           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success') ||
+          ((inputs.mode == 'TEST_TO_DEMO' && needs.gate_tree.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success') && needs.frontend_release_tests.result == 'success') ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success')) ||
            (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' &&
-            needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success')) }}
+            needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.gate_tree.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success')))  }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
@@ -591,11 +600,11 @@ jobs:
     needs: [analyze, frontend_only_delta, architecture_test, architecture_demo, promote_test, promote_demo, migrations_test, migrations_demo, edge_test, edge_demo, full_release_tests, frontend_release_tests]
     if: >-
       ${{ always() &&
-          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_test.result == 'success' && needs.full_release_tests.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
-           (inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_demo.result == 'success' && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped')) ||
-           (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.frontend_release_tests.result == 'success') ||
-           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success') ||
-           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success')) }}
+          ((inputs.mode == 'DEVELOP_TO_TEST' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_test.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success') && needs.frontend_release_tests.result == 'success' && (needs.edge_test.result == 'success' || needs.edge_test.result == 'skipped')) ||
+           (inputs.mode == 'TEST_TO_DEMO' && needs.analyze.outputs.frontend_changed == '1' && needs.migrations_demo.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success') && (needs.edge_demo.result == 'success' || needs.edge_demo.result == 'skipped')) ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_TEST' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success')) ||
+           (inputs.mode == 'FRONTEND_ONLY_TO_DEMO' && needs.frontend_only_delta.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success')) ||
+           (inputs.mode == 'FRONTEND_ONLY_ALL' && needs.frontend_only_delta.result == 'success' && needs.promote_test.result == 'success' && needs.architecture_test.result == 'success' && needs.promote_demo.result == 'success' && needs.architecture_demo.result == 'success' && needs.frontend_release_tests.result == 'success' && (needs.analyze.outputs.certification_mode != 'FULL' || needs.full_release_tests.result == 'success'))) }}
     uses: ./.github/workflows/pages-multi-environment.yml
     secrets: inherit
 
@@ -621,7 +630,8 @@ jobs:
             fi
             echo "- PASS: $job" >> "$GITHUB_STEP_SUMMARY"
           }
-          echo '## Promotion V2.8 - CI-aware frontend releases' >> "$GITHUB_STEP_SUMMARY"
+          echo '## Promotion - coherent FAST/FULL certification' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Certification mode: ${{ needs.analyze.outputs.certification_mode }}' >> "$GITHUB_STEP_SUMMARY"
           echo '- Git promotion: handled by selected operation' >> "$GITHUB_STEP_SUMMARY"
           echo '- Migrations/contracts: full promotions only; frontend-only modes skip them' >> "$GITHUB_STEP_SUMMARY"
           echo '- Edge Functions: full promotions only, conditional on source diff' >> "$GITHUB_STEP_SUMMARY"
@@ -638,24 +648,27 @@ jobs:
             [ '${{ needs.promote_test.result }}' = success ]
             [ '${{ needs.architecture_test.result }}' = success ]
             [ '${{ needs.migrations_test.result }}' = success ]
-            check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
-            if [ '${{ needs.analyze.outputs.frontend_changed }}' = 1 ]; then
-              check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
+            if [ '${{ needs.analyze.outputs.certification_mode }}' = FULL ]; then
+              check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
             fi
+            check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
             echo '✅ Requested promotion and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           elif [ '${{ inputs.mode }}' = 'TEST_TO_DEMO' ]; then
             check_required 'promote_demo' '${{ needs.promote_demo.result }}'
             check_required 'architecture_demo' '${{ needs.architecture_demo.result }}'
             check_required 'migrations_demo' '${{ needs.migrations_demo.result }}'
-            check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
-            check_required 'gate_tree' '${{ needs.gate_tree.result }}'
-            if [ '${{ needs.analyze.outputs.frontend_changed }}' = 1 ]; then
-              check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
+            if [ '${{ needs.analyze.outputs.certification_mode }}' = FULL ]; then
+              check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
             fi
-            echo '✅ TEST full read-only gate and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
+            check_required 'gate_tree' '${{ needs.gate_tree.result }}'
+            check_required 'frontend_release_tests' '${{ needs.frontend_release_tests.result }}'
+            echo 'TEST -> DEMO certification (${{ needs.analyze.outputs.certification_mode }}) and mandatory backend validation completed.' >> "$GITHUB_STEP_SUMMARY"
           else
             [ '${{ needs.frontend_only_delta.result }}' = success ]
             [ '${{ needs.frontend_release_tests.result }}' = success ]
+            if [ '${{ needs.analyze.outputs.certification_mode }}' = FULL ]; then
+              check_required 'full_release_tests' '${{ needs.full_release_tests.result }}'
+            fi
             case '${{ inputs.mode }}' in
               FRONTEND_ONLY_TO_TEST|FRONTEND_ONLY_ALL)
                 [ '${{ needs.promote_test.result }}' = success ]

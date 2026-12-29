@@ -4,13 +4,13 @@
 // All selected desktop, non-mutating cases must execute with real PASS.
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
-function validate(j){
+function validate(j,project='desktop'){
   const cases=[];
   function walk(s){
     for(const spec of s.specs||[]){
       if(/@transactional|@write\b/i.test(spec.title||''))continue;
       for(const t of spec.tests||[]){
-        if(t.projectName!=='desktop')continue;
+        if(t.projectName!==project)continue;
         cases.push({title:spec.title,status:t.status,expectedStatus:t.expectedStatus,results:t.results});
       }
     }
@@ -30,7 +30,7 @@ function validate(j){
 if(require.main===module){
   try{
     const file=process.argv[2];if(!file)throw Error('Path to Playwright JSON is required');
-    console.log(JSON.stringify(validate(JSON.parse(fs.readFileSync(file,'utf8'))),null,2));
+    console.log(JSON.stringify(validate(JSON.parse(fs.readFileSync(file,'utf8')),process.argv[3]||'desktop'),null,2));
   }catch(e){console.error('FRONTEND_TEST_GATE: '+e.message);process.exitCode=24;}
 }
 module.exports={validate};
