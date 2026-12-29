@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.89';
+const APP_VERSION='96.6.90';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2175,6 +2175,7 @@ function perf01aConflictMessage(error){
     PERF01A_PROFILE_UNAUTHORIZED:'El perfil seleccionado no está autorizado para modificar esta ficha.',
     PERF01A_STATE_TERMINAL:'Esta inscripción está cerrada o tramitada. No puede modificarse desde este formulario.',
     PERF01A_PLAYER_INACTIVE:'El jugador está inactivo. Revisa primero su actividad.',
+    FCH3E_ACTIVITY_REASON_REQUIRED:'Indica un motivo concreto de entre 12 y 500 caracteres para cambiar la actividad.',
     PERF01A_STATE_TRANSITION_DENIED:'La transición solicitada no es válida desde el estado actual.'
   };
   const code=Object.keys(messages).find(k=>detail.includes(k));
@@ -2385,21 +2386,69 @@ async function returnRemoteSelected(){
   }catch(err){await showAppMessage(perf01aConflictMessage(err),{title:'No se pudieron solicitar las correcciones',tone:'warning'});}
   finally{if(button){button.disabled=false;button.textContent=oldText;}}
 }
+// FCH-3E/I6: one operative-state change at a time per player. Confirm the
+// named action and its reason before the canonical CAS/audit/idempotent RPC.
+const remoteActivityChangesInFlight=new Set();
 async function toggleRemotePlayerActive(){
   const v=fichasDetailFor(selectedRemotePlayerId),grant=activeProfileForRole()?.grantId;
-  if(!v||!grant||!can('players.manage')||activeClubViewId()==='clubView'&&fichasHistoricalSeason())return;
-  if(!Number.isSafeInteger(v.playerRevision)){await showAppMessage('La revisión del jugador no está cargada. Reabre la ficha.');return;}
+  if(currentUser?.source!=='supabase'||!v||!grant||!can('players.manage')||
+     activeClubViewId()==='clubView'&&fichasHistoricalSeason()||remoteActivityChangesInFlight.has(v.id))return;
+  if(!Number.isSafeInteger(v.playerRevision)){
+    await showAppMessage('La revisión del jugador no está cargada. Reabre la ficha.',{tone:'warning'});return;
+  }
+  const id=v.id,wasActive=v.active===true,next=!wasActive,revision=v.playerRevision;
+  const context=clubLoadContextKey(),button=$('#togglePlayerActive');
+  const action=next?'reactivación':'baja operativa';
+  remoteActivityChangesInFlight.add(id);
+  if(button)button.disabled=true;
+  let saved=false;
   try{
-    const next=!v.active,context=clubLoadContextKey();
+    const entered=await showAppPrompt(
+      `Indica el motivo de la ${action} de ${v.name}. Quedará registrado en la auditoría y en el histórico administrativo (12 a 500 caracteres).`,
+      {eyebrow:'ESTADO OPERATIVO',title:next?'Motivo de reactivación':'Motivo de baja operativa'});
+    if(entered===null)return;
+    const reason=String(entered).trim();
+    if(reason.length<12||reason.length>500){
+      await showAppMessage('El motivo debe contener entre 12 y 500 caracteres.',{tone:'warning'});return;
+    }
+    const confirmed=await showAppConfirm({
+      eyebrow:'ESTADO OPERATIVO',title:next?'Confirmar reactivación':'Confirmar baja operativa',
+      tone:next?'default':'warning',confirmLabel:next?'Reactivar jugador':'Confirmar baja',cancelLabel:'Cancelar',
+      message:`Jugador: ${v.name}\nOperación: ${next?'Reactivar':'Marcar como inactivo'}\nMotivo: ${reason}\n\nEsta acción solo modifica el estado operativo. No cancela ni valida fichas federativas, reconocimientos médicos, equipos o pagos. ${next?'La reactivación NO confirma que el jugador sea alineable.':'El jugador dejará de aparecer en las plantillas operativas.'}`
+    });
+    if(!confirmed)return;
+    const current=fichasDetailFor(id);
+    if(currentRole==='coach'||currentUser?.source!=='supabase'||!can('players.manage')||
+       selectedRemotePlayerId!==id||context!==clubLoadContextKey()||grant!==activeProfileForRole()?.grantId||
+       activeClubViewId()==='clubView'&&fichasHistoricalSeason()||
+       !current||current.active!==wasActive||current.playerRevision!==revision)
+      throw new Error('El perfil, el jugador o su revisión han cambiado. Reabre la ficha antes de continuar.');
+    if(button)button.textContent=next?'Reactivando…':'Registrando baja…';
     const {error}=await sb.rpc('perf01a_cambiar_actividad_jugador_autorizado_v2',{
-      p_jugador_id:v.id,p_activo_nuevo:next,p_revision_esperada:v.playerRevision,
-      p_persona_rol_id:grant,p_idempotency_key:crypto.randomUUID(),
-      p_motivo:next?'Reactivación desde el panel del club':'Baja operativa desde panel del club'
+      p_jugador_id:id,p_activo_nuevo:next,p_revision_esperada:revision,
+      p_persona_rol_id:grant,p_idempotency_key:crypto.randomUUID(),p_motivo:reason
     });
     if(error)throw error;
-    if(context!==clubLoadContextKey()||grant!==activeProfileForRole()?.grantId)throw new Error('Ha cambiado el perfil o la temporada. Reabre la ficha.');
-    await refreshAdminAfterWorkflowWrite(v.id);
-  }catch(err){await showAppMessage(perf01aConflictMessage(err),{title:'No se pudo cambiar la actividad',tone:'warning'});}
+    saved=true;
+    invalidateRosterRead();invalidateFichasRead();
+    if(context!==clubLoadContextKey()||grant!==activeProfileForRole()?.grantId){
+      await showAppMessage('El cambio se ha guardado, pero has cambiado de perfil o temporada. Reabre la ficha para consultar el estado actualizado.',{tone:'warning'});return;
+    }
+    await refreshAdminAfterWorkflowWrite(id);
+    await showAppMessage(next?'Jugador reactivado. Comprueba por separado ficha federativa y reconocimiento médico antes de considerarlo alineable.':'Baja operativa registrada. El historial y los documentos se conservan.',
+      {title:next?'Reactivación registrada':'Baja registrada',tone:'success'});
+  }catch(err){
+    await showAppMessage(saved
+      ?'La operación se ha guardado, pero no se pudo actualizar la pantalla. Reabre la ficha para comprobar el estado.'
+      :perf01aConflictMessage(err),{title:saved?'Actualización pendiente':'No se cambió la actividad',tone:'warning'});
+  }finally{
+    remoteActivityChangesInFlight.delete(id);
+    if(button?.isConnected){button.disabled=false;
+      if(!saved)button.textContent=wasActive?'Marcar como inactivo':'Reactivar jugador';
+      else if(button.textContent==='Reactivando…'||button.textContent==='Registrando baja…')
+        button.textContent=next?'Marcar como inactivo':'Reactivar jugador';
+    }
+  }
 }
 function playerEmailIsRequired(birth,personId=''){const age=ageOn(birth);return (age!==null&&age>=16&&age<18)||familyCoachConsentsFor(personId).some(x=>['pendiente_email','pendiente','aceptada'].includes(x.estado))}
 function playerDocumentIsRequired(birth){const age=ageOn(birth);return age!==null&&age>=14&&age<18}
@@ -5102,12 +5151,15 @@ function coachPlayerBindButtons(container,rows,teamId,key){
 // the federation state, and never call a failed/missing RPC result "apto".
 function coachAlignmentState(v){
   const ficha=v?.fichaTramitada===true,rrmm=v?.reconocimientoVigente===true;
-  return {ficha,rrmm,alineable:ficha&&rrmm};
+  // The backend excludes inactive players from coach rosters. Guard against
+  // stale/injected rows as well: being active does not replace either check.
+  const active=v?.active!==false;
+  return {ficha,rrmm,alineable:active&&ficha&&rrmm};
 }
 function coachAlignmentHtml(v){
   const state=coachAlignmentState(v);
   const item=(icon,text,ok,description)=>`<span class="roster-eligibility-signal ${ok?'is-ready':'is-blocked'}" title="${esc(description)}"><span aria-hidden="true">${icon}</span><span>${esc(text)}</span></span>`;
-  return `<div class="roster-eligibility" role="group" aria-label="Alineabilidad de ${esc(v.name)}">${item('▤',state.ficha?'Ficha tramitada':'Ficha sin tramitar',state.ficha,state.ficha?'Ficha federativa tramitada':'La ficha federativa no consta como tramitada')}${item('♥',state.rrmm?'RRMM apto y vigente':'RRMM no apto o no vigente',state.rrmm,state.rrmm?'Reconocimiento apto y vigente':'No consta reconocimiento apto y vigente')}<span class="roster-eligibility-result ${state.alineable?'is-ready':'is-blocked'}" role="status">${state.alineable?'✓ Alineable':'✕ No alineable'}</span></div>`;
+  return `<div class="roster-eligibility" role="group" aria-label="Alineabilidad de ${esc(v.name)}">${item('▤',state.ficha?'Ficha tramitada':'Ficha sin tramitar',state.ficha,state.ficha?'Ficha federativa tramitada':'La ficha federativa no consta como tramitada')}${item('♥',state.rrmm?'RRMM apto y vigente':'RRMM no apto o no vigente',state.rrmm,state.rrmm?'Reconocimiento apto y vigente':'No consta reconocimiento apto y vigente')}<span class="roster-eligibility-result ${state.alineable?'is-ready':'is-blocked'}" role="status">${v?.active===false?'✕ Inactivo':state.alineable?'✓ Alineable':'✕ No alineable'}</span></div>`;
 }
 async function coachRosterWithPortraits(rows,key,generation){
   const safe=(rows||[]).filter(v=>v?.photoPath&&typeof v.photoPath==='string');
@@ -5720,7 +5772,18 @@ $$('[data-family-tab]').forEach(b=>b.onclick=()=>setFamilyMainTab(b.dataset.fami
 
 // V51: la delegación documental se registra al inicio del script.
 
-$('#togglePlayerActive').onclick=()=>{if(currentUser?.source==='supabase')return toggleRemotePlayerActive();if(currentRole!=='admin'&&currentRole!=='club')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const next=p.active===false;p.active=next;savePlayers();recordAudit(next?'Jugador reactivado':'Jugador marcado inactivo',p.id,next?'Vuelve a operación diaria':'Salida o baja operativa');openAdminPlayer(p.id);renderClub();renderMedical()};
+$('#togglePlayerActive').onclick=async()=>{
+  if(currentUser?.source==='supabase')return toggleRemotePlayerActive();
+  if(currentRole!=='admin'&&currentRole!=='club')return;
+  const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;
+  const next=p.active===false,reason=await showAppPrompt(`Indica el motivo de la ${next?'reactivación':'baja operativa'} de ${p.name} (12 a 500 caracteres).`,{eyebrow:'ESTADO OPERATIVO'});
+  if(reason===null)return;
+  const note=String(reason).trim();if(note.length<12||note.length>500){await showAppMessage('El motivo debe contener entre 12 y 500 caracteres.');return;}
+  if(!await showAppConfirm({eyebrow:'ESTADO OPERATIVO',title:next?'Reactivar jugador':'Marcar como inactivo',message:`${p.name}\nMotivo: ${note}`,tone:next?'default':'warning',confirmLabel:next?'Reactivar':'Confirmar baja'}))return;
+  if(players.find(x=>x.id===p.id)!==p||selectedPlayerId!==p.id)return;
+  p.active=next;savePlayers();recordAudit(next?'Jugador reactivado':'Jugador marcado inactivo',p.id,note);
+  openAdminPlayer(p.id);renderClub();renderMedical();
+};
 $('#changeTutorForm').onsubmit=e=>{e.preventDefault();if(currentUser?.source==='supabase')return submitRemoteChangeTutor(e.currentTarget);if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId),newUser=users.find(u=>u.id===fd.get('tutorUserId'));if(!p||!newUser)return;const newTutorPerson=personForUser(newUser.id);if(!normDni(newTutorPerson?.dni||'')){showAppMessage('El tutor seleccionado no tiene DNI/NIE propio registrado. Completa su identidad antes de asignarlo como representante.');return}const legal=fd.get('legalException')==='on',a=ageOn(p.birth);if(a>=18&&!legal){showAppMessage('El jugador ya es mayor de edad. Solo puede mantenerse un tutor si se registra una excepción jurídica.');return}const old=activeRepresentation(p.id);if(old)old.endDate=isoToday();representations.push({id:uid('r'),playerId:p.id,userId:newUser.id,type:'guardian',startDate:isoToday(),endDate:'',reason:fd.get('reason'),legalException:legal});saveReps();recordAudit('Cambio de tutor',p.id,`${repUserName(old)} → ${newUser.name}. Motivo: ${fd.get('reason')}`);$('#changeTutorModal').close();openAdminPlayer(p.id);renderClub()};
 $('#closeChangeTutorModal').onclick=$('#cancelChangeTutor').onclick=()=>{$('#changeTutorModal').close();remoteTutorChangePlayerId='';};$('#changeTutorModal').addEventListener('close',()=>{remoteTutorChangePlayerId='';remoteTutorChangeExpectedId=null;});
 $('#selfRepresentationForm').onsubmit=e=>{e.preventDefault();if(currentUser?.source==='supabase')return;if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const email=String(fd.get('email')).toLowerCase();let pu=currentPlayerUser(p),byEmail=users.find(u=>u.email.toLowerCase()===email);const birthday=eighteenthBirthday(p),adult=ageOn(p.birth)>=18;if(!pu&&byEmail){byEmail=normalizeUser(byEmail);if(!hasRole(byEmail,'player'))byEmail.roles.push('player');byEmail.playerId=p.id;byEmail.pendingActivationDate=adult?'':birthday;pu=byEmail}else if(pu){pu=normalizeUser(pu);if(!hasRole(pu,'player'))pu.roles.push('player');pu.email=email;pu.playerId=p.id;pu.pendingActivationDate=adult?'':birthday}else{pu={id:uid('u-person'),personId:p.personId,name:p.name,email,phone:'',password:fd.get('password'),roles:['player'],active:true,playerId:p.id,pendingActivationDate:adult?'':birthday};users.push(pu)}if(fd.get('password'))pu.password=fd.get('password');if(adult){pu.active=true;pu.pendingActivationDate='';const old=activeRepresentation(p.id);if(old?.type==='guardian'&&!old.legalException)old.endDate=isoToday();if(!activeRepresentation(p.id)||activeRepresentation(p.id)?.type!=='self')representations.push({id:uid('r'),playerId:p.id,userId:pu.id,type:'self',startDate:isoToday(),endDate:'',reason:'Mayoría de edad',legalException:false})}saveUsers();saveReps();recordAudit(adult?'Autorrepresentación activada':'Cuenta de jugador preparada',p.id,pu.email);$('#selfRepresentationModal').close();openAdminPlayer(p.id);renderClub()};
