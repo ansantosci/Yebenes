@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.88';
+const APP_VERSION='96.6.89';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2266,7 +2266,10 @@ async function openRemoteAdminPlayer(id){
   if(!canReadEconomy&&activeAdminPlayerTab==='economic')activeAdminPlayerTab='summary';
   $('#adminPlayerName').textContent=v.name;$('#adminPlayerCategory').textContent=`${v.categoryName} · ${activeClubViewId()==='clubView'?fichasManagementSeason()?.name||'':dbActiveSeason()?.name||''}`;$('#adminPlayerSource').textContent=historicReadOnly?'Consulta histórica de temporada · solo lectura':'Datos reales de Supabase';$('#adminPlayerData').textContent=remotePersonalDataStatus(v).label;{const dp=federationDocsProgress(v);$('#adminPlayerDocs').textContent=`${dp.pct}% · ${dp.valid}/${dp.total} requisitos validados`;}{const ms=remoteMedicalEvaluation(v);$('#adminPlayerMedical').textContent=ms.apto?`Apto para jugar · ${ms.label}`:ms.label;$('#adminPlayerMedical').className=ms.apto?(ms.key==='soon'?'warn-text':'ok-text'):'error-text';}$('#adminPlayerFed').textContent=remotePlayerStateLabel(v);$('#playerOperationalStatus').textContent=v.active?'Activo':'Inactivo';$('#togglePlayerActive').textContent=v.active?'Marcar como inactivo':'Reactivar jugador';
   $('#representationSummary').innerHTML=(v.representation?`<div><strong>${esc(v.tutorName)}</strong><div class="meta">Representación activa desde ${fmt(v.representation.fecha_desde)}${v.representation.excepcion_representacion_adulto?' · excepción jurídica':''}</div></div><span class="status complete">Activa</span>`:(v.birth&&ageOn(v.birth)>=18?'<div><strong>Autorrepresentación</strong><div class="meta">Jugador mayor de edad · gestiona directamente su ficha.</div></div><span class="status complete">Activa</span>':'<div><strong>⚠ Sin representante activo</strong></div>'))+`<div class="checklist compact-person-data"><div class="check"><span>Fecha de nacimiento</span><strong>${fmt(v.birth)}</strong></div><div class="check"><span>Correo</span><strong>${esc(v.playerEmail||'—')}</strong></div><div class="check"><span>Teléfono</span><strong>${esc(v.playerPhone||'—')}</strong></div><div class="check"><span>DNI/NIE</span><strong>${v.childDocumentNumber?esc(String(v.childDocumentType||'').toUpperCase()+' · '+v.childDocumentNumber):'—'}</strong></div></div>`;
-  $('#changeTutorButton').style.display='none';$('#selfRepresentationButton').style.display='none';
+  // FCH-3E/I5: only an explicit Administrator profile can change legal representation.
+  const representationAdmin=currentRole==='admin'&&currentUser?.source==='supabase'&&can('players.manage')&&!historicReadOnly;
+  $('#changeTutorButton').style.display=representationAdmin&&ageOn(v.birth)!==null&&ageOn(v.birth)<18?'':'none';
+  $('#selfRepresentationButton').style.display=representationAdmin?'':'none';
   const state=v.inscription?.estado||'pendiente_revision_inicial';const categoryId=v.inscription?.categoria_id;const teamOptions=dbSeasonTeams().filter(t=>(historicReadOnly||t.active)&&(!categoryId||t.categoryId===categoryId));$('#adminTeam').innerHTML='<option value="">Sin equipo asignado</option>'+teamOptions.map(t=>`<option value="${t.id}">${esc(t.name)}${t.modality?' · '+esc(t.modality):''}</option>`).join('');$('#adminTeam').value=v.assignment?.equipo_id||'';
   const canAssign=!['pendiente_revision_inicial','devuelta_familia','cancelada'].includes(state);
   const canManageTeam=can('players.manage')&&!historicReadOnly;
@@ -4748,8 +4751,107 @@ function syncGuardianDocumentField(){const f=$('#playerForm'),wrap=$('#guardianD
 function openPlayerForNew(){editingPlayerId=null;editingFromCorrection=false;const f=$('#playerForm');f.reset();['name','surname1','surname2','birth','playerEmail','playerEmailConfirm','dni'].forEach(n=>{const el=f.elements[n];if(el)el.readOnly=false});const docTypeEl=f.elements.childDocumentType;if(docTypeEl){docTypeEl.style.pointerEvents='';docTypeEl.tabIndex=0;docTypeEl.setAttribute('aria-disabled','false')}f.elements.email.value=currentUser?.email||'';f.elements.phone.value=currentUser?.phone||'';syncGuardianDocumentField();syncPlayerRequirements();$('#playerModalEyebrow').textContent='Nueva inscripción';$('#playerCorrectionContext')?.classList.add('hidden');$('#playerModalTitle').textContent='Datos del jugador';$('#savePlayer').textContent='Guardar jugador';refreshCalculatedCategory(f);blockPasteOnEmailConfirm(f);$('#playerModal').showModal()}
 function openPlayerForEdit(id){const p=familyAccessPlayers().find(x=>x.id===id);if(!p)return;editingPlayerId=id;const f=$('#playerForm'),parts=p.name.split(' '),i=inscriptionFor(id);f.elements.name.value=parts[0]||'';f.elements.surname1.value=parts[1]||'';f.elements.surname2.value=parts.slice(2).join(' ');f.elements.birth.value=p.birth||'';f.elements.dni.value=p.dni||'';f.elements.email.value=currentUser.email||'';f.elements.phone.value=currentUser.phone||'';syncGuardianDocumentField();$('#playerModalTitle').textContent='Revisar datos del jugador';$('#savePlayer').textContent='Guardar cambios';refreshCalculatedCategory(f);$('#playerModal').showModal()}
 
-function openChangeTutor(){if(currentRole!=='admin')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const eligible=users.filter(u=>hasRole(u,'family')&&u.active);$('#tutorUserSelect').innerHTML='<option value="">Seleccionar tutor registrado</option>'+eligible.map(u=>`<option value="${u.id}">${esc(u.name)} · ${esc(u.email)}</option>`).join('');$('#changeTutorForm').reset();$('#changeTutorModal').showModal()}
-function openSelfRepresentation(){if(currentRole!=='admin')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const pu=currentPlayerUser(p),d=daysTo18(p),a=ageOn(p.birth);const f=$('#selfRepresentationForm');f.reset();if(pu)f.elements.email.value=pu.email;$('#selfRepresentationHint').textContent=a>=18?'El jugador ya es mayor de edad: la cuenta se activará ahora y la representación ordinaria del tutor finalizará.':`La cuenta quedará preparada y se activará al cumplir 18 años${d!==null?` (en ${d} días)`:''}.`;$('#selfRepresentationModal').showModal()}
+// FCH-3E/I5: the only remote mutation is an Administrator-only, atomic
+// representation replacement. Majority-of-age transitions remain in the
+// existing maintenance Edge Function, never in the browser or a client RPC.
+let remoteTutorChangePlayerId='',remoteTutorChangeExpectedId=null;
+const remoteTutorChangesInFlight=new Set();
+function remoteTutorChangeErrorMessage(error){
+  const detail=String(error?.message||error||'');
+  const messages={
+    FCH3E_TUTOR_UNAUTHORIZED:'Solo un administrador autorizado puede cambiar la representación.',
+    FCH3E_TUTOR_INVALID_REQUEST:'Indica otro tutor registrado y un motivo de al menos 12 caracteres.',
+    FCH3E_TUTOR_PLAYER_UNAVAILABLE:'El jugador o su identidad no están activos.',
+    FCH3E_TUTOR_BIRTH_REQUIRED:'Falta la fecha de nacimiento del jugador.',
+    FCH3E_TUTOR_ADULT_MANUAL_REVIEW:'La representación de adultos requiere revisión jurídica documental; no se puede sustituir desde este formulario.',
+    FCH3E_TUTOR_TARGET_UNAVAILABLE:'El nuevo tutor debe ser una persona adulta, activa, con cuenta propia y rol Tutor vigente.',
+    FCH3E_TUTOR_TARGET_DOCUMENT_REQUIRED:'El tutor debe tener un DNI/NIE principal registrado.',
+    FCH3E_TUTOR_SAME_PERSON:'El tutor seleccionado ya es el representante actual.',
+    FCH3E_TUTOR_STALE:'La representación ha cambiado desde que abriste la ficha. Actualízala antes de continuar.',
+    FCH3E_TUTOR_SAME_DAY:'No es seguro sustituir una representación iniciada hoy con el modelo actual de fechas. Contacta con administración para revisar el caso.',
+    FCH3E_TUTOR_OVERLAPPING_HISTORY:'Existen representaciones con vigencia superpuesta. Hay que revisar el histórico antes de continuar.'
+  };
+  return Object.entries(messages).find(([key])=>detail.includes(key))?.[1]||detail;
+}
+async function openRemoteChangeTutor(){
+  const v=fichasDetailFor(selectedRemotePlayerId);
+  if(currentRole!=='admin'||currentUser?.source!=='supabase'||!can('players.manage')||!can('people.manage')||!v)return;
+  if(activeClubViewId()==='clubView'&&fichasHistoricalSeason())return;
+  if(ageOn(v.birth)===null||ageOn(v.birth)>=18){
+    await showAppMessage('Para un jugador mayor de edad solo cabe una excepción jurídica documentada. Este cambio no se tramita desde el formulario ordinario.',{tone:'warning'});return;
+  }
+  remoteTutorChangePlayerId=v.id;remoteTutorChangeExpectedId=v.representation?.id||null;
+  const f=$('#changeTutorForm');f.reset();
+  const exception=f.elements.legalException?.closest('label');if(exception){exception.hidden=true;exception.classList.add('hidden');}
+  f.elements.legalException.checked=false;
+  const select=$('#tutorUserSelect');select.disabled=true;
+  select.innerHTML='<option value="">Consultando tutores autorizados…</option>';
+  $('#changeTutorModal').showModal();
+  try{
+    await loadSupabasePersons();
+    if(remoteTutorChangePlayerId!==v.id||!$('#changeTutorModal').open)return;
+    const today=isoToday();
+    const tutors=dbPersons.filter(p=>p.activo!==false&&!!p.auth_user_id&&p.id!==v.representation?.representante_persona_id
+      &&!!p.fecha_nacimiento&&ageOn(p.fecha_nacimiento)>=18&&remotePersonRoleCodes(p.id).includes('tutor'));
+    select.innerHTML='<option value="">Seleccionar tutor con cuenta y perfil vigente</option>'+
+      tutors.map(p=>`<option value="${esc(p.id)}">${esc(remotePersonName(p))} · ${esc(p.email_contacto||'Sin correo de contacto')}</option>`).join('');
+    select.disabled=!tutors.length;
+    if(!tutors.length)await showAppMessage('No hay tutores activos con cuenta propia y rol vigente. Registra o habilita el perfil en Personas antes de modificar la representación.');
+  }catch(err){select.innerHTML='<option value="">No se pudieron cargar los tutores</option>';select.disabled=true;
+    await showAppMessage('No se pudieron cargar los tutores: '+String(err.message||err));}
+}
+async function submitRemoteChangeTutor(form){
+  const id=remoteTutorChangePlayerId,expected=remoteTutorChangeExpectedId;
+  if(currentRole!=='admin'||currentUser?.source!=='supabase'||!can('players.manage')||!id||remoteTutorChangesInFlight.has(id))return;
+  if(activeClubViewId()==='clubView'&&fichasHistoricalSeason())return;
+  const fd=new FormData(form),target=String(fd.get('tutorUserId')||''),reason=String(fd.get('reason')||'').trim();
+  if(!target||reason.length<12||reason.length>500){await showAppMessage('Selecciona otro tutor y escribe un motivo entre 12 y 500 caracteres.');return;}
+  const person=dbPersons.find(p=>p.id===target);if(!person)return;
+  remoteTutorChangesInFlight.add(id);
+  const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Comprobando…';}
+  let saved=false;
+  try{
+    const confirmed=await showAppConfirm({eyebrow:'REPRESENTACIÓN LEGAL',title:'Confirmar sustitución de tutor',tone:'warning',
+      message:`Vas a sustituir el tutor de ${fichasDetailFor(id)?.name||'este jugador'} por ${remotePersonName(person)}. Se revocará el acceso ordinario anterior y se conservará su histórico. Confirma que has verificado la legitimación del nuevo tutor y el motivo aportado.`,
+      confirmLabel:'Confirmar cambio',cancelLabel:'Cancelar'});
+    if(!confirmed)return;
+    if(currentRole!=='admin'||remoteTutorChangePlayerId!==id||selectedRemotePlayerId!==id)throw new Error('La ficha o el perfil ha cambiado. Reabre el formulario.');
+    if(submit)submit.textContent='Cambiando tutor…';
+    const {error}=await sb.rpc('cambiar_tutor_jugador_v1',{
+      p_jugador_id:id,p_nuevo_tutor_persona_id:target,p_motivo:reason,p_representacion_actual_id:expected
+    });
+    if(error)throw error;
+    saved=true;$('#changeTutorModal').close();remoteTutorChangePlayerId='';
+    await refreshAdminAfterWorkflowWrite(id);
+    await showAppMessage('Tutor actualizado. El histórico se conserva y el acceso anterior queda finalizado.',{title:'Representación modificada',tone:'success'});
+  }catch(err){console.error('Cambio de tutor',err);
+    await showAppMessage(saved?'El tutor se ha cambiado, pero no se pudo actualizar la pantalla. Reabre la ficha.':'No se pudo cambiar el tutor: '+remoteTutorChangeErrorMessage(err),{title:saved?'Actualización pendiente':'Cambio no completado',tone:'warning'});
+  }finally{remoteTutorChangesInFlight.delete(id);if(submit?.isConnected){submit.disabled=false;submit.textContent='Cambiar tutor';}}
+}
+function remoteAdultReadinessHtml(v){
+  const age=ageOn(v.birth),birthday=v.birth?addYears(v.birth,18):null;
+  if(age===null||!birthday)return '<div class="warning-box">Falta la fecha de nacimiento. No se puede determinar la transición de mayoría de edad.</div>';
+  const email=String(v.playerEmail||'').trim(),rep=v.representation,legal=rep?.excepcion_representacion_adulto===true;
+  const description=legal?'Existe una excepción jurídica de representación adulta. Debe revisarse con el soporte legal correspondiente.':
+    age<18?(email?'El correo propio consta en la Persona. La transición de roles y representación será automática en el mantenimiento programado al cumplir 18 años.':'Falta el correo propio del jugador. La familia debe informarlo antes de que pueda completarse su transición automática.'):
+    rep?email?'El jugador ya es mayor de edad y conserva representación ordinaria. La transición automática puede estar pendiente del mantenimiento programado.':'El jugador ya es mayor de edad, pero no tiene correo propio; el procesamiento de mayoría de edad no cerrará su representación hasta que se informe.':
+      'No consta representación ordinaria vigente. El acceso personal del jugador se gestiona desde su propia cuenta; este panel no acredita que ya haya iniciado sesión.';
+  return `<div class="checklist"><div class="check"><span>Mayoría de edad</span><strong>${esc(fmt(birthday))}</strong></div><div class="check"><span>Edad actual</span><strong>${age} años</strong></div><div class="check"><span>Correo propio</span><strong class="${email?'ok-text':'warn-text'}">${email?'Informado':'Pendiente'}</strong></div><div class="check"><span>Representación</span><strong>${legal?'Excepción jurídica':rep?'Vigente':'Sin tutor vigente'}</strong></div></div><div class="warning-box">${esc(description)}<p>Las contraseñas y las cuentas de autenticación no se crean desde la ficha administrativa. El proceso de mayoría de edad pertenece al mantenimiento interno del servidor.</p></div>`;
+}
+function openRemoteSelfRepresentation(){
+  const v=fichasDetailFor(selectedRemotePlayerId);
+  if(currentRole!=='admin'||currentUser?.source!=='supabase'||!can('players.manage')||!v)return;
+  if(activeClubViewId()==='clubView'&&fichasHistoricalSeason())return;
+  const f=$('#selfRepresentationForm');f.reset();
+  $('#selfRepresentationLegacyFields').hidden=true;$('#selfRepresentationLegacyFields').classList.add('hidden');
+  $('#selfRepresentationRemoteStatus').innerHTML=remoteAdultReadinessHtml(v);
+  $('#selfRepresentationRemoteStatus').hidden=false;$('#selfRepresentationRemoteStatus').classList.remove('hidden');
+  $('#selfRepresentationSubmit').hidden=true;$('#selfRepresentationSubmit').classList.add('hidden');
+  $('#selfRepresentationHint').textContent='Consulta de preparación y transición. No se ejecutan cambios de roles, representación ni cuentas desde esta pantalla.';
+  $('#selfRepresentationModal').showModal();
+}
+function openChangeTutor(){if(currentUser?.source==='supabase')return openRemoteChangeTutor();if(currentRole!=='admin')return;const exception=$('#changeTutorForm').elements.legalException?.closest('label');if(exception){exception.hidden=false;exception.classList.remove('hidden');}const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const eligible=users.filter(u=>hasRole(u,'family')&&u.active);$('#tutorUserSelect').innerHTML='<option value="">Seleccionar tutor registrado</option>'+eligible.map(u=>`<option value="${u.id}">${esc(u.name)} · ${esc(u.email)}</option>`).join('');$('#changeTutorForm').reset();$('#changeTutorModal').showModal()}
+function openSelfRepresentation(){if(currentUser?.source==='supabase')return openRemoteSelfRepresentation();if(currentRole!=='admin')return;$('#selfRepresentationLegacyFields').hidden=false;$('#selfRepresentationLegacyFields').classList.remove('hidden');$('#selfRepresentationRemoteStatus').hidden=true;$('#selfRepresentationRemoteStatus').classList.add('hidden');$('#selfRepresentationSubmit').hidden=false;$('#selfRepresentationSubmit').classList.remove('hidden');const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const pu=currentPlayerUser(p),d=daysTo18(p),a=ageOn(p.birth);const f=$('#selfRepresentationForm');f.reset();if(pu)f.elements.email.value=pu.email;$('#selfRepresentationHint').textContent=a>=18?'El jugador ya es mayor de edad: la cuenta se activará ahora y la representación ordinaria del tutor finalizará.':`La cuenta quedará preparada y se activará al cumplir 18 años${d!==null?` (en ${d} días)`:''}.`;$('#selfRepresentationModal').showModal()}
 
 // BIGBANG-01 / PERF-01A: rosters read their own minimal, authorized season snapshot.
 // This is not an authorization grant. The existing RPC 111 and RLS are the data boundary.
@@ -5619,9 +5721,9 @@ $$('[data-family-tab]').forEach(b=>b.onclick=()=>setFamilyMainTab(b.dataset.fami
 // V51: la delegación documental se registra al inicio del script.
 
 $('#togglePlayerActive').onclick=()=>{if(currentUser?.source==='supabase')return toggleRemotePlayerActive();if(currentRole!=='admin'&&currentRole!=='club')return;const p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const next=p.active===false;p.active=next;savePlayers();recordAudit(next?'Jugador reactivado':'Jugador marcado inactivo',p.id,next?'Vuelve a operación diaria':'Salida o baja operativa');openAdminPlayer(p.id);renderClub();renderMedical()};
-$('#changeTutorForm').onsubmit=e=>{e.preventDefault();if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId),newUser=users.find(u=>u.id===fd.get('tutorUserId'));if(!p||!newUser)return;const newTutorPerson=personForUser(newUser.id);if(!normDni(newTutorPerson?.dni||'')){showAppMessage('El tutor seleccionado no tiene DNI/NIE propio registrado. Completa su identidad antes de asignarlo como representante.');return}const legal=fd.get('legalException')==='on',a=ageOn(p.birth);if(a>=18&&!legal){showAppMessage('El jugador ya es mayor de edad. Solo puede mantenerse un tutor si se registra una excepción jurídica.');return}const old=activeRepresentation(p.id);if(old)old.endDate=isoToday();representations.push({id:uid('r'),playerId:p.id,userId:newUser.id,type:'guardian',startDate:isoToday(),endDate:'',reason:fd.get('reason'),legalException:legal});saveReps();recordAudit('Cambio de tutor',p.id,`${repUserName(old)} → ${newUser.name}. Motivo: ${fd.get('reason')}`);$('#changeTutorModal').close();openAdminPlayer(p.id);renderClub()};
-$('#closeChangeTutorModal').onclick=$('#cancelChangeTutor').onclick=()=>$('#changeTutorModal').close();
-$('#selfRepresentationForm').onsubmit=e=>{e.preventDefault();if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const email=String(fd.get('email')).toLowerCase();let pu=currentPlayerUser(p),byEmail=users.find(u=>u.email.toLowerCase()===email);const birthday=eighteenthBirthday(p),adult=ageOn(p.birth)>=18;if(!pu&&byEmail){byEmail=normalizeUser(byEmail);if(!hasRole(byEmail,'player'))byEmail.roles.push('player');byEmail.playerId=p.id;byEmail.pendingActivationDate=adult?'':birthday;pu=byEmail}else if(pu){pu=normalizeUser(pu);if(!hasRole(pu,'player'))pu.roles.push('player');pu.email=email;pu.playerId=p.id;pu.pendingActivationDate=adult?'':birthday}else{pu={id:uid('u-person'),personId:p.personId,name:p.name,email,phone:'',password:fd.get('password'),roles:['player'],active:true,playerId:p.id,pendingActivationDate:adult?'':birthday};users.push(pu)}if(fd.get('password'))pu.password=fd.get('password');if(adult){pu.active=true;pu.pendingActivationDate='';const old=activeRepresentation(p.id);if(old?.type==='guardian'&&!old.legalException)old.endDate=isoToday();if(!activeRepresentation(p.id)||activeRepresentation(p.id)?.type!=='self')representations.push({id:uid('r'),playerId:p.id,userId:pu.id,type:'self',startDate:isoToday(),endDate:'',reason:'Mayoría de edad',legalException:false})}saveUsers();saveReps();recordAudit(adult?'Autorrepresentación activada':'Cuenta de jugador preparada',p.id,pu.email);$('#selfRepresentationModal').close();openAdminPlayer(p.id);renderClub()};
+$('#changeTutorForm').onsubmit=e=>{e.preventDefault();if(currentUser?.source==='supabase')return submitRemoteChangeTutor(e.currentTarget);if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId),newUser=users.find(u=>u.id===fd.get('tutorUserId'));if(!p||!newUser)return;const newTutorPerson=personForUser(newUser.id);if(!normDni(newTutorPerson?.dni||'')){showAppMessage('El tutor seleccionado no tiene DNI/NIE propio registrado. Completa su identidad antes de asignarlo como representante.');return}const legal=fd.get('legalException')==='on',a=ageOn(p.birth);if(a>=18&&!legal){showAppMessage('El jugador ya es mayor de edad. Solo puede mantenerse un tutor si se registra una excepción jurídica.');return}const old=activeRepresentation(p.id);if(old)old.endDate=isoToday();representations.push({id:uid('r'),playerId:p.id,userId:newUser.id,type:'guardian',startDate:isoToday(),endDate:'',reason:fd.get('reason'),legalException:legal});saveReps();recordAudit('Cambio de tutor',p.id,`${repUserName(old)} → ${newUser.name}. Motivo: ${fd.get('reason')}`);$('#changeTutorModal').close();openAdminPlayer(p.id);renderClub()};
+$('#closeChangeTutorModal').onclick=$('#cancelChangeTutor').onclick=()=>{$('#changeTutorModal').close();remoteTutorChangePlayerId='';};$('#changeTutorModal').addEventListener('close',()=>{remoteTutorChangePlayerId='';remoteTutorChangeExpectedId=null;});
+$('#selfRepresentationForm').onsubmit=e=>{e.preventDefault();if(currentUser?.source==='supabase')return;if(currentRole!=='admin')return;const fd=new FormData(e.currentTarget),p=players.find(x=>x.id===selectedPlayerId);if(!p)return;const email=String(fd.get('email')).toLowerCase();let pu=currentPlayerUser(p),byEmail=users.find(u=>u.email.toLowerCase()===email);const birthday=eighteenthBirthday(p),adult=ageOn(p.birth)>=18;if(!pu&&byEmail){byEmail=normalizeUser(byEmail);if(!hasRole(byEmail,'player'))byEmail.roles.push('player');byEmail.playerId=p.id;byEmail.pendingActivationDate=adult?'':birthday;pu=byEmail}else if(pu){pu=normalizeUser(pu);if(!hasRole(pu,'player'))pu.roles.push('player');pu.email=email;pu.playerId=p.id;pu.pendingActivationDate=adult?'':birthday}else{pu={id:uid('u-person'),personId:p.personId,name:p.name,email,phone:'',password:fd.get('password'),roles:['player'],active:true,playerId:p.id,pendingActivationDate:adult?'':birthday};users.push(pu)}if(fd.get('password'))pu.password=fd.get('password');if(adult){pu.active=true;pu.pendingActivationDate='';const old=activeRepresentation(p.id);if(old?.type==='guardian'&&!old.legalException)old.endDate=isoToday();if(!activeRepresentation(p.id)||activeRepresentation(p.id)?.type!=='self')representations.push({id:uid('r'),playerId:p.id,userId:pu.id,type:'self',startDate:isoToday(),endDate:'',reason:'Mayoría de edad',legalException:false})}saveUsers();saveReps();recordAudit(adult?'Autorrepresentación activada':'Cuenta de jugador preparada',p.id,pu.email);$('#selfRepresentationModal').close();openAdminPlayer(p.id);renderClub()};
 $('#closeSelfRepresentationModal').onclick=$('#cancelSelfRepresentation').onclick=()=>$('#selfRepresentationModal').close();
 
 $('#openEconomicModal')&&($('#openEconomicModal').onclick=openEconomicPlayer);$('#closeEconomicPlayerModal')&&($('#closeEconomicPlayerModal').onclick=closeEconomicPlayerAndReturn);$('#economicPlayerModal')&&($('#economicPlayerModal').oncancel=e=>{e.preventDefault();closeEconomicPlayerAndReturn()});$$('#adminPlayerTabs [data-player-tab]').forEach(b=>b.onclick=()=>setAdminPlayerTab(b.dataset.playerTab));$('#openMedicalFromPlayer').onclick=()=>{const id=selectedRemotePlayerId;if(!id)return;$('#adminPlayerModal').close();openRemoteMedical(id)};$('#saveClubberIds').onclick=saveClubberIds;$('#registerEconomicPayment').onclick=registerEconomicPayment;$('#validateClubberInstallments').onclick=()=>setClubberInstallments(true);$('#revokeClubberInstallments').onclick=()=>setClubberInstallments(false);$('#closeEconomicConfigModal').onclick=$('#cancelEconomicConfig').onclick=()=>$('#economicConfigModal').close();$('#economicConfigForm').onsubmit=e=>{e.preventDefault();saveEconomicConfig(e.currentTarget)};
