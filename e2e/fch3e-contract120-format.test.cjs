@@ -9,3 +9,11 @@ test('FCH3E contract 120 accepts PostgreSQL whitespace normalization in coach ro
   assert.doesNotMatch(sql, /position\('rol\.codigo = ''entrenador''' IN v_definition\)/);
   assert.match(sql, /CONTRACT_120_SCOPE_LOGIC_MISSING/);
 });
+
+test('FCH3E contract 120 accepts PostgreSQL whitespace normalization in photo scope predicates', () => {
+  assert.match(sql, /v_photo\)\) !~ 'r\[\.\]current_documento_id\[\[:space:\]\]\*=\[\[:space:\]\]\*d\[\.\]id'/);
+  assert.match(sql, /v_photo\)\) !~ 'aee\[\.\]cancelada_at\[\[:space:\]\]\+is\[\[:space:\]\]\+null'/);
+  assert.doesNotMatch(sql, /position\('r\.current_documento_id = d\.id'/);
+  assert.doesNotMatch(sql, /position\('aee\.cancelada_at is null'/);
+  assert.match(sql, /CONTRACT_120_PHOTO_SCOPE_MISSING/);
+});

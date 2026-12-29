@@ -45,10 +45,9 @@ BEGIN
       AND policyname='fch3e_coach_validated_roster_portrait_read'
       AND cmd='SELECT' AND qual LIKE '%fch3e_foto_plantilla_autorizada_v1%'
  ) THEN RAISE EXCEPTION 'CONTRACT_120_PHOTO_POLICY_MISSING'; END IF;
- IF position('r.current_documento_id = d.id' IN
-    lower(pg_catalog.pg_get_functiondef(v_photo)))=0
+ IF lower(pg_catalog.pg_get_functiondef(v_photo)) !~ 'r[.]current_documento_id[[:space:]]*=[[:space:]]*d[.]id'
    OR position('foto_jugador' IN lower(pg_catalog.pg_get_functiondef(v_photo)))=0
-   OR position('aee.cancelada_at is null' IN lower(pg_catalog.pg_get_functiondef(v_photo)))=0
+   OR lower(pg_catalog.pg_get_functiondef(v_photo)) !~ 'aee[.]cancelada_at[[:space:]]+is[[:space:]]+null'
  THEN RAISE EXCEPTION 'CONTRACT_120_PHOTO_SCOPE_MISSING'; END IF;
  IF EXISTS (SELECT 1 FROM public.plantilla_alineabilidad_v1(NULL::uuid,NULL::uuid))
  THEN RAISE EXCEPTION 'CONTRACT_120_NULL_GRANT_EXPOSED_ROWS'; END IF;
