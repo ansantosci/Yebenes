@@ -20,16 +20,18 @@ BEGIN
  THEN RAISE EXCEPTION 'CONTRACT_121_SEARCH_PATH_NOT_LOCKED'; END IF;
  IF position('inscripcion_id uuid' IN v_result)=0 OR position('creada boolean' IN v_result)=0
  THEN RAISE EXCEPTION 'CONTRACT_121_RETURN_SHAPE'; END IF;
- IF position('for update of j' IN v_sql)=0
+ -- PostgreSQL pg_get_functiondef normalizes spacing and line breaks.
+ -- Keep all original structural guarantees while accepting formatting variants.
+ IF v_sql !~ 'for[[:space:]]+update[[:space:]]+of[[:space:]]+j'
    OR position('auth.uid()' IN v_sql)=0
    OR position('persona_role_is_active' IN v_sql)=0
    OR position('representaciones_jugador' IN v_sql)=0
    OR position('historico_estados_inscripcion' IN v_sql)=0
-   OR position('public.auditoria' IN v_sql)=0
+   OR v_sql !~ 'public[.]auditoria'
    OR position('''activa''' IN v_sql)=0
    OR position('''cancelada''' IN v_sql)=0
-   OR position('return query select v_ins_id, false' IN v_sql)=0
-   OR position('insert into public.inscripciones' IN v_sql)=0
+   OR v_sql !~ 'return[[:space:]]+query[[:space:]]+select[[:space:]]+v_ins_id[[:space:]]*,[[:space:]]*false'
+   OR v_sql !~ 'insert[[:space:]]+into[[:space:]]+public[.]inscripciones[[:space:]]*[(]'
  THEN RAISE EXCEPTION 'CONTRACT_121_SCOPE_OR_AUDIT_MISSING'; END IF;
  IF position('insert into public.personas' IN v_sql)>0
    OR position('insert into public.jugadores' IN v_sql)>0
