@@ -120,7 +120,11 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await expect(data).toContainText(/Validados por el club|Pendientes de validar|Correcciones solicitadas|Cancelada/);
   const medical=card.locator('[data-family-card-panel="summary"] .check').filter({hasText:'RRMM'});
   await expect(medical).toContainText(/Vigente|Vence en|No apto|Pendiente|caducado|Sin reconocimiento/i);
-  await card.locator('[data-family-card-tab="medical"]').click();
+  // Desktop uses the visible contextual sidebar; card tabs are mobile-only.
+  const medicalNav=page.locator('#familyContextNav [data-family-context-tab="medical"]');
+  await expect(medicalNav).toBeVisible();
+  await medicalNav.click();
+  await expect(card.locator('[data-family-card-panel="medical"]')).toBeVisible();
   const detail=card.locator('[data-family-card-panel="medical"] .check').filter({hasText:'Estado RRMM'});
   await expect(detail).not.toBeEmpty();
   if(/No apto|Sin reconocimiento|Pendiente de resultados|caducado/i.test(await detail.innerText())){
@@ -178,12 +182,12 @@ test.describe('FCH-3E/I3 · identidad de jugador adulto',()=>{
       return p.id;
     });
     await page.evaluate(id=>openSelfPlayerEdit(id),id);
-    const dialog=page.locator('dialog.account-access-modal:visible').last();
+    const dialog=page.locator('dialog.app-modal.modal-ui-shell:visible').filter({has:page.locator('.self-player-form')});
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[name="name"]')).toHaveValue('José María');
     await expect(dialog.locator('[name="surname1"]')).toHaveValue('Fernández de la Hoz');
     await expect(dialog.locator('[name="surname2"]')).toHaveValue('García López');
-    await dialog.locator('.close-self').first().click();
+    await dialog.locator('.modal-ui-close').click();
     await expect(dialog).toBeHidden();
   });
 });
@@ -264,7 +268,12 @@ test.describe('FCH-3E/I7 · modal del adulto',()=>{
  test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
  test('YEB-ADU-05 @auth @readonly: editor usa ModalUI, abre y cierra sin escritura',async({page},t)=>{
   noMobile(t);await family(page,'adult');
-  const button=page.locator('#playersList .edit-self-player').first();
+  // On desktop the edit action belongs to the Data panel, not Summary.
+  const dataNav=page.locator('#familyContextNav [data-family-context-tab="data"]');
+  await expect(dataNav).toBeVisible();await dataNav.click();
+  const selected=page.locator('#playersList .player-card[data-family-player]').first();
+  await expect(selected.locator('[data-family-card-panel="data"]')).toBeVisible();
+  const button=selected.locator('[data-family-card-panel="data"] .edit-self-player');
   await expect(button).toBeVisible();await button.click();
   const dialog=page.locator('dialog.app-modal.modal-ui-shell:visible').filter({has:page.locator('.self-player-form')});
   await expect(dialog).toBeVisible();
