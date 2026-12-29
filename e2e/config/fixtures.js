@@ -18,7 +18,7 @@ const test=base.test.extend({
         if(/^\/(?:rest\/v1\/|storage\/v1\/object\/|functions\/v1\/)/.test(pathname)){
           let unsafe=false;
           if(/^\/rest\/v1\/rpc\//.test(pathname)){
-            const safeRpc=new Set(['mis_capacidades','identidad_jugadores_asignados','obtener_historico_entrenador','participacion_autorizada_v1','perf01a_rrmm_aptitud_jugador_v1','seguimiento_plantilla_v1','seguimiento_jugador_v1']);
+            const safeRpc=new Set(['mis_capacidades','identidad_jugadores_asignados','obtener_historico_entrenador','participacion_autorizada_v1','perf01a_rrmm_aptitud_jugador_v1','seguimiento_plantilla_v1','seguimiento_jugador_v1','obtener_historial_administrativo_jugador_v1']);
             const rpc=decodeURIComponent(pathname.split('/').pop());
             if(rpc==='registrar_telemetria_sesion')return route.abort('blockedbyclient');
             const permittedCoachWrite=

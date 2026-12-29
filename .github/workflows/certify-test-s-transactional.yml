@@ -3,13 +3,8 @@ name: 03 - Certify TEST-S transactions (isolated)
 on:
   workflow_dispatch:
     inputs:
-      suite:
-        description: Explicitly approved TEST-S suite
-        required: true
-        type: choice
-        options: [coach_player]
       confirmation:
-        description: Type CERTIFY_COACH_PLAYER_TEST_S to authorize RESET + writes on TEST-S
+        description: Type CERTIFY_TEST_S_TRANSACTIONS (runs all registered transactional regressions)
         required: true
         type: string
 permissions:
@@ -30,21 +25,25 @@ jobs:
           persist-credentials: false
       - id: context
         env:
-          SUITE: ${{ inputs.suite }}
           CONFIRMATION: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
           test "${GITHUB_REF}" = "refs/heads/develop" || { echo "::error::Run this workflow from develop only"; exit 2; }
           SHA=$(git rev-parse HEAD)
-          SUITE="$SUITE" CONFIRMATION="$CONFIRMATION" SHA="$SHA" node - <<'NODE'
+          CONFIRMATION="$CONFIRMATION" SHA="$SHA" node - <<'NODE'
           const {validateRequest}=require('./scripts/certification/test-s-gate.cjs');
-          validateRequest({suite:process.env.SUITE,confirmation:process.env.CONFIRMATION,target:'TEST',sha:process.env.SHA});
+          validateRequest({confirmation:process.env.CONFIRMATION,target:'TEST',sha:process.env.SHA});
           NODE
           echo "revision=$SHA" >> "$GITHUB_OUTPUT"
       - name: Verify local frontend selects only approved TEST backend (before RESET)
         run: node --test scripts/certification/frontend-target.test.cjs
       - name: Validate reusable gate contracts
         run: node --test scripts/certification/test-s-gate.test.cjs
+      - name: Validate FCH3D3 synthetic/RESET offline contracts
+        run: |
+          node --test scripts/certification/fch3d3-contracts.test.cjs
+          node --check scripts/certification/fch3d3-jwt-test-s.cjs
+          node --check scripts/certification/fch3d3-storage-clean.cjs
       - name: Check database contract 117 on TEST (read only; before RESET)
         env:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
@@ -54,6 +53,13 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/contracts/117_coach_player_followup_contract.sql
+      - name: Check database contract 118 on TEST (read only; before RESET)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/contracts/118_fch3d4_admin_state_activity_facades_contract.sql
   reset_before:
     needs: authorize
     uses: ./.github/workflows/supabase-test-dataset-manage.yml
@@ -90,7 +96,7 @@ jobs:
           FIXTURE="$fixture" node - <<'NODE'
           const {validateRequest,parseCoachFixture}=require('./scripts/certification/test-s-gate.cjs');
           const f=parseCoachFixture(process.env.FIXTURE);
-          validateRequest({suite:'coach_player',confirmation:'CERTIFY_COACH_PLAYER_TEST_S',target:'TEST',sha:process.env.REVISION,fixture:f.player});
+          validateRequest({confirmation:'CERTIFY_TEST_S_TRANSACTIONS',target:'TEST',sha:process.env.REVISION,fixture:f.player});
           const fs=require('node:fs');
           fs.appendFileSync(process.env.GITHUB_ENV,
             `YEB_CP_TEST_S_PLAYER_ID=${f.player}\nYEB_CP_TEST_S_TEAM_ID=${f.team}\nYEB_CP_TEST_S_SEASON_ID=${f.season}\n`);
@@ -122,16 +128,42 @@ jobs:
           grep -q 'Total: 2 tests in 1 file' /tmp/coach-tests-list.txt
           npx playwright test tests/21-yeb-coach-player.spec.js --project=desktop --grep 'YEB-CP-0[34] @transactional'
           node ../scripts/certification/assert-playwright-results.cjs test-results/results.json
+      - name: Seed FCH3D3 fixtures on the isolated RESET dataset (TEST-S only)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/25-fch3d3-federative.sql
+      - name: Execute FCH3D3 real JWT/Storage tests (TEST-S only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          FCH3D3_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS
+        run: node scripts/certification/fch3d3-jwt-test-s.cjs
+      - name: Exercise FCH3D4 administrative RPCs inside rollback (TEST-S only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          FCH3D4_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS
+        run: |
+          set -euo pipefail
+          node --test scripts/certification/fch3d4-functional-contract.test.cjs
+          node scripts/certification/fch3d4-functional-test-s.cjs
       - name: Upload safe transaction evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: coach-player-test-s-transaction-${{ github.run_number }}
+          name: test-s-all-transaction-${{ github.run_number }}
           retention-days: 7
           if-no-files-found: warn
           path: |
             e2e/test-results/results.json
             e2e/playwright-report/**
+            e2e/transactional-report/FCH3D3_JWT_TEST_S.json
+            e2e/transactional-report/FCH3D4_TEST_S.json
   reset_after:
     needs: [authorize, reset_before, certify]
     if: ${{ always() && needs.reset_before.result == 'success' }}
@@ -158,6 +190,14 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/coach-player-no-residue.sql
+      - name: Verify no FCH3D3 Storage or SQL residue after RESET
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3d3-no-residue.sql
   verdict:
     needs: [authorize, reset_before, certify, reset_after, verify]
     if: always()
@@ -175,6 +215,6 @@ jobs:
           const {validateEvidence}=require('./scripts/certification/test-s-gate.cjs');
           const jobs=JSON.parse(process.env.RESULTS);
           const s=n=>jobs[n]?.result;
-          try {validateEvidence({suite:'coach_player',before:s('reset_before'),run:s('certify'),after:s('reset_after'),residue:s('verify')==='success'?0:1});}
+          try {validateEvidence({before:s('reset_before'),run:s('certify'),after:s('reset_after'),residue:s('verify')==='success'?0:1});}
           catch(e){console.error('NOT CERTIFIED:',e.message);process.exitCode=1;}
           NODE

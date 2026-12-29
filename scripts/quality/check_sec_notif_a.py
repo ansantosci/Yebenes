@@ -18,7 +18,7 @@ checks = {
     'Sin CORS publico': 'Access-Control-Allow-Origin' not in edge,
     'Mantenimiento delega correo al Cron independiente': 'functions/v1/procesar-notificaciones' not in maintenance and 'cron-notificaciones' in maintenance,
     'Frontend sin invocacion directa': 'tryProcessNotifications' not in app and "functions.invoke('procesar-notificaciones'" not in app,
-    'Frontend conserva RPC de correcciones': "sb.rpc('solicitar_correcciones_inscripcion'" in app,
+    'Frontend conserva RPC de correcciones': "await updateRemoteInscriptionState(v,'devuelta_familia'" in app and "sb.rpc('perf01a_cambiar_estado_inscripcion_autorizado_v2'" in app and "p_observaciones:observaciones" in app,
     'Frontend conserva RPC de RRMM': "sb.rpc(fn,args)" in app and "'cancelar_cita_rrmm'" in app,
     'UI no afirma envio SMTP inmediato en RRMM': 'Los avisos aplicables se procesarán automáticamente' in app,
     'Version frontend coherente': all(__import__('json').loads(version)['version'] in f for f in (app, index, sw)),

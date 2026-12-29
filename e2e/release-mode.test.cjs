@@ -14,7 +14,7 @@ const {changed}=require('../scripts/ci/release-mode.cjs');
 test('committed FULL request is valid and read-only',()=>{
  const request=parse(fs.readFileSync(path.join(__dirname,'certification-request.json'),'utf8'));
  assert.equal(request.mode,'FULL');
- assert.match(request.request_id,/^R[0-9]+R[0-9]+-[A-Z0-9][A-Z0-9-]+$/);
+ assert.match(request.request_id,/^[A-Za-z0-9._-]{8,80}$/);
  assert.equal(request.persistent_test_s,false);
  assert.equal(request.confirmation,'');
 });

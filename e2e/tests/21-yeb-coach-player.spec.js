@@ -202,6 +202,16 @@ test.describe('COACH-PLAYER-01 · seguimiento deportivo TEST',()=>{
       origin:window.YEBENES_CONFIG?.supabaseUrl}));
     expect(target).toEqual({environment:'test',origin:'https://eenzhtnwnimpqurjpaok.supabase.co'});
     await openView(page,'rostersView');
+    // As in CP-03, wait for the asynchronous coach assignments, active
+    // season and roster to settle before asserting a negative RPC write.
+    // A missing fixture must never count as a successful authorization test.
+    await expect.poll(async()=>page.evaluate(async({player,team,season})=>{
+      const active=dbActiveSeason()?.id===season;
+      const authorized=activeProfileCoachAssignments().some(a=>a.teamId===team);
+      const roster=await rosterAuthorizedPlayers();
+      return active&&authorized&&roster.some(r=>r.id===player&&r.active&&r.assignment?.equipo_id===team);
+    },{player:testSPlayerId,team:testSTeamId,season:testSSeasonId}),
+      {timeout:30000,message:'Fixture TEST-S no visible para el entrenador y temporada autorizados'}).toBe(true);
     const result=await page.evaluate(async({player,team,season})=>{
       if(window.YEBENES_ENVIRONMENT!=='test'||window.YEBENES_CONFIG?.name!=='TEST')return {status:'DENIED_TARGET'};
       const p_temporada_id=season,p_equipo_id=team,p_jugador_id=player;

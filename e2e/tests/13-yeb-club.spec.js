@@ -28,17 +28,27 @@ test.describe('TEST-ACCESS Club (solo lectura)',()=>{
   await expect(page.locator('#coachSearch')).toBeVisible();await page.locator('#coachSearch').fill('E2E_SIN_COINCIDENCIA');
   await expect(page.locator('#coachSearch')).toHaveValue('E2E_SIN_COINCIDENCIA');await page.locator('#coachSearch').clear();
  });
- test('YEB-CLB-05 @auth: Estructura permite inspeccionar temporadas y abrir alta sin guardarla',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+ test('YEB-CLB-05 @auth: Estructura remota permite consultar temporadas sin exponer altas locales',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
   await expect(page.locator('#seasonsTable')).toBeAttached();
   await expect(page.locator('#structureTeamsTable')).toBeAttached();
-  await expect(page.locator('#openSeasonModal')).toBeVisible();await page.locator('#openSeasonModal').click();
-  await expect(page.locator('#seasonModal')).toBeVisible();await expect(page.locator('#seasonForm')).toBeVisible();
-  await page.locator('#cancelSeason').click();await expect(page.locator('#seasonModal')).toBeHidden();
+  await expect.poll(()=>page.locator('#seasonsTable tr').count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(page.locator('#structureSeasonName')).not.toBeEmpty();
+  // En modo Supabase dbStructureLoaded=true; crear temporadas locales esta deshabilitado.
+  // Afirmar su ocultacion es parte del contrato, no omitir el caso.
+  await expect(page.locator('#openSeasonModal')).toBeHidden();
+  await expect(page.locator('#seasonModal')).toBeHidden();
  });
- test('YEB-CLB-06 @auth: formulario de equipo se abre y se cierra sin alterar estructura',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
-  await expect(page.locator('#openTeamModal')).toBeVisible();await page.locator('#openTeamModal').click();
-  await expect(page.locator('#teamModal')).toBeVisible();await expect(page.locator('#teamForm')).toBeVisible();
-  await page.locator('#cancelTeam').click();await expect(page.locator('#teamModal')).toBeHidden();
+ test('YEB-CLB-06 @auth @dataset: Club abre configuracion de un equipo existente y la cierra sin guardar',async({page},t)=>{desktop(t);await club(page);await openView(page,'structureView');
+  // En Supabase se gestionan equipos existentes, pero no se ofrecen altas locales.
+  await expect(page.locator('#openTeamModal')).toBeHidden();
+  const rows=page.locator('#structureTeamsTable tr.structure-team-row');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(rows.first()).toBeVisible();
+  await rows.first().click();
+  await expect(page.locator('#teamModal')).toBeVisible();
+  await expect(page.locator('#teamForm')).toBeVisible();
+  await page.locator('#cancelTeam').click();
+  await expect(page.locator('#teamModal')).toBeHidden();
  });
  test('YEB-CLB-07 @auth: Club sin people.manage no ve administración de Personas',async({page},t)=>{desktop(t);await club(page);
   const nav=await visibleNav(page);
@@ -101,7 +111,128 @@ test.describe('Fichas: detalle e integridad (Club TEST)',()=>{
   desktop(t);await club(page);
   await expect(page.locator('#clubPaginationTop .pagination-size')).toBeVisible({timeout:30000});
   const size=page.locator('#clubPaginationTop .pagination-size');
-  await size.selectOption('10');await expect(size).toHaveValue('10');
+  await size.selectOption('25');await expect(size).toHaveValue('25');
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('yebenes-list-page-size-v1'))).not.toBeNull();
+ });
+});
+
+// FCH-1 regression (READ ONLY): these scenarios use an authorized Club JWT
+// and do not bypass the fixture's write protections or mutate TEST/DEMO.
+test.describe('BIGBANG-FICHAS: temporada y responsable (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-02 @auth @readonly: cambiar temporada recarga la RPC con la temporada elegida',async({page},t)=>{
+  desktop(t);await club(page);
+  const select=page.locator('#seasonContextSelect');
+  if(!await select.isVisible())t.skip(true,'Sin selector de gestión para este perfil');
+  const options=await select.locator('option').evaluateAll(nodes=>nodes.map(el=>el.value));
+  if(options.length<2)t.skip(true,'Solo existe una temporada en TEST');
+  const initial=await select.inputValue();const target=options.find(id=>id!==initial);
+  const request=page.waitForRequest(req=>req.url().includes('/rpc/participacion_autorizada_v1')&&
+    req.method()==='POST'&&req.postDataJSON()?.p_temporada_id===target,{timeout:30000});
+  await select.selectOption(target);
+  await request;
+  await expect(select).toHaveValue(target);
+  await expect(page.locator('#adminTable')).not.toContainText('Cargando fichas', {timeout:30000});
+  // Restore previous context without writing business data.
+  await select.selectOption(initial);
+  await expect(select).toHaveValue(initial);
+ });
+ test('YEB-FCH-03 @auth @readonly: fase federativa y responsable son filtros independientes',async({page},t)=>{
+  desktop(t);await club(page);
+  const phase=page.locator('#statusFilter'),owner=page.locator('#clubPendingActorFilter');
+  await expect(phase).toBeVisible();await expect(owner).toBeVisible();
+  await phase.selectOption('datos_validados');await expect(phase).toHaveValue('datos_validados');
+  await owner.selectOption('club');await expect(owner).toHaveValue('club');
+  await expect(page.locator('#adminTable')).not.toContainText('Cargando fichas');
+  await owner.selectOption('familia');await expect(owner).toHaveValue('familia');
+  await owner.selectOption('all');await phase.selectOption('all');
+  await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
+ });
+});
+
+// FCH-2 browser coverage: real Club session and real TEST data, read-only.
+// A pending document is not proof of an open correction request to the family.
+test.describe('BIGBANG-FICHAS FCH-2: propietario de la siguiente accion (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-25 @auth @readonly: revision inicial corresponde al Club, no a familia',async({page},t)=>{
+  desktop(t);await club(page);
+  const phase=page.locator('#statusFilter');
+  const owner=page.locator('#clubPendingActorFilter');
+  const rows=page.locator('#adminTable tr.admin-row[data-id]');
+  await expect(phase).toBeVisible();await expect(owner).toBeVisible();
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  // Restrict to a server-defined phase rather than relying on a fixed dataset count.
+  await phase.selectOption('pendiente_revision_inicial');
+  await owner.selectOption('club');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(rows.first().locator('.workflow-pill')).toHaveClass(/pendiente_revision_inicial/);
+  // Same phase must never be treated as an outstanding family correction request.
+  await owner.selectOption('familia');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBe(0);
+  await expect(page.locator('#adminTable')).toContainText('No hay jugadores que coincidan con los filtros.');
+  // Reset both filters, including pagination, without any write request.
+  await owner.selectOption('all');await phase.selectOption('all');
+  await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThan(0);
+  await expect(phase).toHaveValue('all');await expect(owner).toHaveValue('all');
+ });
+});
+
+// FCH-3A responsive regression. Authenticated Club TEST, no writes.
+test.describe('BIGBANG-FICHAS FCH-3A: filtros responsive (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ for(const width of [390,768,1280,1716]){
+  test(`YEB-FCH-26 @auth @readonly: filtros dentro del viewport ${width}px`,async({page})=>{
+   await page.setViewportSize({width,height:900});await club(page);
+   const filters=page.locator('#clubView .fichas-filters');
+   await expect(filters).toBeVisible();
+   for(const selector of ['#searchInput','#clubCategoryFilter','#clubTeamFilter','#clubPaymentFilter','#clubMedicalFilter','#statusFilter','#clubPendingActorFilter']){
+    const el=page.locator(selector);if(!(await el.isVisible()))continue;
+    const box=await el.boundingBox();expect(box,selector).not.toBeNull();
+    expect(box.x,selector).toBeGreaterThanOrEqual(-1);
+    expect(box.x+box.width,selector).toBeLessThanOrEqual(width+1);
+   }
+   const box=await filters.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  });
+ }
+});
+
+// FCH-3B: no writes; filters are independent of pagination and preserve scope.
+test.describe('BIGBANG-FICHAS FCH-3B: cola administrativa (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-27 @auth @readonly: cola, KPI y filtros coherentes',async({page},t)=>{
+  desktop(t);await club(page);
+  const filter=page.locator('#clubPendingActorFilter');
+  const count=page.locator('#clubPaginationTop');
+  await expect(filter).toBeVisible();
+  for(const key of ['review_data','review_docs','docs_incomplete','familia','no_assigned_action']){
+   await filter.selectOption(key);await expect(filter).toHaveValue(key);
+   await expect(count).toBeVisible();
+   await expect(page.locator('#adminTable tr').first()).toBeVisible();
+  }
+  await filter.selectOption('review_data');
+  await expect.poll(()=>page.locator('#adminTable tr.admin-row[data-id]').count(),{timeout:30000}).toBeGreaterThan(0);
+  await filter.selectOption('familia');
+  // The number may be zero or positive; never assume a fixed TEST dataset.
+  await expect(page.locator('#adminTable tr').first()).toBeVisible();
+  await filter.selectOption('all');await expect(filter).toHaveValue('all');
+ });
+});
+
+// FCH-3C: authenticated, read-only contextual entry and return to existing list.
+test.describe('BIGBANG-FICHAS FCH-3C: navegacion contextual (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-28 @auth @readonly: cola revisar datos abre Datos y conserva filtros',async({page},t)=>{
+  desktop(t);await club(page);
+  const queue=page.locator('#clubPendingActorFilter');
+  await queue.selectOption('review_data');
+  const row=page.locator('#adminTable tr.admin-row[data-id]').first();
+  await expect(row).toBeVisible({timeout:30000});
+  await row.click();
+  const modal=page.locator('#adminPlayerModal');await expect(modal).toBeVisible({timeout:30000});
+  await expect(modal.locator('[data-player-tab="data"]')).toHaveAttribute('aria-selected','true');
+  await page.locator('#closeAdminModal').click();
+  await expect(modal).toBeHidden();
+  await expect(queue).toHaveValue('review_data');
+  await expect(row).toBeVisible();
  });
 });
