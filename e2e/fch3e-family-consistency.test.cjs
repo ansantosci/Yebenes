@@ -77,11 +77,11 @@ test('FCH3E-04: personal data cannot show validated before actual administrative
 });
 
 // A minimal query-chain doubles fixture; all reads use the same accessible family scope.
-function familyContext({medical=[],medicalError=null,identityError=null}={}){
+function familyContext({medical=[],medicalError=null,identityError=null,person={}}={}){
   const responses={
     representaciones_jugador:{data:[{jugador_id:'j1'}],error:null},
     jugadores:{data:[{id:'j1',persona_id:'p1',activo:true}],error:null},
-    personas:{data:[{id:'p1',nombre:'Niña',primer_apellido:'De la Cruz',segundo_apellido:'García',fecha_nacimiento:'2015-03-01'}],error:null},
+    personas:{data:[{id:'p1',nombre:'Niña',primer_apellido:'De la Cruz',segundo_apellido:'García',fecha_nacimiento:'2015-03-01',...person}],error:null},
     documentos_identidad:{data:[],error:identityError},
     reconocimientos_medicos:{data:medical.map(row=>({jugador_id:'j1',...row})),error:medicalError},
     citas_reconocimiento_medico:{data:[],error:null}
@@ -131,4 +131,39 @@ test('FCH3E-07: query loads clinical resultado and displays effective validity, 
   assert.match(card,/remoteMedicalEvaluation\(p\)/);
   assert.match(card,/m\.apto&&m\.effectiveExpiry/);
   assert.doesNotMatch(card,/medicalState\(p\.medical/);
+});
+
+// FCH-3E/I3: protect compound names and family/adult form initial values.
+test('FCH3E-08: family loader preserves all three persona identity fields separately',async()=>{
+  const {sandbox}=familyContext({person:{nombre:'María del Carmen',primer_apellido:'De la Cruz',segundo_apellido:'Pérez García'}});
+  const rows=await sandbox.loadRemoteFamilyData();
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].name,'María del Carmen De la Cruz Pérez García');
+  assert.equal(rows[0].firstName,'María del Carmen');
+  assert.equal(rows[0].surname1,'De la Cruz');
+  assert.equal(rows[0].surname2,'Pérez García');
+  const identityScript=part('function remotePlayerIdentityParts(player){','async function openSelfPlayerEdit(id){');
+  const ctx=context(identityScript);
+  const actual=ctx.remotePlayerIdentityParts(rows[0]);
+  assert.deepEqual({...actual},{firstName:'María del Carmen',surname1:'De la Cruz',surname2:'Pérez García'});
+});
+test('FCH3E-09: adult form uses source identity for initial values AND change detection',()=>{
+  const source=part('async function openSelfPlayerEdit(id){','async function openRemoteFamilyEdit(id){');
+  assert.match(source,/const parts=remotePlayerIdentityParts\(p\)/);
+  assert.match(source,/esc\(parts\.firstName\)/);
+  assert.match(source,/esc\(parts\.surname1\)/);
+  assert.match(source,/esc\(parts\.surname2\)/);
+  assert.match(source,/name!==oldParts\.firstName/);
+  assert.match(source,/surname1!==oldParts\.surname1/);
+  assert.match(source,/surname2!==oldParts\.surname2/);
+  assert.doesNotMatch(source,/\.name\.split\(/);
+  assert.doesNotMatch(source,/parts\.slice\(/);
+});
+test('FCH3E-10: family editor uses source identity, not display name',()=>{
+  const source=part('async function openRemoteFamilyEdit(id){','function mustChangeTemporaryPassword(');
+  assert.match(source,/const parts=remotePlayerIdentityParts\(p\)/);
+  assert.match(source,/f\.elements\.name\.value=parts\.firstName/);
+  assert.match(source,/f\.elements\.surname1\.value=parts\.surname1/);
+  assert.match(source,/f\.elements\.surname2\.value=parts\.surname2/);
+  assert.doesNotMatch(source,/\.name\.split\(/);
 });

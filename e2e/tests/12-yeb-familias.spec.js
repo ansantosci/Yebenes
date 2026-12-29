@@ -144,3 +144,46 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await expect(page.locator('#playersList .player-card[data-family-player]').first()).toBeVisible({timeout:30000});
  });
 });
+
+// FCH-3E/I3: read-only edit smoke. Compose a client-side complex name for the
+// test session; inspect prefilled fields; close without submitting or writing.
+test.describe('FCH-3E/I3 · identidad estructurada en editores',()=>{
+  test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+  test('YEB-FAM-13 @auth: nombres y dos apellidos compuestos no se fragmentan al editar',async({page},t)=>{
+    noMobile(t);await family(page);
+    const id=await page.evaluate(()=>{
+      const p=remoteFamilyPlayers[0];
+      p.name='María del Carmen De la Cruz Pérez García';
+      p.firstName='María del Carmen';p.surname1='De la Cruz';p.surname2='Pérez García';
+      return p.id;
+    });
+    await page.evaluate(id=>openRemoteFamilyEdit(id),id);
+    const dialog=page.locator('#playerModal');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#playerForm [name="name"]')).toHaveValue('María del Carmen');
+    await expect(dialog.locator('#playerForm [name="surname1"]')).toHaveValue('De la Cruz');
+    await expect(dialog.locator('#playerForm [name="surname2"]')).toHaveValue('Pérez García');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+});
+test.describe('FCH-3E/I3 · identidad de jugador adulto',()=>{
+  test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+  test('YEB-ADU-03 @auth: el editor autorrepresentado conserva nombre y apellidos compuestos',async({page},t)=>{
+    noMobile(t);await family(page,'adult');
+    const id=await page.evaluate(()=>{
+      const p=remoteFamilyPlayers[0];
+      p.name='José María Fernández de la Hoz García López';
+      p.firstName='José María';p.surname1='Fernández de la Hoz';p.surname2='García López';
+      return p.id;
+    });
+    await page.evaluate(id=>openSelfPlayerEdit(id),id);
+    const dialog=page.locator('dialog.account-access-modal:visible').last();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[name="name"]')).toHaveValue('José María');
+    await expect(dialog.locator('[name="surname1"]')).toHaveValue('Fernández de la Hoz');
+    await expect(dialog.locator('[name="surname2"]')).toHaveValue('García López');
+    await dialog.locator('.close-self').first().click();
+    await expect(dialog).toBeHidden();
+  });
+});
