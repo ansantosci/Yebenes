@@ -48,3 +48,7 @@ test('RRMM write handlers keep targeted detail refresh and original server RPCs'
   assert.match(app,/await fetchIndependentMedicalDetail\(id,base\)/);
   assert.match(app,/medicalListSnapshot=\{key:contextKey,rows:Object\.freeze/);
 });
+
+// The existing RRMM-STATIC stage now exercises cumulative FCH-3E family
+// consistency contracts too; no new job, workflow, selector or release mode.
+require('./fch3e-family-consistency.test.cjs');

@@ -113,4 +113,34 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await expect(page.locator('#playerForm [name="playerEmail"]')).toHaveAttribute('required','');
   await expect(page.locator('#playerForm [name="playerEmailConfirm"]')).toHaveAttribute('required','');
  });
+ test('YEB-FAM-11 @auth @dataset: resumen familiar distingue validación y aptitud médica real',async({page},t)=>{
+  noMobile(t);await family(page);
+  const card=page.locator('#playersList .player-card[data-family-player]').first();
+  const data=card.locator('[data-family-card-panel="summary"] .check').filter({hasText:'Datos personales'});
+  await expect(data).toContainText(/Validados por el club|Pendientes de validar|Correcciones solicitadas|Cancelada/);
+  const medical=card.locator('[data-family-card-panel="summary"] .check').filter({hasText:'RRMM'});
+  await expect(medical).toContainText(/Vigente|Vence en|No apto|Pendiente|caducado|Sin reconocimiento/i);
+  await card.locator('[data-family-card-tab="medical"]').click();
+  const detail=card.locator('[data-family-card-panel="medical"] .check').filter({hasText:'Estado RRMM'});
+  await expect(detail).not.toBeEmpty();
+  if(/No apto|Sin reconocimiento|Pendiente de resultados|caducado/i.test(await detail.innerText())){
+    await expect(medical).not.toContainText('✓ Vigente');
+  }
+ });
+ test('YEB-FAM-12 @auth: caída de consulta RRMM no se disfraza de dato ausente y permite reintentar',async({page},t)=>{
+  noMobile(t);await family(page);
+  const pattern='**/rest/v1/reconocimientos_medicos*';let interrupted=0;
+  await page.route(pattern,route=>{
+    if(route.request().method()!=='GET')return route.continue();
+    interrupted++;
+    return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({code:'FCH3E_SYNTHETIC_READ_FAILURE',message:'fallo de lectura simulado'})});
+  });
+  await page.evaluate(()=>renderRemoteFamily({refresh:true}));
+  expect(interrupted).toBeGreaterThan(0);
+  await expect(page.locator('#playersList .app-status-panel--danger')).toContainText('No se ha podido cargar toda la información');
+  await expect(page.locator('#familyPlayerCount')).toContainText('Datos no disponibles');
+  await page.unroute(pattern);
+  await page.locator('#playersList .retry-remote-family').click();
+  await expect(page.locator('#playersList .player-card[data-family-player]').first()).toBeVisible({timeout:30000});
+ });
 });
