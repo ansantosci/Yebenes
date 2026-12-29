@@ -231,3 +231,46 @@ test.describe('FCH-3E/I4 · renovación de jugador adulto',()=>{
    await expect(page.locator('#appConfirmModal')).toBeHidden();
  });
 });
+
+// FCH-3E/I7: in-memory synthetic correction data, no backend changes or uploads.
+test.describe('FCH-3E/I7 · solicitudes y navegación de subsanaciones',()=>{
+ test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+ test('YEB-FAM-16 @auth @readonly: avisos globales abren el documento concreto devuelto',async({page},t)=>{
+  noMobile(t);await family(page);
+  const prepared=await page.evaluate(()=>{
+   const p=remoteFamilyPlayers.find(x=>x.inscription);
+   if(!p)return false;
+   p.inscription={...p.inscription,estado:'devuelta_familia',observaciones:'FCH3E-E2E-Revisar datos'};
+   p.requirements=[...(p.requirements||[]),
+    {id:'fch3e-e2e-doc-a',nombre:'FCH3E documento A',requiere_archivo:true,estado:'rechazado',motivo_rechazo:'FCH3E-E2E-Motivo A'},
+    {id:'fch3e-e2e-doc-b',nombre:'FCH3E documento B',requiere_archivo:true,estado:'nueva_version_solicitada',motivo_nueva_version:'FCH3E-E2E-Motivo B'}];
+   paintRemoteFamily();return true;
+  });
+  t.skip(!prepared,'El dataset no tiene inscripción accesible para el tutor');
+  const banner=page.locator('#familyActionBanner');
+  await expect(banner).toBeVisible();
+  await expect(banner.locator('[data-requirement="fch3e-e2e-doc-a"]')).toBeVisible();
+  await expect(banner.locator('[data-requirement="fch3e-e2e-doc-b"]')).toBeVisible();
+  await expect(banner).toContainText('FCH3E-E2E-Revisar datos');
+  await banner.locator('[data-requirement="fch3e-e2e-doc-b"]').click();
+  await expect(page.locator('#documentModal')).toBeVisible();
+  await expect(page.locator('#documentModal [data-document-requirement="fch3e-e2e-doc-b"]')).toHaveClass(/family-requirement-target/);
+  await page.locator('#closeDocumentModal').click();
+  await expect(page.locator('#documentModal')).toBeHidden();
+  await expect(page.locator('#playersList [data-family-card-panel="docs"]')).toBeVisible();
+ });
+});
+test.describe('FCH-3E/I7 · modal del adulto',()=>{
+ test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+ test('YEB-ADU-05 @auth @readonly: editor usa ModalUI, abre y cierra sin escritura',async({page},t)=>{
+  noMobile(t);await family(page,'adult');
+  const button=page.locator('#playersList .edit-self-player').first();
+  await expect(button).toBeVisible();await button.click();
+  const dialog=page.locator('dialog.app-modal.modal-ui-shell:visible').filter({has:page.locator('.self-player-form')});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.app-modal__head')).toBeVisible();
+  await expect(dialog.locator('.app-modal__body .self-player-form')).toBeVisible();
+  await dialog.locator('.modal-ui-close').click();
+  await expect(dialog).toBeHidden();
+ });
+});

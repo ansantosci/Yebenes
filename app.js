@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.90';
+const APP_VERSION='96.6.91';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1168,31 +1168,66 @@ async function loadFamilyMinorCoachConsents(){
 }
 function bindMinorCoachConsentButtons(root=document){root.querySelectorAll('.minor-coach-consent').forEach(b=>b.onclick=()=>openMinorCoachConsentDialog(b.dataset.id,b.dataset.name,b.dataset.action))}
 function setFamilyProgress(value){const ring=document.querySelector('.progress-ring');const pct=Math.max(0,Math.min(100,Math.round(Number(value)||0)));if(ring){ring.style.setProperty('--p',pct);const span=ring.querySelector('span');if(span)span.textContent=`${pct}%`}}
+// FCH-3E/I7: a single, role-scoped queue for every actionable family/player
+// correction. These are projections of the already-authorized family snapshot,
+// never additional unscoped queries or new administrative permissions.
 function familyAttentionFor(p){
   const rows=familyCoachConsentsFor(p.personId),age=ageOn(p.birth),d18=p.birth?dayDiff(isoToday(),addYears(p.birth,18)):null;
   const items=[];
-  if(rows.some(x=>x.estado==='pendiente_email'))items.push({kind:'email',text:'Falta correo propio para continuar con su autorización como entrenador.'});
-  if(rows.some(x=>x.estado==='pendiente'))items.push({kind:'consent',text:'Autorización de entrenador pendiente de revisar.'});
-  if(rows.some(x=>x.estado==='aceptada')&&!p.playerEmail)items.push({kind:'email',text:'Este entrenador menor necesita un correo propio del jugador.'});
-  if(age!==null&&age>=16&&age<18&&!p.playerEmail)items.push({kind:'email',text:'A partir de los 16 años es obligatorio informar un correo propio del jugador.'});
-  if(age!==null&&age>=14&&age<18&&!p.childDocumentNumber)items.push({kind:'document',text:'A partir de los 14 años es obligatorio informar el DNI/NIE propio del jugador.'});
-  if(d18!==null&&d18>=0&&d18<=90)items.push({kind:'adult',text:d18===0?'Cumple 18 años hoy. Revisa el correo propio y la transición a gestión autónoma.':`Cumple 18 años en ${d18} días. Revisa que el correo propio sea correcto.`});
+  if(p.inscription?.estado==='devuelta_familia')items.push({kind:'club_correction',tab:'summary',text:'El club ha solicitado revisar o corregir los datos del jugador.',detail:p.inscription.observaciones||'Revisa la indicación del club.'});
+  if(!p.inscription&&canRenewRemoteInscription(p))items.push({kind:'renewal',tab:'summary',text:'Solicitar la renovación de inscripción de la temporada vigente.'});
+  if(rows.some(x=>x.estado==='pendiente_email'))items.push({kind:'email',tab:'data',text:'Falta correo propio para continuar con su autorización como entrenador.'});
+  if(rows.some(x=>x.estado==='pendiente'))items.push({kind:'consent',tab:'data',text:'Autorización de entrenador pendiente de revisar.'});
+  if(rows.some(x=>x.estado==='aceptada')&&!p.playerEmail)items.push({kind:'email',tab:'data',text:'Este entrenador menor necesita un correo propio del jugador.'});
+  if(age!==null&&age>=16&&age<18&&!p.playerEmail)items.push({kind:'email',tab:'data',text:'A partir de los 16 años es obligatorio informar un correo propio del jugador.'});
+  if(age!==null&&age>=14&&age<18&&!p.childDocumentNumber)items.push({kind:'document',tab:'data',text:'A partir de los 14 años es obligatorio informar el DNI/NIE propio del jugador.'});
+  if(d18!==null&&d18>=0&&d18<=90)items.push({kind:'adult',tab:'data',text:d18===0?'Cumple 18 años hoy. Revisa el correo propio y la transición a gestión autónoma.':`Cumple 18 años en ${d18} días. Revisa que el correo propio sea correcto.`});
+  if(p.inscription&&p.inscription.estado!=='cancelada'){
+    (p.requirements||[]).forEach(req=>{
+      if(!['rechazado','nueva_version_solicitada'].includes(req.estado))return;
+      const newer=req.estado==='nueva_version_solicitada';
+      items.push({kind:'fed_requirement',tab:'docs',requirementId:req.id,
+        text:`${req.nombre||'Requisito federativo'}: ${newer?'nueva versión solicitada':'rechazado por el club'}.`,
+        detail:newer?req.motivo_nueva_version||'Aporta una nueva versión.':req.motivo_rechazo||'Revisa y vuelve a aportar o comunicar el requisito.'});
+    });
+  }
   return items;
 }
 function renderFamilyActionBanner(){
   const box=$('#familyActionBanner');if(!box)return;
-  if(currentRole!=='family'){box.classList.add('hidden');box.innerHTML='';return}
-  const entries=remoteFamilyPlayers.flatMap(p=>{const seen=new Set();return familyAttentionFor(p).filter(x=>{const k=x.kind; if(seen.has(k))return false;seen.add(k);return true}).map(x=>({...x,player:p}))});
+  if(!['family','player'].includes(currentRole)){box.classList.add('hidden');box.innerHTML='';return}
+  const entries=remoteFamilyPlayers.flatMap(p=>{
+    const seen=new Set();
+    return familyAttentionFor(p).filter(x=>{
+      // Coalesce duplicate prompts for the same basic field, but never merge
+      // separate returned federation requirements or a club correction.
+      const k=x.kind==='fed_requirement'?`${x.kind}:${x.requirementId}`:x.kind;
+      if(seen.has(k))return false;seen.add(k);return true;
+    }).map(x=>({...x,player:p}));
+  });
   if(!entries.length){box.classList.add('hidden');box.innerHTML='';return}
   box.classList.remove('hidden');
-  box.innerHTML=`<div class="family-action-head"><div><strong>⚠ ${entries.length} ${entries.length===1?'acción pendiente':'acciones pendientes'}</strong><span>Hay información que requiere tu atención.</span></div></div><div class="family-action-list">${entries.map((e,i)=>`<button type="button" class="family-action-item" data-player="${esc(e.player.id)}"><span><strong>${esc(e.player.name)}</strong><small>${esc(e.text)}</small></span><b>Revisar →</b></button>`).join('')}</div>`;
-  box.querySelectorAll('.family-action-item').forEach(b=>b.onclick=()=>focusFamilyPlayerData(b.dataset.player));
+  box.innerHTML=`<div class="family-action-head"><div><strong>⚠ ${entries.length} ${entries.length===1?'acción pendiente':'acciones pendientes'}</strong><span>Revisa las solicitudes del club y los datos que necesitan tu intervención.</span></div></div><div class="family-action-list">${entries.map(e=>`<button type="button" class="family-action-item" data-player="${esc(e.player.id)}" data-tab="${esc(e.tab||'data')}" data-requirement="${esc(e.requirementId||'')}"><span><strong>${esc(e.player.name)}</strong><small>${esc(e.text)}</small>${e.detail?`<small class="family-action-reason">${esc(e.detail)}</small>`:''}</span><b>Revisar →</b></button>`).join('')}</div>`;
+  box.querySelectorAll('.family-action-item').forEach(b=>b.onclick=()=>focusFamilyPlayerData(b.dataset.player,b.dataset.tab,b.dataset.requirement));
 }
-function focusFamilyPlayerData(playerId){
+async function focusFamilyPlayerData(playerId,tabKey='data',requirementId=''){
   const contextKey=ensureFamilySelectedPlayerContext();
   if(playerId&&playerId!==familySelectedPlayerId){familySelectedPlayerId=playerId;sessionStorage.setItem(contextKey,playerId);paintRemoteFamily()}
   const card=document.querySelector(`.player-card[data-family-player="${CSS.escape(playerId)}"]`);if(!card)return;
-  const tab=card.querySelector('[data-family-card-tab="data"]');if(tab)tab.click();card.scrollIntoView({behavior:'smooth',block:'center'});
+  const tab=card.querySelector(`[data-family-card-tab="${CSS.escape(tabKey)}"]`);
+  if(tab)tab.click();
+  card.scrollIntoView({behavior:'smooth',block:'center'});
+  if(tabKey==='docs'&&requirementId){
+    // Open the existing private document manager at the exact rejected item.
+    // The click does not upload, declare or alter any requirement.
+    await openDocumentManager(playerId);
+    const target=$('#documentModal')?.querySelector(`[data-document-requirement="${CSS.escape(requirementId)}"]`);
+    if(target){target.classList.add('family-requirement-target');target.focus({preventScroll:true});target.scrollIntoView({block:'center'});}
+  }else if(!tab){
+    // An unregistered-season card has no tabs; point to the existing CTA,
+    // without initiating renewal or any write from a navigation click.
+    card.querySelector('.renew-remote-inscription')?.focus({preventScroll:true});
+  }
 }
 // FCH-3E/I4: an existing identity can request a NEW seasonal inscription.
 // This CTA never creates a new persona, jugador or representation.
@@ -1261,7 +1296,7 @@ function familyPlayerTabbedCard(p){
   const i=p.inscription;if(!i)return remoteFamilyRenewalCard(p);
   const [cls,badge]=remoteStateMeta(i.estado),fed=remotePlayerStateLabel(p,i.estado),returned=i.estado==='devuelta_familia';
   const docs=federationDocsProgress(p),m=remoteMedicalEvaluation(p),econ=economicState(p),attention=familyAttentionFor(p);
-  const dataAlert=returned||attention.length>0;
+  const dataAlert=returned||attention.some(a=>a.tab==='data');
   const docsAlert=(p.requirements||[]).some(r=>['pendiente','aportado','declarado_realizado','rechazado','nueva_version_solicitada'].includes(r.estado)),medicalBlock=!m.apto,medicalWarn=m.key==='soon',insBlock=returned||!econ.ok,insWarn=!returned&&econ.ok&&!!econ.warning;
   return `<article class="player-card ${returned?'needs-action':''}" data-family-player="${esc(p.id)}"><div class="row"><div><h3>${esc(p.name)}</h3><div class="meta">${esc(p.categoryName)} · ${esc(dbActiveSeason()?.name||'')}</div></div><span class="status ${cls}">${esc(badge)}</span></div><div class="meta representation-line">${currentRole==='player'?'Autorrepresentación':'Tutor activo: '+esc(currentUser.name)}</div>
   <nav class="family-card-tabs" aria-label="Secciones de ${esc(p.name)}"><button class="family-card-tab active" type="button" data-family-card-tab="summary">Resumen</button><button class="family-card-tab" type="button" data-family-card-tab="data">Datos${dataAlert?' <span class="family-tab-alert">!</span>':''}</button><button class="family-card-tab" type="button" data-family-card-tab="docs">Documentos${docsAlert?' <span class="family-tab-alert">!</span>':''}</button><button class="family-card-tab" type="button" data-family-card-tab="medical">RRMM${medicalBlock?' <span class="family-tab-alert">!</span>':medicalWarn?' <span class="family-tab-alert amber">!</span>':''}</button><button class="family-card-tab" type="button" data-family-card-tab="inscription">Inscripción${insBlock?' <span class="family-tab-alert">!</span>':insWarn?' <span class="family-tab-alert amber">!</span>':''}</button></nav>
@@ -1477,7 +1512,8 @@ function readinessProgressHtml(player){const r=remoteFederationReadiness(player)
 function federationProgressHtml(player,compact=false){const p=federationDocsProgress(player);return `<div class="docs-progress ${compact?'compact':''}"><div class="docs-progress-head"><strong>Documentación RFFM · ${p.pct}%</strong><span>${p.valid} de ${p.total} requisitos validados</span></div><div class="docs-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}"><span style="width:${p.pct}%"></span></div></div>`}
 function renderFamilyDocumentsSummary(){
   const box=$('#familyDocumentsList');if(!box)return;
-  box.innerHTML=remoteFamilyPlayers.length?remoteFamilyPlayers.map(p=>{const pr=federationDocsProgress(p);return `<article class="player-card"><div class="row"><div><h3>${esc(p.name)}</h3><div class="meta">${esc(p.categoryName)} · ${pr.valid}/${pr.total} requisitos validados</div></div><span class="status ${federationDocsComplete(p)?'complete':'pending'}">${federationDocsComplete(p)?'✓ Completa':pr.pct+'%'}</span></div>${federationProgressHtml(p,true)}<button type="button" class="secondary small manage-docs-summary" data-id="${esc(p.id)}" aria-disabled="false" onclick="openDocumentManager(this.dataset.id)">Abrir documentación</button></article>`}).join(''):'<div class="empty-card">No hay jugadores con inscripción activa.</div>';
+  const enrolled=remoteFamilyPlayers.filter(p=>!!p.inscription);
+  box.innerHTML=enrolled.length?enrolled.map(p=>{const pr=federationDocsProgress(p),corrections=familyAttentionFor(p).filter(a=>a.kind==='fed_requirement');return `<article class="player-card"><div class="row"><div><h3>${esc(p.name)}</h3><div class="meta">${esc(p.categoryName)} · ${pr.valid}/${pr.total} requisitos validados</div></div><span class="status ${federationDocsComplete(p)?'complete':'pending'}">${federationDocsComplete(p)?'✓ Completa':pr.pct+'%'}</span></div>${federationProgressHtml(p,true)}${corrections.length?`<p class="family-document-corrections" role="status">⚠ ${corrections.length} ${corrections.length===1?'requisito requiere':'requisitos requieren'} subsanación.</p>`:''}<button type="button" class="secondary small manage-docs-summary" data-id="${esc(p.id)}" aria-disabled="false" onclick="openDocumentManager(this.dataset.id)">Abrir documentación</button></article>`}).join(''):'<div class="empty-card">No hay jugadores con inscripción activa en esta temporada.</div>';
 }
 
 function federationUploadForm(player,req,labelText){
@@ -1516,7 +1552,7 @@ function documentRequirementHtml(player,req,mode='family'){
   const fileLine=doc?`<div class="meta doc-file-name">${esc(doc.nombre_original)}${doc.subtipo?' · '+esc(identitySubtypeLabel(doc.subtipo)):''}</div>`:'';
   const reason=rejected&&req.motivo_rechazo?`<div class="family-alert document-rejection"><strong>${req.requiere_archivo?'Documento rechazado':'No verificado por el club'}</strong><p>${esc(req.motivo_rechazo)}</p></div>`:'';
   const newReason=newVersion&&req.motivo_nueva_version?`<div class="family-alert"><strong>Nueva versión solicitada por el club</strong><p>${esc(req.motivo_nueva_version)}</p></div>`:'';
-  return `<div class="federation-requirement"><div class="row"><div><strong>${esc(req.nombre)}</strong>${fileLine}</div><span class="status ${cls}">${esc(label)}</span></div>${reason}${newReason}${action}</div>`;
+  return `<div class="federation-requirement" data-document-requirement="${esc(req.id)}" tabindex="-1"><div class="row"><div><strong>${esc(req.nombre)}</strong>${fileLine}</div><span class="status ${cls}">${esc(label)}</span></div>${reason}${newReason}${action}</div>`;
 }
 function renderDocumentManagerPlayer(p){
   const modal=$('#documentModal'),name=$('#documentPlayerName'),meta=$('#documentPlayerMeta'),list=$('#documentRequirementsList');
@@ -2466,12 +2502,12 @@ function remotePlayerIdentityParts(player){
 async function openSelfPlayerEdit(id){
   const p=remoteFamilyPlayers.find(x=>x.id===id);if(!p||currentRole!=='player')return;
   const correctionMode=p.inscription?.estado==='devuelta_familia';
-  const parts=remotePlayerIdentityParts(p),dlg=document.createElement('dialog');dlg.className='account-access-modal';
+  const parts=remotePlayerIdentityParts(p),dlg=document.createElement('dialog');
   const correctionHtml=correctionMode?`<div class="family-alert correction-context"><strong>Correcciones solicitadas por el club</strong><p>${esc(p.inscription?.observaciones||'Revisa los datos de tu ficha y confirma que son correctos.')}</p></div>`:'';
-  dlg.innerHTML=`<form class="admin-detail self-player-form"><div class="modal-head"><div><span class="eyebrow dark">${correctionMode?'Revisión de ficha':'Mi ficha'}</span><h2>${correctionMode?'Revisar y responder al club':'Modificar mis datos'}</h2><div class="meta">${correctionMode?'Revisa la indicación del club. Puedes confirmar los datos aunque no necesites modificar ningún campo.':'Los cambios sensibles vuelven a dejar la ficha pendiente de revisión por el club. El correo se cambia desde Perfil.'}</div></div><button type="button" class="icon-button close-self">✕</button></div>${correctionHtml}<div class="form-grid"><label>Nombre<input name="name" required value="${esc(parts.firstName)}"></label><label>Primer apellido<input name="surname1" required value="${esc(parts.surname1)}"></label><label>Segundo apellido<input name="surname2" value="${esc(parts.surname2)}"></label><label>Fecha de nacimiento<input name="birth" type="date" required value="${esc(p.birth||'')}"></label><label>Teléfono<input name="phone" type="tel" value="${esc(p.playerPhone||'')}"></label><label>Correo electrónico<input value="${esc(p.playerEmail||'')}" readonly class="readonly-field"><small>Se modifica desde Perfil.</small></label><label>Tipo de documento<select name="docType"><option value="dni">DNI</option><option value="nie">NIE</option></select></label><label>Número de documento<input name="docNumber" required value="${esc(p.childDocumentNumber||'')}"></label></div><div class="modal-actions"><button type="button" class="secondary close-self">Cancelar</button><button type="submit" class="primary">${correctionMode?'✓ Guardar y enviar al club para revisión':'Guardar cambios'}</button></div></form>`;
-  document.body.appendChild(dlg);dlg.querySelector('[name="docType"]').value=['dni','nie'].includes(p.childDocumentType)?p.childDocumentType:'dni';dlg.querySelectorAll('.close-self').forEach(x=>x.onclick=()=>dlg.close());
-  dlg.querySelector('form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),docType=String(fd.get('docType')||''),docNumber=normDni(fd.get('docNumber')||''),name=String(fd.get('name')||'').trim(),surname1=String(fd.get('surname1')||'').trim(),surname2=String(fd.get('surname2')||'').trim(),birth=String(fd.get('birth')||''),phone=String(fd.get('phone')||'').trim();const de=validateSpanishIdentity(docType,docNumber,{required:true});if(de){showAppMessage(de);return}const oldParts=remotePlayerIdentityParts(p),sensitiveChanged=name!==oldParts.firstName||surname1!==oldParts.surname1||surname2!==oldParts.surname2||birth!==String(p.birth||'')||docType!==String(p.childDocumentType||'').toLowerCase()||docNumber!==normDni(p.childDocumentNumber||'');const contactChanged=phone!==String(p.playerPhone||'').trim(),anyChanged=sensitiveChanged||contactChanged;if(!correctionMode&&!anyChanged){showAppMessage('No hay cambios que guardar.');return}const submit=e.currentTarget.querySelector('[type="submit"]');const originalText=submit.textContent;submit.disabled=true;submit.textContent=correctionMode?'Enviando al club…':'Guardando…';try{const rpc=correctionMode?'responder_correcciones_jugador':'actualizar_jugador_autorrepresentado';const {error}=await sb.rpc(rpc,{p_nombre:name,p_primer_apellido:surname1,p_segundo_apellido:surname2||null,p_fecha_nacimiento:birth,p_telefono:phone||null,p_tipo_documento:docType,p_numero_documento:docNumber});if(error)throw error;dlg.close();dlg.remove();await renderRemoteFamily();showAppMessage(correctionMode?'Correcciones enviadas al club para revisión.':sensitiveChanged?'Datos identificativos actualizados. La ficha queda pendiente de revisión por el club.':'Datos de contacto actualizados.')}catch(err){showAppMessage(`No se han podido guardar los cambios: ${err.message||err}`)}finally{submit.disabled=false;submit.textContent=originalText}};
-  dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();
+  ModalUI.mount(dlg,{size:'default',eyebrow:correctionMode?'Revisión de ficha':'Mi ficha',title:correctionMode?'Revisar y responder al club':'Modificar mis datos',subtitle:correctionMode?'Revisa la indicación del club. Puedes confirmar los datos aunque no necesites modificar ningún campo.':'Los cambios sensibles vuelven a dejar la ficha pendiente de revisión por el club. El correo se cambia desde Perfil.',body:`<form class="admin-detail self-player-form">${correctionHtml}<div class="form-grid app-form-grid"><label>Nombre<input name="name" required value="${esc(parts.firstName)}"></label><label>Primer apellido<input name="surname1" required value="${esc(parts.surname1)}"></label><label>Segundo apellido<input name="surname2" value="${esc(parts.surname2)}"></label><label>Fecha de nacimiento<input name="birth" type="date" required value="${esc(p.birth||'')}"></label><label>Teléfono<input name="phone" type="tel" value="${esc(p.playerPhone||'')}"></label><label>Correo electrónico<input value="${esc(p.playerEmail||'')}" readonly class="readonly-field"><small>Se modifica desde Perfil.</small></label><label>Tipo de documento<select name="docType"><option value="dni">DNI</option><option value="nie">NIE</option></select></label><label>Número de documento<input name="docNumber" required value="${esc(p.childDocumentNumber||'')}"></label></div><div class="modal-actions app-modal__actions"><button type="button" class="secondary close-self">Cancelar</button><button type="submit" class="primary">${correctionMode?'✓ Guardar y enviar al club para revisión':'Guardar cambios'}</button></div></form>`});
+  document.body.appendChild(dlg);dlg.querySelector('[name="docType"]').value=['dni','nie'].includes(p.childDocumentType)?p.childDocumentType:'dni';dlg.querySelectorAll('.close-self').forEach(x=>x.onclick=()=>ModalUI.close(dlg));
+  dlg.querySelector('form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),docType=String(fd.get('docType')||''),docNumber=normDni(fd.get('docNumber')||''),name=String(fd.get('name')||'').trim(),surname1=String(fd.get('surname1')||'').trim(),surname2=String(fd.get('surname2')||'').trim(),birth=String(fd.get('birth')||''),phone=String(fd.get('phone')||'').trim();const de=validateSpanishIdentity(docType,docNumber,{required:true});if(de){showAppMessage(de);return}const oldParts=remotePlayerIdentityParts(p),sensitiveChanged=name!==oldParts.firstName||surname1!==oldParts.surname1||surname2!==oldParts.surname2||birth!==String(p.birth||'')||docType!==String(p.childDocumentType||'').toLowerCase()||docNumber!==normDni(p.childDocumentNumber||'');const contactChanged=phone!==String(p.playerPhone||'').trim(),anyChanged=sensitiveChanged||contactChanged;if(!correctionMode&&!anyChanged){showAppMessage('No hay cambios que guardar.');return}const submit=e.currentTarget.querySelector('[type="submit"]');const originalText=submit.textContent;submit.disabled=true;submit.textContent=correctionMode?'Enviando al club…':'Guardando…';try{const rpc=correctionMode?'responder_correcciones_jugador':'actualizar_jugador_autorrepresentado';const {error}=await sb.rpc(rpc,{p_nombre:name,p_primer_apellido:surname1,p_segundo_apellido:surname2||null,p_fecha_nacimiento:birth,p_telefono:phone||null,p_tipo_documento:docType,p_numero_documento:docNumber});if(error)throw error;ModalUI.close(dlg);await renderRemoteFamily();showAppMessage(correctionMode?'Correcciones enviadas al club para revisión.':sensitiveChanged?'Datos identificativos actualizados. La ficha queda pendiente de revisión por el club.':'Datos de contacto actualizados.')}catch(err){showAppMessage(`No se han podido guardar los cambios: ${err.message||err}`)}finally{submit.disabled=false;submit.textContent=originalText}};
+  dlg.addEventListener('close',()=>dlg.remove(),{once:true});ModalUI.open(dlg);
 }
 async function openRemoteFamilyEdit(id){
   const p=remoteFamilyPlayers.find(x=>x.id===id);if(!p||currentRole!=='family')return;

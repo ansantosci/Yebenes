@@ -1729,3 +1729,11 @@ button.ghost.small:hover{background:#f0f7fb}
 .roster-eligibility-signal [aria-hidden]{font-size:1rem;font-weight:900}
 .roster-eligibility-result{border-radius:8px}
 @media(max-width:680px){.roster-eligibility{gap:4px}.roster-eligibility-signal,.roster-eligibility-result{font-size:.67rem;padding:4px 6px;white-space:normal}}
+
+/* FCH-3E/I7: actionable family correction navigation, within existing surfaces. */
+.family-action-item:focus-visible{outline:3px solid #0d78af;outline-offset:2px}
+.family-action-item .family-action-reason{font-style:italic;overflow-wrap:anywhere}
+.family-document-corrections{font-size:.84rem;color:#765015;margin:4px 0 12px}
+#documentModal .federation-requirement.family-requirement-target{border:2px solid #0d78af;outline:2px solid rgba(13,120,175,.22);outline-offset:2px}
+.self-player-form .app-modal__actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+@media(max-width:720px){.self-player-form .app-modal__actions{display:grid;grid-template-columns:1fr}.self-player-form .app-modal__actions button{width:100%}}
