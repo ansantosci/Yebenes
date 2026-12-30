@@ -86,7 +86,7 @@ test('FCH4-I4-07: explicit user navigation scrolls and focuses the selected view
  assert.match(hint.textContent,/Vista de trabajo/);
 });
 test('FCH4-I4-08: session identity change resets board and selected task',()=>{
- assert.match(app,/fch4FocusedTaskKey=null;fch4VisibleTasks=\[\];setFch4ViewMode\('control'\)/);
+ assert.match(app,/fch4FocusedTaskKey=null;fch4VisibleTasks=\[\];fch4ContextTasksByScope=new Map\(\);setFch4ViewMode\('control'\)/);
  assert.match(app,/resetSensitiveContextForIdentityChange/);
 });
 test('FCH4-I4-09: local non-Supabase view still offers its original prototype list',()=>{
@@ -102,7 +102,7 @@ test('FCH4-I4-10: mobile and tablet preserve readable visual representations',()
 test('FCH4-I4-11: hidden view content and native controls avoid duplicate visible tables',()=>{
  assert.match(css,/#fch4ControlBoard\[hidden\],#fch4AdvancedArea\[hidden\]\{display:none!important\}/);
  assert.match(clubMarkup,/id="fch4ModeHint"[^>]+aria-live="polite"/);
- assert.match(app,/aria-label="Detalle de la actuación" aria-live="polite"/);
+ assert.match(app,/aria-label="Pendientes de la ficha" aria-live="polite"/);
  assert.match(app,/window\.matchMedia\?\.\('\(max-width:900px\)'\)/);
 });
 test('FCH4-I4-12: originals remain scoped to Club; no new backend or expanded coach access',()=>{
@@ -116,9 +116,9 @@ test('FCH4-I4-13: advanced-only payment and medical filters are hidden in the bo
  assert.match(css,/#clubView\[data-fch4-mode="control"\] \.fichas-filters>#clubMedicalFilter/);
  assert.match(app,/root\.dataset\.fch4Mode=mode/);
 });
-test('FCH4-I4-14: application and cache all move together to version 96.6.96',()=>{
- assert.equal(version.version,'96.6.96');
- assert.match(app,/APP_VERSION='96\.6\.96'/);
- for(const asset of ['app.js','styles.css'])assert.ok(html.includes(asset+'?v=96.6.96'));
- assert.match(sw,/los-yebenes-v96\.6\.96/);
+test('FCH4-I4-14: application and cache all move together to version 96.6.97',()=>{
+ assert.equal(version.version,'96.6.97');
+ assert.match(app,/APP_VERSION='96\.6\.97'/);
+ for(const asset of ['app.js','styles.css'])assert.ok(html.includes(asset+'?v=96.6.97'));
+ assert.match(sw,/los-yebenes-v96\.6\.97/);
 });

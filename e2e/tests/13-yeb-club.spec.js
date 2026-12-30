@@ -413,3 +413,40 @@ test.describe('FCH-4: asignaciones iniciales por categoría',()=>{
   await expect(section.locator('.ops-assignment-count')).toBeVisible();
  });
 });
+
+// FCH-4/I6: one fiche, multiple concrete actions and honest distinct counts.
+// All flows are read-only; the existing validation/federation RPCs are untouched.
+test.describe('FCH-4: fichas afectadas y siguiente paso claro',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-40 @auth @readonly: ficha agrupa pendientes y dirige a validacion real',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});
+  const family=board.locator('[data-ops-owner="waiting_any_family"]');
+  await expect(family.locator('.ops-kpi__tasks')).toBeVisible();
+  await expect(family).toHaveAttribute('aria-label',/fichas afectadas.*actuaciones/);
+  const review=board.locator('.ops-task[data-ops-task]').filter({hasText:'Revisar datos iniciales'}).first();
+  await expect(review).toBeVisible();await review.click();
+  await expect(board.locator('.ops-fiche-summary')).toContainText('Pendientes de esta ficha');
+  const action=board.locator('.ops-fiche-action').filter({hasText:'Revisar datos iniciales'}).first();
+  await expect(action).toContainText('Validar datos personales');
+  await action.locator('[data-ops-open-task]').click();
+  const modal=page.locator('#adminPlayerModal');await expect(modal).toBeVisible();
+  await expect(modal.locator('[data-player-panel="summary"]')).toBeVisible();
+  await expect(modal.locator('#playerWorkflowSection')).toHaveClass(/ops-target-requirement/);
+  await expect(modal.locator('#advanceStatus')).toBeVisible();
+ });
+ test('YEB-FCH-41 @auth @readonly: movil muestra fichas y pendientes sin desbordamiento',async({page},t)=>{
+  t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
+  await club(page);
+  const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-kpi__tasks').first()).toBeVisible();
+  await expect(board.locator('.ops-task-list')).toBeVisible();
+  const row=board.locator('[data-ops-task]').first();if(await row.count()){
+    await row.click();await expect(board.locator('.ops-fiche-summary')).toBeVisible();
+  }
+  const width=page.viewportSize().width;
+  const rect=await board.locator('.ops-task-workbench').boundingBox();
+  expect(rect).not.toBeNull();expect(rect.x).toBeGreaterThanOrEqual(-1);
+  expect(rect.x+rect.width).toBeLessThanOrEqual(width+1);
+ });
+});

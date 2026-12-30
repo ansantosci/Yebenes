@@ -112,8 +112,8 @@ test('FCH4-I5-14: category queue fits in responsive board and is not coach-facin
  assert.match(index,/id="fch4ControlBoard"/);
 });
 test('FCH4-I5-15: app assets and cache version remain synchronized',()=>{
- assert.match(app,/APP_VERSION='96\.6\.96'/);
- assert.match(index,/styles\.css\?v=96\.6\.96/);
- assert.match(index,/app\.js\?v=96\.6\.96/);
- assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.96/);
+ assert.match(app,/APP_VERSION='96\.6\.97'/);
+ assert.match(index,/styles\.css\?v=96\.6\.97/);
+ assert.match(index,/app\.js\?v=96\.6\.97/);
+ assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.97/);
 });

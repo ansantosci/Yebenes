@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.96';
+const APP_VERSION='96.6.97';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2127,7 +2127,7 @@ function fichasOperationalTasks(v,{historical=false}={}){
   const missingRep=minor&&!v.representation;
   if(missingRep)add('missing_representation','admin','blocked','Revisar representación legal','data');
   if(state==='pendiente_revision_inicial'){
-    add('review_data','club','actionable','Revisar datos iniciales','data');
+    add('review_data','club','actionable','Revisar datos iniciales','summary');
   }else if(state==='devuelta_familia'){
     add('correct_data',missingRep?'admin':'familia',missingRep?'blocked':'waiting',
       'Subsanar correcciones solicitadas','data');
@@ -2187,44 +2187,103 @@ function fichasOperationalTasks(v,{historical=false}={}){
   }
   return tasks;
 }
+// FCH-4/I6: group repeated actions into distinct inscriptions for a usable
+// workbench. A team-wide incident is deliberately its own group.
+function opsWorkGroups(items){
+  const groups=new Map();
+  for(const item of items||[]){
+    const groupId=item.groupKey?'shared:'+item.groupKey:'inscription:'+item.scopeKey;
+    if(!groups.has(groupId))groups.set(groupId,{key:groupId,items:[]});
+    groups.get(groupId).items.push(item);
+  }
+  return [...groups.values()];
+}
+function fichasTaskInstruction(task){
+  const requirement=task.requirementName?' ('+task.requirementName+')':'';
+  switch(task.type){
+    case 'review_data':return 'Comprueba los datos identificativos y la representaci\u00f3n. En Resumen > Tramitaci\u00f3n, pulsa el bot\u00f3n Validar datos personales o solicita correcciones a la familia.';
+    case 'review_docs':return 'Comprueba el requisito'+requirement+' y valida, rechaza o solicita otra versi\u00f3n desde Documentaci\u00f3n.';
+    case 'assign_team':return 'Selecciona un equipo activo de la misma categor\u00eda y guarda la asignaci\u00f3n en Datos y asignaci\u00f3n.';
+    case 'ready_to_process':return 'El expediente est\u00e1 preparado: abre Resumen > Tramitaci\u00f3n y registra la ficha federativa como tramitada.';
+    case 'configure_economy':return 'Configura el importe del equipo una sola vez. Esta incidencia puede afectar a varias fichas.';
+    case 'automatic_progression':return 'Revisa en Resumen el avance autom\u00e1tico; no fuerces manualmente el estado.';
+    case 'readiness_inconsistent':return 'Revisa los requisitos en Resumen para identificar por qu\u00e9 el expediente no est\u00e1 realmente preparado.';
+    case 'missing_representation':return 'No avances el expediente hasta regularizar la representaci\u00f3n legal con Administraci\u00f3n.';
+    case 'unknown_requirement':return 'Comprueba el estado del requisito'+requirement+' antes de continuar.';
+    case 'correct_data':return 'La familia o el jugador debe responder a las correcciones solicitadas. El Club no puede sustituir esa aportaci\u00f3n.';
+    case 'correct_requirement':return 'Esperando una nueva versi\u00f3n del requisito'+requirement+' por la familia o el jugador.';
+    case 'provide_requirement':return 'Esperando que la familia o el jugador aporte el requisito'+requirement+'.';
+    case 'regularize_payment':return 'Esperando regularizaci\u00f3n econ\u00f3mica; no registres un pago que el Club no haya verificado.';
+    default:return task.status==='waiting'?'Esperando actuaci\u00f3n de la familia o jugador.':
+      task.status==='blocked'?'Requiere revisar el bloqueo antes de continuar.':'Abre la secci\u00f3n indicada y comprueba la actuaci\u00f3n pendiente.';
+  }
+}
 // FCH-4/I2: shared presentational primitives. The domain adapter below owns
 // state, authorization scope and task derivation; these renderers accept only
 // precomputed counts and labels. Economy/Equipment can supply other adapters.
 const ControlBoardUI={
-  metric({id,label,count,description,selected=false,tone='neutral'}){
-    return `<button type="button" class="ops-kpi ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-owner="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} actuaciones"><span class="ops-kpi__number">${count}</span><strong>${esc(label)}</strong><small>${esc(description)}</small></button>`;
+  metric({id,label,count,taskCount=null,description,selected=false,tone='neutral'}){
+    const meaning=taskCount===null?'':`<span class="ops-kpi__tasks">${taskCount} ${taskCount===1?'actuaci\u00f3n':'actuaciones'}</span>`;
+    return `<button type="button" class="ops-kpi ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-owner="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} fichas afectadas${taskCount===null?'':', '+taskCount+' actuaciones'}"><span class="ops-kpi__number">${count}</span><strong>${esc(label)}</strong><small>${esc(description)}</small>${meaning}</button>`;
   },
   stage({id,label,count,selected=false,tone='neutral'}){
     return `<button type="button" class="ops-stage ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-stage="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} expedientes"><span class="ops-stage__number">${count}</span><span class="ops-stage__label">${esc(label)}</span></button>`;
   },
   // Generic worklist renderer. The domain adapter supplies labels, grouping,
   // owner, destination and availability; this component never computes rights.
-  worklist(items,focusedKey,{canInspect=false}={}){
-    const selected=items.find(item=>item.key===focusedKey)||items[0]||null;
-    const list=items.length?items.map(item=>{
-      const active=selected?.key===item.key,actor=item.actor==='club'?'Club':item.actor==='familia'?'Familia':'Revisión';
-      return `<button type="button" class="ops-task${active?' is-selected':''}" data-ops-task="${esc(item.key)}" aria-pressed="${active}">
-        <span class="ops-task__top"><strong>${esc(item.subject)}</strong><span class="ops-task__owner">${esc(actor)}</span></span>
-        <span class="ops-task__title">${esc(item.title)}</span><span class="ops-task__meta">${esc(item.teamName)} · ${esc(item.stageLabel)}</span>
-        ${item.requirementName?`<span class="ops-task__meta">Requisito: ${esc(item.requirementName)}</span>`:''}
-        ${item.groupCount>1?`<span class="ops-task__meta">Incidencia común · ${item.groupCount} expedientes</span>`:''}
+  worklist(items,focusedKey,{canInspect=false,contextByScope=null}={}){
+    const groups=opsWorkGroups(items);
+    const current=groups.find(group=>group.items.some(item=>item.key===focusedKey))||groups[0]||null;
+    const selected=current?.items.find(item=>item.key===focusedKey)||current?.items[0]||null;
+    const list=groups.length?groups.map(group=>{
+      const head=group.items[0],active=group===current;
+      const counts={club:group.items.filter(t=>t.actor==='club'&&t.status==='actionable').length,
+        familia:group.items.filter(t=>t.actor==='familia'&&t.status==='waiting').length,
+        blocked:group.items.filter(t=>t.status==='blocked').length};
+      const label=head.groupKey?'Incidencia com\u00fan de equipo':'Ficha con pendientes';
+      return `<button type="button" class="ops-task${active?' is-selected':''}" data-ops-task="${esc(head.key)}" aria-pressed="${active}">
+        <span class="ops-task__top"><strong>${esc(head.subject)}</strong><span class="ops-task__owner">${esc(label)}</span></span>
+        <span class="ops-task__title">${esc(head.title)}${group.items.length>1?' y '+(group.items.length-1)+' m\u00e1s':''}</span>
+        <span class="ops-task__meta">${esc(head.teamName)} \u00b7 ${esc(head.stageLabel)}</span>
+        <span class="ops-task__counts">${group.items.length} ${group.items.length===1?'actuaci\u00f3n':'actuaciones'} en esta vista${counts.club?' \u00b7 '+counts.club+' Club':''}${counts.familia?' \u00b7 '+counts.familia+' familia':''}${counts.blocked?' \u00b7 '+counts.blocked+' bloqueos':''}</span>
+        ${head.groupCount>1?`<span class="ops-task__meta">Afecta a ${head.groupCount} fichas del equipo</span>`:''}
       </button>`;
-    }).join(''):'<p class="ops-empty">No hay actuaciones con los filtros seleccionados.</p>';
-    const allowed=canInspect&&selected?.available!==false;
-    const detail=selected?`<div class="ops-task-detail__identity"><strong>${esc(selected.subject)}</strong><small>${esc(selected.teamName)} · ${esc(selected.categoryName)}</small></div>
-      <h4>${esc(selected.title)}</h4><p class="ops-task-detail__reason">${esc(selected.requirementName?'Requisito: '+selected.requirementName:selected.reason)}</p>
-      <dl><div><dt>Responsable</dt><dd>${esc(selected.actor==='club'?'Club':selected.actor==='familia'?'Familia / jugador':'Administración')}</dd></div>
-        <div><dt>Situación</dt><dd>${esc(selected.status==='actionable'?'Acción disponible':selected.status==='waiting'?'Esperando aportación':'Bloqueada')}</dd></div>
-        <div><dt>Destino</dt><dd>${esc(selected.destinationLabel)}</dd></div></dl>
-      <div class="ops-task-detail__actions"><button type="button" data-ops-open-task="${esc(selected.key)}" ${allowed?'':'disabled'}>${esc(selected.type==='configure_economy'?'Abrir configuración económica':'Abrir expediente en '+selected.destinationLabel)}</button></div>
-      <p class="ops-task-detail__hint">${allowed?'El expediente se abre en el componente existente. Las operaciones mantienen sus confirmaciones y permisos.':'No tienes permisos para abrir este expediente desde el perfil actual.'}</p>`:
-      '<p class="ops-empty">Selecciona un equipo, etapa o responsabilidad con actuaciones para ver el detalle.</p>';
-    const pos=selected?items.findIndex(item=>item.key===selected.key):-1;
-    return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">5. Mesa de resolución</h3><span>${items.length} actuaciones · ordenadas por tipo y jugador, sin antigüedades inventadas</span></div></div>
-      <div class="ops-task-workbench"><div class="ops-task-list" role="group" aria-label="Actuaciones de la selección">${list}</div>
-      <aside class="ops-task-detail" aria-label="Detalle de la actuación" aria-live="polite" aria-atomic="true"><div class="ops-task-detail__nav"><strong>Panel de actuación</strong><span>
-      <button type="button" data-ops-task-step="-1" aria-label="Actuación anterior" ${pos<=0?'disabled':''}>←</button>
-      <button type="button" data-ops-task-step="1" aria-label="Actuación siguiente" ${pos<0||pos===items.length-1?'disabled':''}>→</button></span></div>${detail}</aside></div></section>`;
+    }).join(''):'<p class="ops-empty">No hay fichas con actuaciones para los filtros seleccionados.</p>';
+    const all=selected?(selected.groupKey?current.items:(contextByScope?.get(selected.scopeKey)||current.items)):[];
+    const pending=[...all].sort((a,b)=>{
+      const rank=t=>t.status==='actionable'?0:t.status==='blocked'?1:2;
+      return rank(a)-rank(b)||a.key.localeCompare(b.key);
+    });
+    const clubPending=pending.filter(t=>t.actor==='club'&&t.status==='actionable').length;
+    const waiting=pending.filter(t=>t.actor==='familia'&&t.status==='waiting').length;
+    const blocked=pending.filter(t=>t.status==='blocked').length;
+    const actions=pending.map(item=>{
+      const actionable=item.status==='actionable'&&item.actor==='club';
+      const canOpen=canInspect&&item.available!==false&&item.status!=='waiting';
+      const owner=item.actor==='club'?'Club':item.actor==='familia'?'Familia / jugador':'Administraci\u00f3n';
+      const status=item.status==='actionable'?'Por realizar':item.status==='waiting'?'Esperando aportaci\u00f3n':'Requiere revisi\u00f3n';
+      const instruction=fichasTaskInstruction(item);
+      const buttonText=item.type==='configure_economy'?'Abrir configuraci\u00f3n':
+        item.status==='blocked'?'Revisar bloqueo':actionable?'Ir a resolver':'Consultar requisito';
+      return `<article role="listitem" class="ops-fiche-action ops-fiche-action--${esc(item.status)}">
+        <div class="ops-fiche-action__head"><strong>${esc(item.title)}${item.requirementName?' \u00b7 '+esc(item.requirementName):''}</strong><span>${esc(owner)} \u00b7 ${esc(status)}</span></div>
+        <p>${esc(instruction)}</p><span class="ops-fiche-action__destination">Destino: ${esc(item.destinationLabel)}</span>
+        ${item.status==='waiting'?'<span class="ops-fiche-action__waiting">Sin acci\u00f3n de validaci\u00f3n del Club hasta nueva aportaci\u00f3n.</span>':
+          `<div class="ops-task-detail__actions"><button type="button" data-ops-open-task="${esc(item.key)}" ${canOpen?'':'disabled'}>${esc(buttonText)}</button></div>`}
+      </article>`;
+    }).join('');
+    const selectedName=selected?.groupKey?'Incidencia compartida del equipo':'Pendientes de esta ficha';
+    const detail=selected?`<div class="ops-task-detail__identity"><strong>${esc(selected.subject)}</strong><small>${esc(selected.teamName)} \u00b7 ${esc(selected.categoryName)}</small></div>
+      <div class="ops-fiche-summary"><h4>${selectedName}</h4><p><strong>${pending.length}</strong> ${pending.length===1?'actuaci\u00f3n identificada':'actuaciones identificadas'} \u00b7 ${clubPending} del Club \u00b7 ${waiting} familia \u00b7 ${blocked} bloqueos</p></div>
+      <div class="ops-fiche-actions" role="list" aria-label="Pendientes y siguientes pasos de la ficha">${actions}</div>
+      <p class="ops-task-detail__hint">Las acciones se calculan a partir del estado actual. Despu\u00e9s de completar una operaci\u00f3n, la mesa se recarga y conserva los filtros.</p>`:
+      '<p class="ops-empty">Selecciona una ficha con actuaciones para ver qu\u00e9 est\u00e1 pendiente y qui\u00e9n debe resolverlo.</p>';
+    const pos=current?groups.indexOf(current):-1;
+    return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">5. Mesa de resoluci\u00f3n</h3><span>${groups.length} ${groups.length===1?'ficha o incidencia compartida':'fichas o incidencias compartidas'} \u00b7 ${items.length} ${items.length===1?'actuaci\u00f3n filtrada':'actuaciones filtradas'}. Una ficha puede tener varios pendientes.</span></div></div>
+      <div class="ops-task-workbench"><div class="ops-task-list" role="group" aria-label="Fichas con actuaciones de la selecci\u00f3n">${list}</div>
+      <aside class="ops-task-detail" aria-label="Pendientes de la ficha" aria-live="polite" aria-atomic="true"><div class="ops-task-detail__nav"><strong>Panel de actuaci\u00f3n</strong><span>
+      <button type="button" data-ops-task-step="-1" aria-label="Ficha anterior" ${pos<=0?'disabled':''}>\u2190</button>
+      <button type="button" data-ops-task-step="1" aria-label="Ficha siguiente" ${pos<0||pos===groups.length-1?'disabled':''}>\u2192</button></span></div>${detail}</aside></div></section>`;
   },
   // Generic category-grouped assignment queue. Business eligibility and permitted
   // targets come exclusively from the adapter; the UI has no independent rules.
@@ -2295,15 +2354,19 @@ function fichasControlBoardModel(players,teams,{historical=false,category='all',
     .sort((a,b)=>(a.id==='unassigned'?-1:b.id==='unassigned'?1:a.name.localeCompare(b.name,'es')));
   // Group one economic configuration issue by team; other requirements stay
   // per-inscription/per-requirement. Do not mix task counts with player counts.
-  const tasks=new Map();
+  const tasks=new Map(),affected={club:new Set(),familia:new Set(),blocked:new Set()};
   if(!historical)for(const v of rows)for(const t of fichasOperationalTasks(v)){
+    if(t.actor==='club'&&t.status==='actionable')affected.club.add(t.scopeKey);
+    if(t.actor==='familia'&&t.status==='waiting')affected.familia.add(t.scopeKey);
+    if(t.status==='blocked')affected.blocked.add(t.scopeKey);
     const key=t.groupKey||t.key;
     if(!tasks.has(key))tasks.set(key,t);
   }
   const work=[...tasks.values()];
   return {historical,total:rows.length,teams:sortedTeams,stages:FCH4_CONTROL_STAGES,
     counts:stageCount(rows),selectedTeam:team,
-    actors:{club:work.filter(t=>t.actor==='club'&&t.status==='actionable').length,
+    actors:{club:affected.club.size,familia:affected.familia.size,blocked:affected.blocked.size},
+    actorTasks:{club:work.filter(t=>t.actor==='club'&&t.status==='actionable').length,
       familia:work.filter(t=>t.actor==='familia'&&t.status==='waiting').length,
       blocked:work.filter(t=>t.status==='blocked').length},
     totalTasks:work.length};
@@ -2361,6 +2424,7 @@ function fichasCategoryAssignmentModel(players,seasonTeams,{historical=false,cat
 let fch4ViewMode='control';
 let fch4FocusedTaskKey=null;
 let fch4VisibleTasks=[];
+let fch4ContextTasksByScope=new Map();
 function fichasControlTaskRows(players,{historical=false,category='all',team='all',stage='all',owner='all',query=''}={}){
   if(historical)return [];
   const term=String(query||'').trim().toLocaleLowerCase('es'),byKey=new Map();
@@ -2405,8 +2469,14 @@ function fichasControlTaskRows(players,{historical=false,category='all',team='al
     a.teamName.localeCompare(b.teamName,'es')||a.subject.localeCompare(b.subject,'es')||a.key.localeCompare(b.key));
 }
 function fch4FocusRequirementInModal(task){
-  if(!task?.destination?.requirementId||task.destination.tab!=='docs')return;
   const modal=$('#adminPlayerModal');if(!modal?.open)return;
+  if(['review_data','ready_to_process','automatic_progression','readiness_inconsistent'].includes(task?.type)){
+    const target=modal.querySelector('#playerWorkflowSection');
+    if(target){modal.querySelectorAll('.ops-target-requirement').forEach(el=>el.classList.remove('ops-target-requirement'));target.classList.add('ops-target-requirement');target.scrollIntoView({block:'center',behavior:'auto'});
+      modal.querySelector('#advanceStatus')?.focus({preventScroll:true});}
+    return;
+  }
+  if(!task?.destination?.requirementId||task.destination.tab!=='docs')return;
   const target=[...modal.querySelectorAll('[data-document-requirement]')].find(el=>
     el.dataset.documentRequirement===task.destination.requirementId);
   if(!target){showAppMessage('La ficha se ha abierto, pero este requisito ya no está disponible. Actualiza el Centro de Control.');return;}
@@ -2418,7 +2488,7 @@ function renderFch4Workbench({focus='task'}={}){
   const wrapper=$('#fch4ControlBoard .ops-task-workbench-wrapper');if(!wrapper)return;
   const previousScroll=wrapper.querySelector('.ops-task-list')?.scrollTop||0;
   wrapper.innerHTML=ControlBoardUI.worklist(fch4VisibleTasks,fch4FocusedTaskKey,{
-    canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!fichasHistoricalSeason()});
+    canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!fichasHistoricalSeason(),contextByScope:fch4ContextTasksByScope});
   const list=wrapper.querySelector('.ops-task-list');if(list)list.scrollTop=previousScroll;
   const match=focus==='nav'?wrapper.querySelector('[data-ops-task-step="1"]'): [...wrapper.querySelectorAll('[data-ops-task]')].find(
     el=>el.dataset.opsTask===fch4FocusedTaskKey);
@@ -2485,7 +2555,7 @@ async function saveFch4CategoryAssignment(playerId,teamId){
 }
 async function openFch4OperationalTask(key){
   if(activeClubViewId()!=='clubView'||currentUser?.source!=='supabase'||!can('players.manage')||fichasHistoricalSeason())return;
-  const task=fch4VisibleTasks.find(item=>item.key===key);if(!task)return;
+  const task=fch4VisibleTasks.find(item=>item.key===key)||[...fch4ContextTasksByScope.values()].flat().find(item=>item.key===key);if(!task||task.status==='waiting'||task.available===false)return;
   if($('#adminPlayerModal')?.open){showAppMessage('Cierra primero la ficha abierta para cambiar de expediente.');return;}
   if(task.type==='configure_economy'){
     if(!can('economy.config.manage')||!task.teamId)return;
@@ -2511,6 +2581,18 @@ function renderFichasControlBoard(players,season){
     owner:selection.owner,query:$('#searchInput')?.value||''});
   work.forEach(task=>{task.available=!!(currentUser?.source==='supabase'&&can('players.manage')&&
     (task.type!=='configure_economy'||can('economy.config.manage')));});
+  // The right-hand panel shows ALL outstanding actions of a selected
+  // inscription, even when the visible queue has an owner/stage filter.
+  const visibleScopes=new Set(work.filter(t=>!t.groupKey).map(t=>t.scopeKey));
+  fch4ContextTasksByScope=new Map();
+  for(const player of players||[]){
+    const id=player.inscription?.id;
+    if(!visibleScopes.has(id)||fch4ContextTasksByScope.has(id))continue;
+    const all=fichasControlTaskRows([player]);
+    all.forEach(task=>{task.available=!!(currentUser?.source==='supabase'&&can('players.manage')&&
+      (task.type!=='configure_economy'||can('economy.config.manage')));});
+    fch4ContextTasksByScope.set(id,all);
+  }
   fch4VisibleTasks=work;
   if(!work.some(t=>t.key===fch4FocusedTaskKey))fch4FocusedTaskKey=work[0]?.key||null;
   const main=model.stages.filter(s=>s.id!=='devuelta_familia');
@@ -2522,16 +2604,16 @@ function renderFichasControlBoard(players,season){
   node.innerHTML=`<div class="ops-board__heading"><div><span class="eyebrow dark">FCH-4 · Mesa operativa</span><h2>Centro de Control</h2><p>El flujo cuenta inscripciones; las colas cuentan actuaciones concretas.</p></div><button type="button" class="ops-board__clear" data-ops-clear>Ver todo el Club</button></div>
     <div class="ops-board__scope" role="status">${esc(season?.name||'Temporada')} · ${esc(category)} · ${esc(teamLabel)}${searchLabel?' · Búsqueda: '+esc(searchLabel):''} · <strong>${model.total} inscripciones</strong>${model.historical?' · Consulta histórica, sin actuaciones':''}</div>
     <section class="ops-board__section" aria-labelledby="opsFlowTitle"><h3 id="opsFlowTitle">1. Flujo de fichas</h3><div class="ops-flow">${main.map(s=>ControlBoardUI.stage({...s,count:model.counts[s.id],selected:selection.stage===s.id})).join('')}</div><div class="ops-return">↩ <span>Ramal de subsanaciones</span> ${ControlBoardUI.stage({...returned,count:model.counts[returned.id],selected:selection.stage===returned.id})}</div></section>
-    <section class="ops-board__section" aria-labelledby="opsOwnersTitle"><h3 id="opsOwnersTitle">2. Responsabilidad de las actuaciones</h3><div class="ops-kpi-grid">${[
-      {id:'club',label:'Acción del Club',count:model.actors.club,description:'Revisar, asignar o tramitar',tone:'neutral'},
-      {id:'waiting_any_family',label:'Esperando a familias',count:model.actors.familia,description:'Aportaciones y correcciones',tone:'warning'},
-      {id:'blocked',label:'Bloqueos',count:model.actors.blocked,description:'Requieren revisión previa',tone:'danger'}
+    <section class="ops-board__section" aria-labelledby="opsOwnersTitle"><h3 id="opsOwnersTitle">2. Fichas afectadas por responsable</h3><p class="ops-board__count-note">La cifra principal indica fichas distintas; debajo se muestran las actuaciones. Una ficha puede necesitar intervenci\u00f3n del Club y de la familia a la vez.</p><div class="ops-kpi-grid">${[
+      {id:'club',label:'Acción del Club',count:model.actors.club,taskCount:model.actorTasks.club,description:'Fichas con actuaciones del Club',tone:'neutral'},
+      {id:'waiting_any_family',label:'Esperando a familias',count:model.actors.familia,taskCount:model.actorTasks.familia,description:'Fichas que esperan aportaciones',tone:'warning'},
+      {id:'blocked',label:'Bloqueos',count:model.actors.blocked,taskCount:model.actorTasks.blocked,description:'Fichas con condiciones bloqueantes',tone:'danger'}
     ].map(metric=>ControlBoardUI.metric({...metric,selected:selection.owner===metric.id})).join('')}</div></section>
     <section class="ops-board__section" aria-labelledby="opsMatrixTitle"><div class="ops-board__matrix-head"><h3 id="opsMatrixTitle">3. Situación por equipos</h3><span>${model.teams.length} equipos con fichas · selecciona una celda</span></div>${ControlBoardUI.matrix(model,selection)}</section>
     ${ControlBoardUI.groupedAssignments(fichasCategoryAssignmentModel(players,fichasAssignmentSeasonTeams(),{
       historical:model.historical,category:$('#clubCategoryFilter')?.value||'all',
       query:$('#searchInput')?.value||''}),{canManage:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical})}
-    <div class="ops-task-workbench-wrapper">${ControlBoardUI.worklist(work,fch4FocusedTaskKey,{canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical})}</div>
+    <div class="ops-task-workbench-wrapper">${ControlBoardUI.worklist(work,fch4FocusedTaskKey,{canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical,contextByScope:fch4ContextTasksByScope})}</div>
     <p class="ops-board__foot">${model.historical?'Temporada histórica: únicamente consulta de estados y equipos.':'Elige una actuación y usa el panel para abrir el expediente exacto. Al guardar, la mesa recalcula los pendientes; puedes continuar con la siguiente tarea.'} La búsqueda y categoría afectan a todo el centro; RRMM y pago solo al listado avanzado.</p>`;
 }
 function applyFichasBoardFilter(action,values={}){
@@ -3678,7 +3760,7 @@ function resetClubViewForIdentityChange(message='Cargando datos del perfil…'){
   const category=$('#clubCategoryFilter');if(category)category.value='all';
   const active=$('#clubActiveFilter');if(active)active.value='active';
   ['clubTeamFilter','clubPaymentFilter','clubMedicalFilter'].forEach(id=>{const el=$('#'+id);if(el)el.value='all';});
-  clubQuickFilter='all';fch4FocusedTaskKey=null;fch4VisibleTasks=[];setFch4ViewMode('control');resetListPage('club');
+  clubQuickFilter='all';fch4FocusedTaskKey=null;fch4VisibleTasks=[];fch4ContextTasksByScope=new Map();setFch4ViewMode('control');resetListPage('club');
   const board=$('#fch4ControlBoard');if(board)board.innerHTML=`<p class="ops-empty">${esc(message)}</p>`;
   const table=$('#adminTable');if(table)table.innerHTML=`<tr><td colspan="7">${esc(message)}</td></tr>`;
   const pagination=$('#clubPagination');if(pagination)pagination.innerHTML='';
@@ -6286,10 +6368,11 @@ $('#fch4ControlBoard')?.addEventListener('click',event=>{
     return;
   }
   if(button.hasAttribute('data-ops-task-step')){
-    const current=fch4VisibleTasks.findIndex(t=>t.key===fch4FocusedTaskKey);
+    const groups=opsWorkGroups(fch4VisibleTasks);
+    const current=groups.findIndex(group=>group.items.some(t=>t.key===fch4FocusedTaskKey));
     const next=current+Number(button.dataset.opsTaskStep);
-    if(next>=0&&next<fch4VisibleTasks.length){
-      fch4FocusedTaskKey=fch4VisibleTasks[next].key;renderFch4Workbench();
+    if(next>=0&&next<groups.length){
+      fch4FocusedTaskKey=groups[next].items[0].key;renderFch4Workbench();
     }
     return;
   }

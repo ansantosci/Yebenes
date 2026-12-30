@@ -76,7 +76,8 @@ test('FCH4-I2-05: no team is an explicit matrix row and zero stage counts remain
 test('FCH4-I2-06: one shared economy configuration issue is one Club action for a team',()=>{
   const rows=[player(1,'datos_validados','team-1',{economicConfig:null}),player(2,'datos_validados','team-1',{economicConfig:null})];
   const model=make(rows);
-  assert.equal(model.actors.club,1);
+  assert.equal(model.actors.club,2);
+  assert.equal(model.actorTasks.club,1);
   assert.equal(model.totalTasks,1);
 });
 test('FCH4-I2-07: uploaded documents are Club work; rejected documents are family waiting',()=>{
@@ -85,7 +86,8 @@ test('FCH4-I2-07: uploaded documents are Club work; rejected documents are famil
     player(2,'devuelta_familia','team-1',{requirements:[req('r2','rechazado')]})
   ]);
   assert.equal(model.actors.club,1);
-  assert.equal(model.actors.familia,2); // data correction + rejected requirement
+  assert.equal(model.actors.familia,1); // one affected fiche
+  assert.equal(model.actorTasks.familia,2); // two distinct requirements
   assert.equal(model.actors.blocked,0);
 });
 test('FCH4-I2-08: explicit blocker is not reported as Club actionable or waiting family',()=>{
@@ -136,10 +138,10 @@ test('FCH4-I2-14: responsive layout hides desktop matrix in mobile without horiz
   assert.match(css,/\.ops-flow\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
 test('FCH4-I2-15: version, styles, and cache remain synchronized after I3',()=>{
-  assert.match(app,/APP_VERSION='96\.6\.96'/);
-  assert.match(index,/styles\.css\?v=96\.6\.96/);
-  assert.match(index,/app\.js\?v=96\.6\.96/);
-  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.96/);
+  assert.match(app,/APP_VERSION='96\.6\.97'/);
+  assert.match(index,/styles\.css\?v=96\.6\.97/);
+  assert.match(index,/app\.js\?v=96\.6\.97/);
+  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.97/);
 });
 
 test('FCH4-I2-16: searching filters both flow and matrix, preserving consistent counts',()=>{
