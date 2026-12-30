@@ -152,7 +152,14 @@ jobs:
           set -euo pipefail
           node --test scripts/certification/fch3d4-functional-contract.test.cjs
           node scripts/certification/fch3d4-functional-test-s.cjs
-      - name: Exercise FCH3E real JWT negative/read-only checks (TEST-S only)
+      - name: Seed FCH3E controlled real-JWT positive fixtures (TEST-S only)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/26-fch3e-jwt-certification.sql
+      - name: Exercise FCH3E 120-123 REAL JWT positive and negative certification (TEST-S only)
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
           SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
@@ -160,6 +167,7 @@ jobs:
           FCH3E_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS
         run: |
           set -euo pipefail
+          node --test scripts/certification/fch3e-jwt-contract.test.cjs
           node --check scripts/certification/fch3e-jwt-test-s.cjs
           node scripts/certification/fch3e-jwt-test-s.cjs
       - name: Upload safe transaction evidence
@@ -209,6 +217,13 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3d3-no-residue.sql
+      - name: Verify FCH3E JWT, temporary role, audit and photo cleanup
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3e-no-residue.sql
   verdict:
     needs: [authorize, reset_before, certify, reset_after, verify]
     if: always()
