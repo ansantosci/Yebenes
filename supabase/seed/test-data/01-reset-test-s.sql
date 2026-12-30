@@ -1,5 +1,67 @@
 -- Reset only entities registered as TEST-S v1. TEST-BASE and control identities survive.
 begin;
+-- FCH3E JWT: crash-resilient inventory of exact TEST-S positive RPC writes.
+-- A fresh renewal UUID is generated inside the HTTP transaction. Register it
+-- before the ordinary dependency-first RESET, even if the CI runner crashed.
+WITH intended AS (
+ SELECT j.id AS jugador_id FROM public.jugadores j
+ JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+   AND own.table_name='jugadores' AND own.entity_id=j.id
+ WHERE j.id=private.test_uuid('fch3e:jwt:renewal:minor')
+ UNION ALL
+ SELECT j.id FROM public.jugadores j
+ JOIN private.test_access_identities a ON a.persona_id=j.persona_id
+ JOIN private.test_datasets d ON d.id='TEST-S'
+ WHERE a.key='adult_player' AND d.metadata->>'fch3e_adult_renewal_armed'='true'
+)
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','inscripciones',i.id FROM public.inscripciones i
+JOIN intended x ON x.jugador_id=i.jugador_id
+JOIN public.temporadas t ON t.id=i.temporada_id AND t.estado='activa'
+ON CONFLICT DO NOTHING;
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','requisitos_federativos_inscripcion',r.id
+FROM public.requisitos_federativos_inscripcion r
+JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+ AND own.table_name='inscripciones' AND own.entity_id=r.inscripcion_id
+ON CONFLICT DO NOTHING;
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','historico_estados_inscripcion',h.id
+FROM public.historico_estados_inscripcion h
+JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+ AND own.table_name='inscripciones' AND own.entity_id=h.inscripcion_id
+ON CONFLICT DO NOTHING;
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','situacion_economica_inscripcion',s.id
+FROM public.situacion_economica_inscripcion s
+JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+ AND own.table_name='inscripciones' AND own.entity_id=s.inscripcion_id
+ON CONFLICT DO NOTHING;
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','representaciones_jugador',r.id
+FROM public.representaciones_jugador r
+JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+ AND own.table_name='jugadores' AND own.entity_id=r.jugador_id
+ON CONFLICT DO NOTHING;
+INSERT INTO private.test_dataset_entities(dataset_id,table_name,entity_id)
+SELECT 'TEST-S','notificaciones_salida',n.id
+FROM public.notificaciones_salida n
+JOIN private.test_dataset_entities own ON own.dataset_id='TEST-S'
+ AND own.table_name='jugadores' AND own.entity_id=n.jugador_id
+ON CONFLICT DO NOTHING;
+-- Only TEST-S activity idempotency keys and audit events are cleaned. No
+-- protected TEST-ACCESS persona/role/player is ever marked for deletion.
+DELETE FROM private.perf01a_rpc_idempotencia x
+WHERE x.operacion='cambiar_actividad_jugador'
+ AND x.payload->>'motivo' LIKE 'FCH3E TEST-S CERT%'
+ AND EXISTS(SELECT 1 FROM private.test_dataset_entities own
+            WHERE own.dataset_id='TEST-S' AND own.table_name='jugadores'
+              AND own.entity_id=(x.payload->>'jugador_id')::uuid);
+DELETE FROM public.auditoria a
+WHERE EXISTS(SELECT 1 FROM private.test_dataset_entities own
+             WHERE own.dataset_id='TEST-S'
+               AND own.table_name IN ('jugadores','inscripciones')
+               AND own.entity_id=a.entidad_id);
 -- break the known circular reference before deleting documents/requisites
 update public.requisitos_federativos_inscripcion r set current_documento_id=null
 where exists (select 1 from private.test_dataset_entities e where e.dataset_id='TEST-S' and e.table_name='requisitos_federativos_inscripcion' and e.entity_id=r.id);
