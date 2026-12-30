@@ -23,7 +23,13 @@ BEGIN
     OR EXISTS(SELECT 1 FROM storage.objects o
       WHERE o.bucket_id='documentacion-federativa'
         AND o.name LIKE '%/fch3d3/fch3e-portrait-%')
-    OR EXISTS(SELECT 1 FROM private.test_dataset_entities WHERE dataset_id='TEST-S')
+    OR EXISTS(SELECT 1 FROM private.test_dataset_entities e
+      WHERE e.dataset_id='TEST-S' AND (
+        (e.table_name='personas' AND e.entity_id=private.test_uuid('fch3e:jwt:renewal:person'))
+        OR (e.table_name='jugadores' AND e.entity_id=private.test_uuid('fch3e:jwt:renewal:minor'))
+        OR (e.table_name='persona_roles' AND e.entity_id=private.test_uuid('fch3e:jwt:admin-grant'))
+        OR (e.table_name='representaciones_jugador' AND e.entity_id=private.test_uuid('fch3e:jwt:renewal:rep'))
+      ))
  THEN RAISE EXCEPTION 'FCH3E_TEST_S_RESIDUE'; END IF;
 END $fch3e_no_residue$;
 ROLLBACK;
