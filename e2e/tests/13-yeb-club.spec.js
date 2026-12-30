@@ -236,3 +236,34 @@ test.describe('BIGBANG-FICHAS FCH-3C: navegacion contextual (solo lectura)',()=>
   await expect(row).toBeVisible();
  });
 });
+
+// FCH-4/I2 read-only browser acceptance. Dashboard actions only select
+// existing filters; they never submit mutations or impersonate permissions.
+test.describe('FCH-4: Centro de Control (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-29 @auth @readonly: escritorio presenta flujo, matriz y filtros reversibles',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible();
+  await expect(board.locator('[data-ops-stage="datos_validados"]')).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-matrix-desktop')).toBeVisible();
+  await expect(board.locator('[data-ops-owner="waiting_any_family"]')).toBeVisible();
+  await board.locator('.ops-flow [data-ops-stage="datos_validados"]').click();
+  await expect(page.locator('#statusFilter')).toHaveValue('datos_validados');
+  await board.locator('[data-ops-owner="waiting_any_family"]').click();
+  await expect(page.locator('#clubPendingActorFilter')).toHaveValue('waiting_any_family');
+  await board.locator('[data-ops-clear]').click();
+  await expect(page.locator('#statusFilter')).toHaveValue('all');
+  await expect(page.locator('#clubPendingActorFilter')).toHaveValue('all');
+  await expect(page.locator('#clubTeamFilter')).toHaveValue('all');
+ });
+ test('YEB-FCH-30 @auth @readonly: móvil enseña estados y equipos en tarjetas legibles',async({page},t)=>{
+  t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
+  await club(page);
+  const board=page.locator('#fch4ControlBoard');
+  await expect(board.locator('.ops-matrix-mobile')).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-matrix-desktop')).toBeHidden();
+  await expect(board.locator('.ops-flow [data-ops-stage]')).toHaveCount(5);
+  await expect(board.locator('[data-ops-owner="club"]')).toBeVisible();
+  await expect(board.locator('[data-ops-owner="waiting_any_family"]')).toBeVisible();
+ });
+});

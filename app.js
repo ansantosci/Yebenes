@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.92';
+const APP_VERSION='96.6.93';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2187,6 +2187,121 @@ function fichasOperationalTasks(v,{historical=false}={}){
   }
   return tasks;
 }
+// FCH-4/I2: shared presentational primitives. The domain adapter below owns
+// state, authorization scope and task derivation; these renderers accept only
+// precomputed counts and labels. Economy/Equipment can supply other adapters.
+const ControlBoardUI={
+  metric({id,label,count,description,selected=false,tone='neutral'}){
+    return `<button type="button" class="ops-kpi ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-owner="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} actuaciones"><span class="ops-kpi__number">${count}</span><strong>${esc(label)}</strong><small>${esc(description)}</small></button>`;
+  },
+  stage({id,label,count,selected=false,tone='neutral'}){
+    return `<button type="button" class="ops-stage ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-stage="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} expedientes"><span class="ops-stage__number">${count}</span><span class="ops-stage__label">${esc(label)}</span></button>`;
+  },
+  matrix(model,selection){
+    const head=model.stages.map(s=>`<th scope="col">${esc(s.short)}</th>`).join('');
+    const value=(team,stage)=>team.counts[stage.id]||0;
+    const cell=(team,stage)=>`<button type="button" class="ops-matrix-cell${selection.team===team.id&&selection.stage===stage.id?' is-selected':''}" data-ops-team="${esc(team.id)}" data-ops-stage="${esc(stage.id)}" aria-pressed="${selection.team===team.id&&selection.stage===stage.id}" aria-label="${esc(team.name)}, ${esc(stage.label)}: ${value(team,stage)} expedientes">${value(team,stage)}</button>`;
+    const rows=model.teams.map(t=>`<tr><th scope="row"><button type="button" class="ops-matrix-team${selection.team===t.id?' is-selected':''}" data-ops-team="${esc(t.id)}" aria-pressed="${selection.team===t.id}" title="Filtrar por equipo">${esc(t.name)}</button></th>${model.stages.map(s=>`<td>${cell(t,s)}</td>`).join('')}</tr>`).join('');
+    const cards=model.teams.map(t=>`<article class="ops-team-card"><button type="button" class="ops-matrix-team${selection.team===t.id?' is-selected':''}" data-ops-team="${esc(t.id)}" aria-pressed="${selection.team===t.id}">${esc(t.name)} <span>${t.total} fichas</span></button><div class="ops-team-card__stages">${model.stages.map(s=>`<div><span>${esc(s.short)}</span>${cell(t,s)}</div>`).join('')}</div></article>`).join('');
+    return `<div class="ops-matrix-desktop" tabindex="0"><table class="ops-matrix-table"><thead><tr><th scope="col">Equipo</th>${head}</tr></thead><tbody>${rows||`<tr><td colspan="${model.stages.length+1}">No hay equipos con fichas en el ámbito seleccionado.</td></tr>`}</tbody></table></div><div class="ops-matrix-mobile">${cards||'<p class="ops-empty">No hay equipos con fichas en el ámbito seleccionado.</p>'}</div>`;
+  }
+};
+// One current administrative state per inscription; returned corrections are a
+// side branch, not a fictional step in a linear progression.
+const FCH4_CONTROL_STAGES=[
+  {id:'pendiente_revision_inicial',label:'Revisión inicial',short:'Inicial',tone:'neutral'},
+  {id:'datos_validados',label:'Datos validados',short:'Datos',tone:'neutral'},
+  {id:'documentacion_validada',label:'Documentación validada',short:'Docs.',tone:'neutral'},
+  {id:'lista_para_federar',label:'Lista para federar',short:'Listas',tone:'warning'},
+  {id:'ficha_tramitada',label:'Ficha tramitada',short:'Tramitadas',tone:'success'},
+  {id:'devuelta_familia',label:'Correcciones solicitadas',short:'Devueltas',tone:'warning'}
+];
+function fichasControlBoardModel(players,teams,{historical=false,category='all',team='all',query=''}={}){
+  const q=String(query||'').trim().toLocaleLowerCase('es');
+  const eligible=(players||[]).filter(v=>v?.inscription&&v.inscription.estado!=='cancelada'&&
+    fichasSeasonIncludes(v)&&(category==='all'||v.inscription.categoria_id===category)&&
+    (!q||String(v.name||'').toLocaleLowerCase('es').includes(q)));
+  const rows=team==='all'?eligible:eligible.filter(v=>operationalTeamMatches(v,team));
+  const stageCount=list=>{
+    const out=Object.fromEntries(FCH4_CONTROL_STAGES.map(s=>[s.id,0]));
+    for(const v of list)if(Object.hasOwn(out,v.inscription.estado))out[v.inscription.estado]++;
+    return out;
+  };
+  const byTeam=new Map();
+  for(const v of eligible){
+    const id=v.assignment?.equipo_id||'unassigned';
+    if(!byTeam.has(id))byTeam.set(id,[]);
+    byTeam.get(id).push(v);
+  }
+  const names=new Map((teams||[]).map(t=>[t.id,t.name]));
+  const sortedTeams=[...byTeam].map(([id,list])=>({id,name:id==='unassigned'?'Sin equipo':names.get(id)||list[0].teamName||'Equipo',total:list.length,counts:stageCount(list)}))
+    .sort((a,b)=>(a.id==='unassigned'?-1:b.id==='unassigned'?1:a.name.localeCompare(b.name,'es')));
+  // Group one economic configuration issue by team; other requirements stay
+  // per-inscription/per-requirement. Do not mix task counts with player counts.
+  const tasks=new Map();
+  if(!historical)for(const v of rows)for(const t of fichasOperationalTasks(v)){
+    const key=t.groupKey||t.key;
+    if(!tasks.has(key))tasks.set(key,t);
+  }
+  const work=[...tasks.values()];
+  return {historical,total:rows.length,teams:sortedTeams,stages:FCH4_CONTROL_STAGES,
+    counts:stageCount(rows),selectedTeam:team,
+    actors:{club:work.filter(t=>t.actor==='club'&&t.status==='actionable').length,
+      familia:work.filter(t=>t.actor==='familia'&&t.status==='waiting').length,
+      blocked:work.filter(t=>t.status==='blocked').length},
+    totalTasks:work.length};
+}
+function renderFichasControlBoard(players,season){
+  const node=$('#fch4ControlBoard');if(!node)return;
+  const selection={team:$('#clubTeamFilter')?.value||'all',stage:$('#statusFilter')?.value||'all',
+    owner:$('#clubPendingActorFilter')?.value||'all'};
+  const model=fichasControlBoardModel(players,dbSeasonTeams(),{
+    historical:fichasHistoricalSeason(season),category:$('#clubCategoryFilter')?.value||'all',
+    team:selection.team,query:$('#searchInput')?.value||''});
+  const main=model.stages.filter(s=>s.id!=='devuelta_familia');
+  const returned=model.stages.find(s=>s.id==='devuelta_familia');
+  const category=$('#clubCategoryFilter')?.selectedOptions?.[0]?.textContent||'Todas las categorías';
+  const teamLabel=selection.team==='all'?'Todos los equipos':selection.team==='unassigned'?'Sin equipo':
+    $('#clubTeamFilter')?.selectedOptions?.[0]?.textContent||'Equipo';
+  const searchLabel=$('#searchInput')?.value?.trim()||'';
+  node.innerHTML=`<div class="ops-board__heading"><div><span class="eyebrow dark">FCH-4 · Mesa operativa</span><h2>Centro de Control</h2><p>El flujo cuenta inscripciones; las colas cuentan actuaciones concretas.</p></div><button type="button" class="ops-board__clear" data-ops-clear>Ver todo el Club</button></div>
+    <div class="ops-board__scope" role="status">${esc(season?.name||'Temporada')} · ${esc(category)} · ${esc(teamLabel)}${searchLabel?' · Búsqueda: '+esc(searchLabel):''} · <strong>${model.total} inscripciones</strong>${model.historical?' · Consulta histórica, sin actuaciones':''}</div>
+    <section class="ops-board__section" aria-labelledby="opsFlowTitle"><h3 id="opsFlowTitle">1. Flujo de fichas</h3><div class="ops-flow">${main.map(s=>ControlBoardUI.stage({...s,count:model.counts[s.id],selected:selection.stage===s.id})).join('')}</div><div class="ops-return">↩ <span>Ramal de subsanaciones</span> ${ControlBoardUI.stage({...returned,count:model.counts[returned.id],selected:selection.stage===returned.id})}</div></section>
+    <section class="ops-board__section" aria-labelledby="opsOwnersTitle"><h3 id="opsOwnersTitle">2. Responsabilidad de las actuaciones</h3><div class="ops-kpi-grid">${[
+      {id:'club',label:'Acción del Club',count:model.actors.club,description:'Revisar, asignar o tramitar',tone:'neutral'},
+      {id:'waiting_any_family',label:'Esperando a familias',count:model.actors.familia,description:'Aportaciones y correcciones',tone:'warning'},
+      {id:'blocked',label:'Bloqueos',count:model.actors.blocked,description:'Requieren revisión previa',tone:'danger'}
+    ].map(metric=>ControlBoardUI.metric({...metric,selected:selection.owner===metric.id})).join('')}</div></section>
+    <section class="ops-board__section" aria-labelledby="opsMatrixTitle"><div class="ops-board__matrix-head"><h3 id="opsMatrixTitle">3. Situación por equipos</h3><span>${model.teams.length} equipos con fichas · selecciona una celda</span></div>${ControlBoardUI.matrix(model,selection)}</section>
+    <p class="ops-board__foot">${model.historical?'Temporada histórica: únicamente consulta de estados y equipos.':'Selecciona una fase, responsable o equipo para filtrar el listado de abajo. La bandeja de resolución estará disponible en la iteración 3.'} La búsqueda y categoría afectan a todo el centro; los filtros RRMM y pago solo al listado avanzado.</p>`;
+}
+function applyFichasBoardFilter(action,values={}){
+  if(activeClubViewId()!=='clubView'||!can('players.read_all'))return;
+  const stage=$('#statusFilter'),team=$('#clubTeamFilter'),owner=$('#clubPendingActorFilter');
+  if(!stage||!team||!owner)return;
+  const change=(select,value)=>{if([...select.options].some(o=>o.value===value))select.value=select.value===value?'all':value;};
+  if(action==='clear'){
+    stage.value='all';team.value='all';owner.value='all';
+    const category=$('#clubCategoryFilter');if(category)category.value='all';
+  }else if(action==='cell'){
+    const newTeam=values.team,newStage=values.stage;
+    if([...team.options].some(o=>o.value===newTeam)&&[...stage.options].some(o=>o.value===newStage)){
+      const same=team.value===newTeam&&stage.value===newStage;
+      team.value=same?'all':newTeam;stage.value=same?'all':newStage;
+    }
+  }else if(action==='team')change(team,values.team);
+  else if(action==='stage')change(stage,values.stage);
+  else if(action==='owner')change(owner,values.owner);
+  else return;
+  // Board selection clears unrelated legacy constraints so the clicked count
+  // does not appear to lead to an empty list due to an old quick filter.
+  clubQuickFilter='all';
+  const payment=$('#clubPaymentFilter'),medical=$('#clubMedicalFilter'),search=$('#searchInput');
+  if(payment)payment.value='all';if(medical)medical.value='all';if(search&&action==='clear')search.value='';
+  resetListPage('club');renderClub();
+}
+// END FCH-4/I2 shared control board.
+
 function fichasWorkItems(v){
   const work=new Set(),state=v?.inscription?.estado;
   if(!state||state==='cancelada'||fichasHistoricalSeason())return work;
@@ -2257,10 +2372,11 @@ async function renderRemoteClub(options={}){
     markListMetric('club','localRenders');
     const catSel=$('#clubCategoryFilter');if(catSel){const prev=catSel.value||'all';catSel.innerHTML='<option value="all">Todas las categorías</option>'+dbCategories.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');if([...catSel.options].some(o=>o.value===prev))catSel.value=prev}
     fillOperationalTeamFilter($('#clubTeamFilter'),dbSeasonTeams());
+    renderFichasControlBoard(listPlayers,season);
     const tf=$('#clubTeamFilter')?.value||'all',pf=can('economy.read_all')?$('#clubPaymentFilter')?.value||'all':'all',mf=$('#clubMedicalFilter')?.value||'all';
     if($('#clubPaymentFilter'))$('#clubPaymentFilter').hidden=!can('economy.read_all');
     const q=$('#searchInput').value.trim().toLowerCase(),f=$('#statusFilter').value,cf=$('#clubCategoryFilter')?.value||'all',actorFilter=$('#clubPendingActorFilter')?.value||'all';
-    const rows=listPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&fichasNeedsReview(v))||(clubQuickFilter==='medical90'&&remoteMedicalEvaluation(v).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&fichasPhaseMatches(v,f)&&(actorFilter==='all'||fichasPendingActors(v).has(actorFilter))&&(cf==='all'||v.inscription?.categoria_id===cf)&&fichasSeasonIncludes(v)&&operationalTeamMatches(v,tf)&&(pf==='all'||(pf==='pending'?!economicState(v).ok:economicState(v).ok))&&(mf==='all'||operationMedicalAlert(v))&&v.name.toLowerCase().includes(q)});
+    const rows=listPlayers.filter(v=>{const readiness=remoteFederationReadiness(v);const d18=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;const quick=clubQuickFilter==='all'||(clubQuickFilter==='complete'&&readiness.isReady)||(clubQuickFilter==='docs'&&!federationDocsComplete(v))||(clubQuickFilter==='review'&&fichasNeedsReview(v))||(clubQuickFilter==='medical90'&&remoteMedicalEvaluation(v).key==='soon')||(clubQuickFilter==='adult30'&&d18!==null&&d18>=0&&d18<=30)||(clubQuickFilter==='payment'&&!economicState(v).ok);return quick&&fichasPhaseMatches(v,f)&&(actorFilter==='all'||(actorFilter==='waiting_any_family'?fichasOperationalTasks(v).some(t=>t.actor==='familia'&&t.status==='waiting'):fichasPendingActors(v).has(actorFilter)))&&(cf==='all'||v.inscription?.categoria_id===cf)&&fichasSeasonIncludes(v)&&operationalTeamMatches(v,tf)&&(pf==='all'||(pf==='pending'?!economicState(v).ok:economicState(v).ok))&&(mf==='all'||operationMedicalAlert(v))&&v.name.toLowerCase().includes(q)});
     perf01aCheckpoint(perfRenderTrace,'filtrado_indicadores');
     const sortedRows=sportingListSort(rows,v=>({category:v.categoryName,team:v.teamName,name:v.name,id:v.id}));
     const pageRows=pagedRows('club',sortedRows);
@@ -2274,7 +2390,7 @@ async function renderRemoteClub(options={}){
     const operational=listPlayers.filter(v=>fichasSeasonIncludes(v));$('#statPlayers').textContent=operational.length;$('#statComplete').textContent=operational.filter(v=>remoteFederationReadiness(v).isReady).length;$('#statDocs').textContent=operational.filter(v=>!federationDocsComplete(v)).length;$('#statReview').textContent=operational.filter(v=>fichasNeedsReview(v)).length;$('#statMedical90').textContent=operational.filter(v=>remoteMedicalEvaluation(v).key==='soon').length;$('#statAdult30').textContent=operational.filter(v=>{const d=v.birth?dayDiff(isoToday(),addYears(v.birth,18)):null;return d!==null&&d>=0&&d<=30}).length;if(currentRole!=='coach')$('#statPaymentPending').textContent=operational.filter(v=>!economicState(v).ok).length;updateQuickFilterUI();
     perf01aCheckpoint(perfRenderTrace,'paginacion_y_kpis');
     if(perfRenderTrace)requestAnimationFrame(()=>requestAnimationFrame(()=>perf01aCheckpoint(perfRenderTrace,'pintado_dos_frames')));
-  }catch(err){console.error('Carga fichas Supabase',err);if(!silent)$('#adminTable').innerHTML=`<tr><td colspan="7">No se pudieron cargar las fichas: ${esc(err.message||err)}</td></tr>`;if(options?.requireFresh)throw err}
+  }catch(err){console.error('Carga fichas Supabase',err);if(!silent){$('#adminTable').innerHTML=`<tr><td colspan="7">No se pudieron cargar las fichas: ${esc(err.message||err)}</td></tr>`;const board=$('#fch4ControlBoard');if(board)board.innerHTML=`<p class="ops-empty" role="alert">No se pudo actualizar el Centro de Control: ${esc(err.message||err)}</p>`;}if(options?.requireFresh)throw err}
 }
 
 function perf01aConflictMessage(error){
@@ -3272,6 +3388,7 @@ function resetClubViewForIdentityChange(message='Cargando datos del perfil…'){
   const active=$('#clubActiveFilter');if(active)active.value='active';
   ['clubTeamFilter','clubPaymentFilter','clubMedicalFilter'].forEach(id=>{const el=$('#'+id);if(el)el.value='all';});
   clubQuickFilter='all';resetListPage('club');
+  const board=$('#fch4ControlBoard');if(board)board.innerHTML=`<p class="ops-empty">${esc(message)}</p>`;
   const table=$('#adminTable');if(table)table.innerHTML=`<tr><td colspan="7">${esc(message)}</td></tr>`;
   const pagination=$('#clubPagination');if(pagination)pagination.innerHTML='';
   const paginationTop=$('#clubPaginationTop');if(paginationTop)paginationTop.innerHTML='';
@@ -3345,6 +3462,7 @@ function updateQuickFilterUI(){
 }
 function renderClub(){if(currentUser?.source==='supabase')return renderRemoteClub({refresh:canUseFastFichas()?fichasListSnapshot?.key!==fichasListContextKey():!remoteClubPlayers.length});return renderLocalClub();}
 function renderLocalClub(){
+  const board=$('#fch4ControlBoard');if(board)board.innerHTML='<p class="ops-empty">El Centro de Control requiere datos autorizados de Supabase. Se mantiene disponible el listado local.</p>';
   const source=visiblePlayers().map(playerVM).filter(v=>v.i);
   fillOperationalTeamFilter($('#clubTeamFilter'),currentSeasonTeams().filter(t=>t.active));
   const tf=$('#clubTeamFilter')?.value||'all',pf=$('#clubPaymentFilter')?.value||'all',mf=$('#clubMedicalFilter')?.value||'all';
@@ -5836,6 +5954,14 @@ function mountCanonicalPlayerDetail(){
   dialog.addEventListener('close',()=>{selectedRemotePlayerId=null;selectedPlayerId=null;});
 }
 mountCanonicalPlayerDetail();
+$('#fch4ControlBoard')?.addEventListener('click',event=>{
+  const button=event.target.closest('button');if(!button||!event.currentTarget.contains(button))return;
+  if(button.hasAttribute('data-ops-clear'))applyFichasBoardFilter('clear');
+  else if(button.hasAttribute('data-ops-owner'))applyFichasBoardFilter('owner',{owner:button.dataset.opsOwner});
+  else if(button.hasAttribute('data-ops-team')&&button.hasAttribute('data-ops-stage'))applyFichasBoardFilter('cell',{team:button.dataset.opsTeam,stage:button.dataset.opsStage});
+  else if(button.hasAttribute('data-ops-team'))applyFichasBoardFilter('team',{team:button.dataset.opsTeam});
+  else if(button.hasAttribute('data-ops-stage'))applyFichasBoardFilter('stage',{stage:button.dataset.opsStage});
+});
 $('#searchInput').oninput=()=>{resetListPage('club');renderClub()};['statusFilter','clubCategoryFilter','clubTeamFilter','clubPaymentFilter','clubMedicalFilter','clubActiveFilter','clubPendingActorFilter'].forEach(id=>$('#'+id).onchange=()=>{resetListPage('club');renderClub()});$$('[data-club-quick]').forEach(el=>{const go=()=>{const v=el.dataset.clubQuick;clubQuickFilter=(clubQuickFilter===v&&v!=='all')?'all':v;resetListPage('club');renderClub()};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});$('#teamAssignValidationShortcut')?.addEventListener('click',()=>{
   setAdminPlayerTab('summary');
   $('#playerWorkflowSection')?.scrollIntoView({block:'center',behavior:'smooth'});
