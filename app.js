@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.94';
+const APP_VERSION='96.6.95';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2222,7 +2222,7 @@ const ControlBoardUI={
     const pos=selected?items.findIndex(item=>item.key===selected.key):-1;
     return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">4. Mesa de resolución</h3><span>${items.length} actuaciones · ordenadas por tipo y jugador, sin antigüedades inventadas</span></div></div>
       <div class="ops-task-workbench"><div class="ops-task-list" role="group" aria-label="Actuaciones de la selección">${list}</div>
-      <aside class="ops-task-detail" aria-label="Detalle de la actuación"><div class="ops-task-detail__nav"><strong>Panel de actuación</strong><span>
+      <aside class="ops-task-detail" aria-label="Detalle de la actuación" aria-live="polite" aria-atomic="true"><div class="ops-task-detail__nav"><strong>Panel de actuación</strong><span>
       <button type="button" data-ops-task-step="-1" aria-label="Actuación anterior" ${pos<=0?'disabled':''}>←</button>
       <button type="button" data-ops-task-step="1" aria-label="Actuación siguiente" ${pos<0||pos===items.length-1?'disabled':''}>→</button></span></div>${detail}</aside></div></section>`;
   },
@@ -2282,6 +2282,8 @@ function fichasControlBoardModel(players,teams,{historical=false,category='all',
 }
 // FCH-4/I3: project task rows once for the queue and contextual panel. It is
 // deliberately read-only; age/SLA is not derived without an audited date.
+// FCH-4/I4: interaction only. Both views share filters, reads and permissions.
+let fch4ViewMode='control';
 let fch4FocusedTaskKey=null;
 let fch4VisibleTasks=[];
 function fichasControlTaskRows(players,{historical=false,category='all',team='all',stage='all',owner='all',query=''}={}){
@@ -2419,6 +2421,38 @@ function applyFichasBoardFilter(action,values={}){
   const payment=$('#clubPaymentFilter'),medical=$('#clubMedicalFilter'),search=$('#searchInput');
   if(payment)payment.value='all';if(medical)medical.value='all';if(search&&action==='clear')search.value='';
   resetListPage('club');renderClub();
+}
+// FCH-4/I4: desktop-first view switch. Never refetch or mutate merely to
+// reveal the advanced list; its data continue to be rendered in the same pass.
+function setFch4ViewMode(mode,{moveFocus=false}={}){
+  if(mode!=='control'&&mode!=='list')return;
+  fch4ViewMode=mode;
+  const root=$('#clubView');if(root)root.dataset.fch4Mode=mode;
+  const board=$('#fch4ControlBoard'),legacy=$('#fch4AdvancedArea');
+  if(board)board.hidden=mode!=='control';
+  if(legacy)legacy.hidden=mode!=='list';
+  $$('#clubView [data-fch4-mode]').forEach(button=>{
+    const active=button.dataset.fch4Mode===mode;
+    button.classList.toggle('is-selected',active);
+    button.setAttribute('aria-pressed',String(active));
+  });
+  const hint=$('#fch4ModeHint');
+  if(hint)hint.textContent=mode==='control'?
+    'Vista de trabajo: flujo, equipos y resolución de actuaciones.':
+    'Consulta detallada: indicadores adicionales, fichas y paginación.';
+  // Quick filters are available only in the legacy list. When returning to
+  // the board, clear their hidden criteria; shared scope filters remain intact.
+  if(mode==='control'){
+    clubQuickFilter='all';
+    const payment=$('#clubPaymentFilter'),medical=$('#clubMedicalFilter');
+    if(payment)payment.value='all';if(medical)medical.value='all';
+    updateQuickFilterUI();
+  }
+  if(moveFocus){
+    const target=mode==='control'?$('#fch4ControlBoard'):$('#fch4ListHeading');
+    target?.scrollIntoView({block:'start',behavior:'auto'});
+    if(target?.hasAttribute('tabindex'))target.focus({preventScroll:true});
+  }
 }
 // END FCH-4/I2 shared control board.
 
@@ -3507,7 +3541,7 @@ function resetClubViewForIdentityChange(message='Cargando datos del perfil…'){
   const category=$('#clubCategoryFilter');if(category)category.value='all';
   const active=$('#clubActiveFilter');if(active)active.value='active';
   ['clubTeamFilter','clubPaymentFilter','clubMedicalFilter'].forEach(id=>{const el=$('#'+id);if(el)el.value='all';});
-  clubQuickFilter='all';fch4FocusedTaskKey=null;fch4VisibleTasks=[];resetListPage('club');
+  clubQuickFilter='all';fch4FocusedTaskKey=null;fch4VisibleTasks=[];setFch4ViewMode('control');resetListPage('club');
   const board=$('#fch4ControlBoard');if(board)board.innerHTML=`<p class="ops-empty">${esc(message)}</p>`;
   const table=$('#adminTable');if(table)table.innerHTML=`<tr><td colspan="7">${esc(message)}</td></tr>`;
   const pagination=$('#clubPagination');if(pagination)pagination.innerHTML='';
@@ -3582,6 +3616,7 @@ function updateQuickFilterUI(){
 }
 function renderClub(){if(currentUser?.source==='supabase')return renderRemoteClub({refresh:canUseFastFichas()?fichasListSnapshot?.key!==fichasListContextKey():!remoteClubPlayers.length});return renderLocalClub();}
 function renderLocalClub(){
+  if(fch4ViewMode!=='list')setFch4ViewMode('list'); // Local prototype has no remote control board.
   const board=$('#fch4ControlBoard');if(board)board.innerHTML='<p class="ops-empty">El Centro de Control requiere datos autorizados de Supabase. Se mantiene disponible el listado local.</p>';
   const source=visiblePlayers().map(playerVM).filter(v=>v.i);
   fillOperationalTeamFilter($('#clubTeamFilter'),currentSeasonTeams().filter(t=>t.active));
@@ -6074,12 +6109,21 @@ function mountCanonicalPlayerDetail(){
   dialog.addEventListener('close',()=>{selectedRemotePlayerId=null;selectedPlayerId=null;});
 }
 mountCanonicalPlayerDetail();
+// FCH-4/I4: optional advanced list, not a second permissions or data path.
+$$('#clubView [data-fch4-mode]').forEach(button=>button.addEventListener('click',()=>{
+  setFch4ViewMode(button.dataset.fch4Mode,{moveFocus:true});
+}));
+setFch4ViewMode('control');
 $('#fch4ControlBoard')?.addEventListener('click',event=>{
   const button=event.target.closest('button');if(!button||!event.currentTarget.contains(button))return;
   if(button.hasAttribute('data-ops-task')){
     if(fch4VisibleTasks.some(t=>t.key===button.dataset.opsTask)){
       fch4FocusedTaskKey=button.dataset.opsTask;
       renderFch4Workbench();
+      if(window.matchMedia?.('(max-width:900px)').matches){
+        const detail=$('#fch4ControlBoard .ops-task-detail');
+        detail?.scrollIntoView({block:'nearest',behavior:'auto'});
+      }
     }
     return;
   }

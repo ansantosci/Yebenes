@@ -15,7 +15,7 @@ test.describe('FCH-3E/I5 Representación en Administrador (solo lectura)',()=>{
  test.skip(!available('admin'),'Sin credenciales de administrador TEST-ACCESS');
  test('YEB-ADM-02 @auth: preparación de mayoría de edad no crea contraseñas ni ejecuta cambios',async({page},t)=>{
   t.skip(t.project.name!=='desktop','Administración solo desktop');
-  await loginAs(page,'admin','admin');await openView(page,'clubView');
+  await loginAs(page,'admin','admin');await openView(page,'clubView');await page.locator('[data-fch4-mode="list"]').click();
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   await page.locator('#adminTable tr.admin-row[data-id]').first().click();
   await expect(page.locator('#adminPlayerModal')).toBeVisible({timeout:30000});
@@ -31,7 +31,7 @@ test.describe('FCH-3E/I5 Representación en Administrador (solo lectura)',()=>{
  });
  test('YEB-ADM-03 @auth: tutor change only for minors, selection can be cancelled',async({page},t)=>{
   t.skip(t.project.name!=='desktop','Administración solo desktop');
-  await loginAs(page,'admin','admin');await openView(page,'clubView');
+  await loginAs(page,'admin','admin');await openView(page,'clubView');await page.locator('[data-fch4-mode="list"]').click();
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   await page.locator('#adminTable tr.admin-row[data-id]').first().click();
   await expect(page.locator('#adminPlayerModal')).toBeVisible({timeout:30000});
@@ -53,7 +53,7 @@ test.describe('FCH-3E/I6 Estado operativo del jugador (solo lectura)',()=>{
   t.skip(t.project.name!=='desktop','Administración solo desktop');
   let activityWrites=0;
   page.on('request',request=>{if(request.url().includes('/rpc/perf01a_cambiar_actividad_jugador_autorizado_v2'))activityWrites++;});
-  await loginAs(page,'admin','admin');await openView(page,'clubView');
+  await loginAs(page,'admin','admin');await openView(page,'clubView');await page.locator('[data-fch4-mode="list"]').click();
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   await page.locator('#adminTable tr.admin-row[data-id]').first().click();
   await expect(page.locator('#adminPlayerModal')).toBeVisible({timeout:30000});

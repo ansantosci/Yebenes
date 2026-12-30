@@ -113,8 +113,8 @@ test('FCH4-I3-13: no fake age or SLA and task order is deterministic',()=>{
  assert.equal(a[0].type,'ready_to_process');assert.doesNotMatch(JSON.stringify(a),/\bSLA\b|daysOverdue/);
 });
 test('FCH4-I3-14: cache version synchronized and no new service worker release mode',()=>{
- assert.match(app,/APP_VERSION='96\.6\.94'/);
- assert.match(index,/app\.js\?v=96\.6\.94/);
- assert.match(index,/styles\.css\?v=96\.6\.94/);
- assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.94/);
+ assert.match(app,/APP_VERSION='96\.6\.95'/);
+ assert.match(index,/app\.js\?v=96\.6\.95/);
+ assert.match(index,/styles\.css\?v=96\.6\.95/);
+ assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.95/);
 });

@@ -2,9 +2,14 @@ const {test,expect}=require('../config/fixtures');
 const {available,loginAs,openView,openSidebar,visibleNav}=require('../config/auth');
 const desktop=t=>t.skip(t.project.name!=='desktop','Funcionales autenticadas solo desktop');
 async function club(page){await loginAs(page,'club');await expect(page.locator('#clubView')).toBeVisible();}
+async function advancedList(page){
+  await page.locator('[data-fch4-mode="list"]').click();
+  await expect(page.locator('#fch4AdvancedArea')).toBeVisible();
+  await expect(page.locator('#fch4ControlBoard')).toBeHidden();
+}
 test.describe('TEST-ACCESS Club (solo lectura)',()=>{
  test.skip(!available('club'),'Sin E2E_TEST_PASSWORD; no certificar Club');
- test('YEB-CLB-01 @auth @dataset: Club carga Fichas y muestra jugadores del dataset',async({page},t)=>{desktop(t);await club(page);
+ test('YEB-CLB-01 @auth @dataset: Club carga Fichas y muestra jugadores del dataset',async({page},t)=>{desktop(t);await club(page);await advancedList(page);
   await expect(page.locator('#adminTable tr').first()).toBeVisible({timeout:30000});
   await expect(page.locator('#adminTable')).not.toContainText(/No se (han podido|puede) cargar|Cargando datos|Sin permisos/i);
   await expect.poll(async()=>await page.locator('#adminTable tr.admin-row[data-id]').count(),{timeout:25000}).toBeGreaterThan(0);
@@ -87,7 +92,7 @@ test.describe('TEST-ACCESS Club (solo lectura)',()=>{
 test.describe('Fichas: detalle e integridad (Club TEST)',()=>{
  test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
  test('YEB-CLB-13 @auth @dataset: abrir ficha existente y navegar pestañas sin guardar',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   await page.locator('#adminTable tr.admin-row[data-id]').first().click();
   await expect(page.locator('#adminPlayerModal')).toBeVisible({timeout:30000});
@@ -98,17 +103,18 @@ test.describe('Fichas: detalle e integridad (Club TEST)',()=>{
   await page.locator('#closeAdminModal').click();await expect(page.locator('#adminPlayerModal')).toBeHidden();
  });
  test('YEB-CLB-14 @auth @dataset: listado de fichas conserva identidad tras recargar',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   const before=await page.locator('#adminTable tr.admin-row[data-id]').first().getAttribute('data-id');
   await page.reload({waitUntil:'domcontentloaded'});
+  await advancedList(page);
   await expect(page.locator('#clubView')).toBeVisible({timeout:30000});
   await expect(page.locator('#adminTable tr.admin-row[data-id]').first()).toBeVisible({timeout:30000});
   const after=await page.locator('#adminTable tr.admin-row[data-id]').first().getAttribute('data-id');
   expect(after).toBe(before);
  });
  test('YEB-CLB-15 @auth: paginación cambia tamaño y recuerda preferencia',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   await expect(page.locator('#clubPaginationTop .pagination-size')).toBeVisible({timeout:30000});
   const size=page.locator('#clubPaginationTop .pagination-size');
   await size.selectOption('25');await expect(size).toHaveValue('25');
@@ -155,7 +161,7 @@ test.describe('BIGBANG-FICHAS: temporada y responsable (solo lectura)',()=>{
 test.describe('BIGBANG-FICHAS FCH-2: propietario de la siguiente accion (solo lectura)',()=>{
  test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
  test('YEB-FCH-25 @auth @readonly: revision inicial corresponde al Club, no a familia',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   const phase=page.locator('#statusFilter');
   const owner=page.locator('#clubPendingActorFilter');
   const rows=page.locator('#adminTable tr.admin-row[data-id]');
@@ -200,7 +206,7 @@ test.describe('BIGBANG-FICHAS FCH-3A: filtros responsive (solo lectura)',()=>{
 test.describe('BIGBANG-FICHAS FCH-3B: cola administrativa (solo lectura)',()=>{
  test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
  test('YEB-FCH-27 @auth @readonly: cola, KPI y filtros coherentes',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   const filter=page.locator('#clubPendingActorFilter');
   const count=page.locator('#clubPaginationTop');
   await expect(filter).toBeVisible();
@@ -222,7 +228,7 @@ test.describe('BIGBANG-FICHAS FCH-3B: cola administrativa (solo lectura)',()=>{
 test.describe('BIGBANG-FICHAS FCH-3C: navegacion contextual (solo lectura)',()=>{
  test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
  test('YEB-FCH-28 @auth @readonly: cola revisar datos abre Datos y conserva filtros',async({page},t)=>{
-  desktop(t);await club(page);
+  desktop(t);await club(page);await advancedList(page);
   const queue=page.locator('#clubPendingActorFilter');
   await queue.selectOption('review_data');
   const row=page.locator('#adminTable tr.admin-row[data-id]').first();
@@ -307,5 +313,53 @@ test.describe('FCH-4: mesa de resolución y panel contextual (solo lectura)',()=
   const viewport=page.viewportSize();const box=await board.locator('.ops-task-workbench').boundingBox();
   expect(box).not.toBeNull();expect(box.x).toBeGreaterThanOrEqual(-1);
   expect(box.x+box.width).toBeLessThanOrEqual(viewport.width+1);
+ });
+});
+
+
+// FCH-4/I4: authenticated read-only acceptance for workbench/list switching.
+test.describe('FCH-4: consolidación responsive y listado avanzado',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-34 @auth @readonly: Centro predeterminado y listado avanzado mantienen filtros y paginación',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard'),legacy=page.locator('#fch4AdvancedArea');
+  await expect(board).toBeVisible({timeout:30000});await expect(legacy).toBeHidden();
+  await expect(page.locator('[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
+  const category=page.locator('#clubCategoryFilter');await expect(category).toBeVisible();
+  const phase=page.locator('#statusFilter');await phase.selectOption('datos_validados');
+  await advancedList(page);
+  await expect(phase).toHaveValue('datos_validados');
+  await expect(page.locator('#clubPaginationTop')).toBeVisible();
+  await expect(page.locator('#adminTable tr').first()).toBeVisible({timeout:30000});
+  await page.locator('[data-fch4-mode="control"]').click();
+  await expect(board).toBeVisible();await expect(legacy).toBeHidden();
+  await expect(phase).toHaveValue('datos_validados');
+  await expect(page.locator('[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
+  await phase.selectOption('all');
+ });
+ test('YEB-FCH-35 @auth @readonly: móvil 390px permite consultar equipos y cambiar de vista',async({page},t)=>{
+  t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
+  await page.setViewportSize({width:390,height:844});await club(page);
+  const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-matrix-mobile')).toBeVisible();
+  await expect(board.locator('.ops-task-list')).toBeVisible();
+  const toolbar=page.locator('.ops-view-switch');await expect(toolbar).toBeVisible();
+  const width=page.viewportSize().width;
+  for(const node of [toolbar,page.locator('#clubView .ops-shared-filters'),board]){
+   const box=await node.boundingBox();expect(box).not.toBeNull();
+   expect(box.x).toBeGreaterThanOrEqual(-1);expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  }
+  await page.locator('[data-fch4-mode="list"]').click();
+  await expect(page.locator('#fch4AdvancedArea')).toBeVisible();
+  await page.locator('[data-fch4-mode="control"]').click();await expect(board).toBeVisible();
+ });
+ test('YEB-FCH-36 @auth @readonly: tableta 768px utiliza tarjetas, escritorio 1024px matriz',async({page},t)=>{
+  desktop(t);await page.setViewportSize({width:768,height:900});await club(page);
+  const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-matrix-mobile')).toBeVisible();
+  await expect(board.locator('.ops-matrix-desktop')).toBeHidden();
+  await page.setViewportSize({width:1024,height:900});
+  await expect(board.locator('.ops-matrix-desktop')).toBeVisible();
+  await expect(board.locator('.ops-matrix-mobile')).toBeHidden();
  });
 });

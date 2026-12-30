@@ -1818,3 +1818,37 @@ button.ghost.small:hover{background:#f0f7fb}
 .ops-target-requirement{outline:3px solid #177eab;outline-offset:3px;background:#eff8ff;border-radius:10px;scroll-margin-block:110px}
 @media(max-width:900px){.ops-task-workbench{grid-template-columns:1fr}.ops-task-list{max-height:340px}.ops-task-detail{position:static}}
 @media(max-width:720px){.ops-task-list{max-height:280px}.ops-task-detail{padding:12px}.ops-task-workbench__head span{display:none}.ops-task__top{align-items:flex-start}}
+
+
+/* FCH-4/I4: shared desktop-first view-mode control (reusable in operations). */
+#clubView .ops-view-switch{margin:12px 16px 8px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border:1px solid #d5e4ed;border-radius:14px;background:#f7fbfe;min-width:0}
+.ops-view-switch__buttons{display:inline-flex;gap:5px;padding:4px;border:1px solid #d5e2eb;border-radius:11px;background:#eaf1f7;max-width:100%}
+.ops-view-switch__button{border:0;border-radius:8px;min-height:44px;padding:10px 16px;background:transparent;color:#27506a;font-size:.81rem;font-weight:800;cursor:pointer;white-space:normal;text-align:center}
+.ops-view-switch__button.is-selected{background:white;color:#074a71;box-shadow:0 2px 6px rgba(5,45,75,.12)}
+.ops-view-switch__button:focus-visible{outline:3px solid #137caf;outline-offset:2px}
+.ops-view-switch__hint{font-size:.77rem;line-height:1.45;color:#567084;margin:0;flex:1;min-width:205px}
+#clubView .ops-shared-filters{margin-top:8px;margin-bottom:9px;padding-block:12px;min-width:0}
+#clubView .ops-shared-filters .section-head{margin-bottom:0}
+#clubView .ops-shared-filters .fichas-filters{margin-top:12px}
+#clubView .ops-advanced-list{min-width:0}
+#clubView .ops-advanced-list h2:focus{outline:none}
+#fch4ControlBoard[hidden],#fch4AdvancedArea[hidden]{display:none!important}
+@media (min-width:721px) and (max-width:840px){
+  .ops-matrix-desktop{display:none}
+  .ops-matrix-mobile{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;max-height:420px;overflow-y:auto}
+  .ops-team-card{min-width:0;padding:11px;border:1px solid #e0e8ef;border-radius:12px;background:#f9fbfe}
+  .ops-team-card>.ops-matrix-team{display:flex;justify-content:space-between;gap:10px;width:100%;max-width:none}
+  .ops-team-card__stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+}
+@media (max-width:720px){
+  #clubView .ops-view-switch{margin:8px 10px;padding:9px;gap:8px}
+  .ops-view-switch__buttons{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops-view-switch__button{font-size:.76rem;padding:10px 6px;min-width:0}
+  .ops-view-switch__hint{min-width:0;width:100%;font-size:.72rem}
+  #clubView .ops-shared-filters{padding-inline:11px}
+  .ops-task{min-height:48px}
+}
+
+/* Payment and RRMM are advanced-only filters, never misleading board controls. */
+#clubView[data-fch4-mode="control"] .fichas-filters>#clubPaymentFilter,
+#clubView[data-fch4-mode="control"] .fichas-filters>#clubMedicalFilter{display:none!important}
