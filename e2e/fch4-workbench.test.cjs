@@ -89,7 +89,9 @@ test('FCH4-I3-09: permission boundary disables the context action',()=>{
  assert.match(html,/data-ops-open-task="[^"]+" disabled/);
 });
 test('FCH4-I3-10: context maintains one set of official tabs, no parallel form',()=>{
- const js=app.slice(start,end);
+ const assignStart=app.indexOf('// FCH-4/I5: one player at a time;');
+ const assignEnd=app.indexOf('async function openFch4OperationalTask(',assignStart);
+ const js=app.slice(start,assignStart)+app.slice(assignEnd,end);
  assert.match(js,/activeAdminPlayerTab=task\.destination\?\.tab\|\|'summary'/);
  assert.match(js,/openFastFichasDetail\(playerId\)/);
  assert.match(js,/openRemoteAdminPlayer\(playerId\)/);
@@ -113,8 +115,8 @@ test('FCH4-I3-13: no fake age or SLA and task order is deterministic',()=>{
  assert.equal(a[0].type,'ready_to_process');assert.doesNotMatch(JSON.stringify(a),/\bSLA\b|daysOverdue/);
 });
 test('FCH4-I3-14: cache version synchronized and no new service worker release mode',()=>{
- assert.match(app,/APP_VERSION='96\.6\.95'/);
- assert.match(index,/app\.js\?v=96\.6\.95/);
- assert.match(index,/styles\.css\?v=96\.6\.95/);
- assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.95/);
+ assert.match(app,/APP_VERSION='96\.6\.96'/);
+ assert.match(index,/app\.js\?v=96\.6\.96/);
+ assert.match(index,/styles\.css\?v=96\.6\.96/);
+ assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.96/);
 });

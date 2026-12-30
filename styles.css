@@ -1852,3 +1852,28 @@ button.ghost.small:hover{background:#f0f7fb}
 /* Payment and RRMM are advanced-only filters, never misleading board controls. */
 #clubView[data-fch4-mode="control"] .fichas-filters>#clubPaymentFilter,
 #clubView[data-fch4-mode="control"] .fichas-filters>#clubMedicalFilter{display:none!important}
+
+/* FCH-4/I5 - assignment work queue: category-first, desktop productive, mobile readable. */
+.ops-assignment-board__head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.ops-assignment-board__head h3{margin:0 0 5px}
+.ops-assignment-board__head p,.ops-assignment-scope,.ops-assignment-note{font-size:.77rem;line-height:1.55;color:#63788a;margin:5px 0 10px}
+.ops-assignment-count{display:grid;grid-template-columns:auto auto;gap:3px 8px;align-items:baseline;color:#436074}
+.ops-assignment-count strong{font-size:1.1rem;color:#124968;text-align:right;font-variant-numeric:tabular-nums}
+.ops-assignment-count span{font-size:.75rem}
+.ops-assignment-category{border:1px solid #dce8f0;border-radius:12px;background:#fbfdff;margin-top:10px;overflow:hidden}
+.ops-assignment-category>summary{cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:13px 15px;background:#eff6fa;color:#16405b;list-style-position:inside}
+.ops-assignment-category>summary strong{font-size:.88rem}.ops-assignment-category>summary span{font-size:.77rem;color:#5d7180}
+.ops-assignment-category__teams{padding:10px 15px;color:#526c7c;font-size:.75rem}
+.ops-assignment-category__players{display:grid;gap:8px;padding:0 12px 12px;max-height:460px;overflow-y:auto;scrollbar-width:thin}
+.ops-assignment-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.45fr);gap:14px;align-items:center;background:#fff;border:1px solid #e0e9ef;border-radius:10px;padding:12px;min-width:0}
+.ops-assignment-row__identity{display:grid;gap:3px;min-width:0}.ops-assignment-row__identity strong{font-size:.86rem;color:#143d5b;overflow-wrap:anywhere}
+.ops-assignment-row__identity span,.ops-assignment-row__identity small{font-size:.74rem;line-height:1.35;color:#62798a}
+.ops-assignment-row__identity .ops-assignment-ok{color:#14734d;font-weight:700}.ops-assignment-row__identity .ops-assignment-wait{color:#9c6520}
+.ops-assignment-row__controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap;min-width:0}
+.ops-assignment-row__controls label{display:grid;gap:4px;min-width:170px;flex:1;font-size:.72rem;font-weight:700;color:#446273}
+.ops-assignment-row__controls select{width:100%;min-height:42px;border:1px solid #bdceda;border-radius:8px;background:#fff;color:#123e5b;padding:7px 9px;font-size:.79rem}
+.ops-assignment-row__controls button{min-height:42px;border:1px solid #b8d2e0;border-radius:8px;padding:8px 11px;font-size:.77rem;font-weight:800;cursor:pointer;background:#edf6fb;color:#165374}
+.ops-assignment-row__controls .ops-assignment-commit{background:#09648e;color:#fff;border-color:#09648e}
+.ops-assignment-row__controls button:disabled,.ops-assignment-row__controls select:disabled{opacity:.52;cursor:not-allowed}
+@media(max-width:900px){.ops-assignment-row{grid-template-columns:1fr;gap:10px}.ops-assignment-row__controls label{min-width:180px}}
+@media(max-width:560px){.ops-assignment-category__players{max-height:none;overflow:visible}.ops-assignment-board__head{display:block}.ops-assignment-count{display:flex;gap:6px;align-items:baseline;margin:8px 0}.ops-assignment-category>summary{flex-wrap:wrap}.ops-assignment-category__players{padding:0 8px 8px}.ops-assignment-row{padding:10px}.ops-assignment-row__controls{display:grid;grid-template-columns:1fr 1fr}.ops-assignment-row__controls label{grid-column:1/-1;min-width:0}.ops-assignment-row__controls button{width:100%}}

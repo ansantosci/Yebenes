@@ -116,9 +116,9 @@ test('FCH4-I4-13: advanced-only payment and medical filters are hidden in the bo
  assert.match(css,/#clubView\[data-fch4-mode="control"\] \.fichas-filters>#clubMedicalFilter/);
  assert.match(app,/root\.dataset\.fch4Mode=mode/);
 });
-test('FCH4-I4-14: application and cache all move together to version 96.6.95',()=>{
- assert.equal(version.version,'96.6.95');
- assert.match(app,/APP_VERSION='96\.6\.95'/);
- for(const asset of ['app.js','styles.css'])assert.ok(html.includes(asset+'?v=96.6.95'));
- assert.match(sw,/los-yebenes-v96\.6\.95/);
+test('FCH4-I4-14: application and cache all move together to version 96.6.96',()=>{
+ assert.equal(version.version,'96.6.96');
+ assert.match(app,/APP_VERSION='96\.6\.96'/);
+ for(const asset of ['app.js','styles.css'])assert.ok(html.includes(asset+'?v=96.6.96'));
+ assert.match(sw,/los-yebenes-v96\.6\.96/);
 });

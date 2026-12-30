@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.95';
+const APP_VERSION='96.6.96';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2220,11 +2220,39 @@ const ControlBoardUI={
       <p class="ops-task-detail__hint">${allowed?'El expediente se abre en el componente existente. Las operaciones mantienen sus confirmaciones y permisos.':'No tienes permisos para abrir este expediente desde el perfil actual.'}</p>`:
       '<p class="ops-empty">Selecciona un equipo, etapa o responsabilidad con actuaciones para ver el detalle.</p>';
     const pos=selected?items.findIndex(item=>item.key===selected.key):-1;
-    return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">4. Mesa de resolución</h3><span>${items.length} actuaciones · ordenadas por tipo y jugador, sin antigüedades inventadas</span></div></div>
+    return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">5. Mesa de resolución</h3><span>${items.length} actuaciones · ordenadas por tipo y jugador, sin antigüedades inventadas</span></div></div>
       <div class="ops-task-workbench"><div class="ops-task-list" role="group" aria-label="Actuaciones de la selección">${list}</div>
       <aside class="ops-task-detail" aria-label="Detalle de la actuación" aria-live="polite" aria-atomic="true"><div class="ops-task-detail__nav"><strong>Panel de actuación</strong><span>
       <button type="button" data-ops-task-step="-1" aria-label="Actuación anterior" ${pos<=0?'disabled':''}>←</button>
       <button type="button" data-ops-task-step="1" aria-label="Actuación siguiente" ${pos<0||pos===items.length-1?'disabled':''}>→</button></span></div>${detail}</aside></div></section>`;
+  },
+  // Generic category-grouped assignment queue. Business eligibility and permitted
+  // targets come exclusively from the adapter; the UI has no independent rules.
+  groupedAssignments(model,{canManage=false}={}){
+    const items=model.groups.map(group=>{
+      const players=group.players.map(item=>{
+        const allowed=canManage&&item.ready&&group.teams.length>0;
+        const options=group.teams.map(team=>`<option value="${esc(team.id)}">${esc(team.name)}${team.modality?' · '+esc(team.modality):''}</option>`).join('');
+        return `<article class="ops-assignment-row" data-ops-assign-player="${esc(item.id)}">
+          <div class="ops-assignment-row__identity"><strong>${esc(item.name)}</strong><span>${esc(item.stageLabel)}</span><small class="${item.ready?'ops-assignment-ok':'ops-assignment-wait'}">${esc(item.reason)}</small></div>
+          <div class="ops-assignment-row__controls"><label>Equipo de destino<select data-ops-assign-select="${esc(item.id)}" aria-label="Equipo para ${esc(item.name)}" ${allowed?'':'disabled'}><option value="">Selecciona equipo</option>${options}</select></label>
+            <button type="button" class="ops-assignment-commit" data-ops-assign-save="${esc(item.id)}" disabled>Asignar</button>
+            <button type="button" class="ops-assignment-open" data-ops-assign-open="${esc(item.id)}" ${canManage?'':'disabled'}>Abrir ficha</button></div>
+        </article>`;
+      }).join('');
+      return `<details class="ops-assignment-category" open><summary><strong>${esc(group.name)}</strong><span>${group.players.length} sin equipo · ${group.ready} asignables</span></summary>
+        <div class="ops-assignment-category__teams">${group.teams.length?`Equipos disponibles: ${group.teams.map(t=>esc(t.name)).join(' · ')}`:'No hay equipos activos de esta categoría en la temporada.'}</div>
+        <div class="ops-assignment-category__players">${players}</div></details>`;
+    }).join('');
+    const headline=model.historical?'Consulta histórica: no se pueden realizar asignaciones.':
+      'Agrupados por la categoría oficial de la inscripción. Solo aparecen equipos activos compatibles de esta temporada.';
+    return `<section class="ops-board__section ops-assignment-board" aria-labelledby="opsAssignmentTitle"><div class="ops-assignment-board__head"><div>
+      <h3 id="opsAssignmentTitle">4. Asignar equipo a jugadores sin equipo</h3>
+      <p>${headline}</p></div><div class="ops-assignment-count"><strong>${model.total}</strong><span>sin equipo</span><strong>${model.ready}</strong><span>asignables</span></div></div>
+      <p class="ops-assignment-scope">Vista por categoría y búsqueda. Es independiente del filtro de equipo: los jugadores sin equipo nunca pertenecen todavía a uno.</p>
+      ${items||'<p class="ops-empty">No hay jugadores sin equipo en las categorías y búsqueda seleccionadas.</p>'}
+      <p class="ops-assignment-note">Las inscripciones en revisión o devueltas no se asignan hasta validar los datos. Cada asignación requiere confirmación y utiliza la RPC autorizada con control de concurrencia.</p>
+    </section>`;
   },
   matrix(model,selection){
     const head=model.stages.map(s=>`<th scope="col">${esc(s.short)}</th>`).join('');
@@ -2280,6 +2308,53 @@ function fichasControlBoardModel(players,teams,{historical=false,category='all',
       blocked:work.filter(t=>t.status==='blocked').length},
     totalTasks:work.length};
 }
+// Assignment targets must use the SAME management season as the Fichas
+// snapshot, including Club profiles without permission to switch seasons.
+function fichasAssignmentSeasonTeams(){
+  const season=fichasManagementSeason();
+  return season?dbTeams.filter(t=>t.seasonId===season.id):[];
+}
+// FCH-4/I5: category-first, unassigned enrollment work queue. Read-only
+// projection of the already authorized Fichas snapshot, never a new RPC/read.
+// A category comes from the current season inscription, NOT inferred birth age.
+function fichasCategoryAssignmentModel(players,seasonTeams,{historical=false,category='all',query=''}={}){
+  const q=String(query||'').trim().toLocaleLowerCase('es');
+  const eligible=(players||[]).filter(v=>v?.inscription&&v.inscription.estado!=='cancelada'&&
+    fichasSeasonIncludes(v)&&!v.assignment&&
+    (category==='all'||v.inscription.categoria_id===category)&&
+    (!q||String(v.name||'').toLocaleLowerCase('es').includes(q)));
+  const groups=new Map();
+  for(const player of eligible){
+    const catId=player.inscription.categoria_id||'uncategorized';
+    if(!groups.has(catId)){
+      const teams=(seasonTeams||[]).filter(t=>t.active===true&&!!player.inscription.categoria_id&&
+        t.categoryId===player.inscription.categoria_id)
+        .sort((a,b)=>String(a.name).localeCompare(String(b.name),'es',{numeric:true}));
+      groups.set(catId,{id:catId,name:catId==='uncategorized'?'Categoría pendiente':
+        (player.categoryName||dbCategoryName(catId)),teams,players:[],ready:0});
+    }
+    const group=groups.get(catId),state=player.inscription.estado;
+    const statusOk=['datos_validados','documentacion_validada','lista_para_federar'].includes(state);
+    const ready=!historical&&player.active!==false&&statusOk&&group.teams.length>0;
+    const reason=historical?'Consulta histórica: solo lectura':player.active===false?'Jugador inactivo':
+      state==='pendiente_revision_inicial'?'Primero validar datos personales':
+      state==='devuelta_familia'?'Esperando correcciones de la familia':
+      state==='ficha_tramitada'?'Incoherencia: ficha tramitada sin equipo':
+      !player.inscription.categoria_id?'La inscripción no tiene categoría válida':
+      !statusOk?'Revisar el estado de inscripción':
+      !group.teams.length?'Sin equipos activos compatibles':
+      'Datos validados: puede asignarse a un equipo';
+    group.players.push({id:player.id,inscriptionId:player.inscription.id,
+      name:player.name||'Jugador',stage:state,stageLabel:remotePlayerStateLabel(player),
+      ready,reason});
+    if(ready)group.ready++;
+  }
+  const sorted=[...groups.values()].sort((a,b)=>
+    categoryAgeOrder(a.id)-categoryAgeOrder(b.id)||a.name.localeCompare(b.name,'es'));
+  for(const group of sorted)group.players.sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  return {historical,total:eligible.length,ready:sorted.reduce((sum,g)=>sum+g.ready,0),groups:sorted};
+}
+// FCH-4/I5 END
 // FCH-4/I3: project task rows once for the queue and contextual panel. It is
 // deliberately read-only; age/SLA is not derived without an audited date.
 // FCH-4/I4: interaction only. Both views share filters, reads and permissions.
@@ -2349,6 +2424,65 @@ function renderFch4Workbench({focus='task'}={}){
     el=>el.dataset.opsTask===fch4FocusedTaskKey);
   match?.focus({preventScroll:true});
 }
+// FCH-4/I5: one player at a time; the existing RPC 115/112 enforces JWT,
+// authorized role, revision CAS, idempotency, same-season/category and auditing.
+const fch4AssignmentBusy=new Set();
+function fch4AssignmentCurrentPlayer(id){
+  const rows=canUseFastFichas()?fichasListSnapshot?.rows||[]:remoteClubPlayers;
+  return rows.find(p=>p.id===id)||null;
+}
+function fch4AssignmentCandidate(playerId,teamId){
+  const player=fch4AssignmentCurrentPlayer(playerId);
+  if(!player)return null;
+  const model=fichasCategoryAssignmentModel([player],fichasAssignmentSeasonTeams());
+  const group=model.groups[0],entry=group?.players.find(p=>p.id===playerId);
+  const target=group?.teams.find(t=>t.id===teamId);
+  return entry?.ready&&target&&player.inscription?.id===entry.inscriptionId?
+    {player,entry,target}:null;
+}
+async function openFch4AssignmentDetail(playerId){
+  if(activeClubViewId()!=='clubView'||currentUser?.source!=='supabase'||
+    !can('players.manage')||fichasHistoricalSeason()||$('#adminPlayerModal')?.open)return;
+  const player=fch4AssignmentCurrentPlayer(playerId);
+  if(!player||player.assignment||player.inscription?.estado==='cancelada')return;
+  activeAdminPlayerTab=['pendiente_revision_inicial','devuelta_familia'].includes(player.inscription.estado)?'summary':'data';
+  if(canUseFastFichas())await openFastFichasDetail(playerId);
+  else await openRemoteAdminPlayer(playerId);
+}
+async function saveFch4CategoryAssignment(playerId,teamId){
+  if(activeClubViewId()!=='clubView'||currentUser?.source!=='supabase'||
+    !can('players.manage')||!activeProfileForRole()?.grantId||fichasHistoricalSeason()||
+    $('#adminPlayerModal')?.open||fch4AssignmentBusy.has(playerId))return;
+  const initial=fch4AssignmentCandidate(playerId,teamId);
+  if(!initial){await showAppMessage('La inscripción debe estar validada y el equipo debe ser activo y compatible con su categoría. Actualiza el Centro de Control.',{tone:'warning'});return;}
+  const context=canUseFastFichas()?fichasListContextKey():clubLoadContextKey();
+  const grant=activeProfileForRole().grantId;
+  fch4AssignmentBusy.add(playerId);
+  try{
+    const confirmed=await showAppConfirm({title:'Confirmar asignación de equipo',confirmLabel:'Asignar equipo',
+      message:`${initial.player.name} · ${initial.player.categoryName||'Categoría'}\nEquipo: ${initial.target.name}\n\nEsta asignación afectará a la inscripción de la temporada y quedará auditada.`});
+    if(!confirmed)return;
+    const currentContext=canUseFastFichas()?fichasListContextKey():clubLoadContextKey();
+    const again=fch4AssignmentCandidate(playerId,teamId);
+    if(activeClubViewId()!=='clubView'||fichasHistoricalSeason()||grant!==activeProfileForRole()?.grantId||
+      currentContext!==context||!again||again.entry.inscriptionId!==initial.entry.inscriptionId){
+      await showAppMessage('La ficha, el perfil o la temporada ha cambiado. Revisa la asignación antes de repetirla.',{tone:'warning'});return;
+    }
+    let saved=false;
+    try{
+      await perf01aChangeTeamForInscription(again.entry.inscriptionId,teamId,'Asignación inicial desde Centro de Control');
+      saved=true;
+      await renderRemoteClub({refresh:true,requireFresh:true});
+      await showAppMessage(`Equipo asignado: ${again.target.name}. La mesa de pendientes se ha actualizado.`,{title:'Asignación registrada'});
+    }catch(err){
+      const uncertain=!saved&&String(err.message||err).includes('Asignación procesada, pero el contexto ha cambiado');
+      const message=saved?'La asignación se ha guardado, pero la actualización de la mesa no se ha completado. Recarga Fichas antes de continuar.':
+        uncertain?'El backend ha procesado la asignación mientras cambiaba el contexto. Recarga Fichas para comprobarla; no la repitas todavía.':
+        'No se pudo registrar la asignación: '+String(err.message||err);
+      await showAppMessage(message,{title:saved||uncertain?'Comprobar asignación':'Asignación no registrada',tone:'warning'});
+    }
+  }finally{fch4AssignmentBusy.delete(playerId);}
+}
 async function openFch4OperationalTask(key){
   if(activeClubViewId()!=='clubView'||currentUser?.source!=='supabase'||!can('players.manage')||fichasHistoricalSeason())return;
   const task=fch4VisibleTasks.find(item=>item.key===key);if(!task)return;
@@ -2394,6 +2528,9 @@ function renderFichasControlBoard(players,season){
       {id:'blocked',label:'Bloqueos',count:model.actors.blocked,description:'Requieren revisión previa',tone:'danger'}
     ].map(metric=>ControlBoardUI.metric({...metric,selected:selection.owner===metric.id})).join('')}</div></section>
     <section class="ops-board__section" aria-labelledby="opsMatrixTitle"><div class="ops-board__matrix-head"><h3 id="opsMatrixTitle">3. Situación por equipos</h3><span>${model.teams.length} equipos con fichas · selecciona una celda</span></div>${ControlBoardUI.matrix(model,selection)}</section>
+    ${ControlBoardUI.groupedAssignments(fichasCategoryAssignmentModel(players,fichasAssignmentSeasonTeams(),{
+      historical:model.historical,category:$('#clubCategoryFilter')?.value||'all',
+      query:$('#searchInput')?.value||''}),{canManage:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical})}
     <div class="ops-task-workbench-wrapper">${ControlBoardUI.worklist(work,fch4FocusedTaskKey,{canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical})}</div>
     <p class="ops-board__foot">${model.historical?'Temporada histórica: únicamente consulta de estados y equipos.':'Elige una actuación y usa el panel para abrir el expediente exacto. Al guardar, la mesa recalcula los pendientes; puedes continuar con la siguiente tarea.'} La búsqueda y categoría afectan a todo el centro; RRMM y pago solo al listado avanzado.</p>`;
 }
@@ -6114,8 +6251,29 @@ $$('#clubView [data-fch4-mode]').forEach(button=>button.addEventListener('click'
   setFch4ViewMode(button.dataset.fch4Mode,{moveFocus:true});
 }));
 setFch4ViewMode('control');
+$('#fch4ControlBoard')?.addEventListener('change',event=>{
+  const select=event.target.closest('select[data-ops-assign-select]');
+  if(!select||!event.currentTarget.contains(select))return;
+  const row=select.closest('[data-ops-assign-player]');
+  const button=row?.querySelector('[data-ops-assign-save]');
+  if(button)button.disabled=!select.value||fch4AssignmentBusy.has(row.dataset.opsAssignPlayer);
+});
 $('#fch4ControlBoard')?.addEventListener('click',event=>{
   const button=event.target.closest('button');if(!button||!event.currentTarget.contains(button))return;
+  if(button.hasAttribute('data-ops-assign-open')){
+    void openFch4AssignmentDetail(button.dataset.opsAssignOpen);return;
+  }
+  if(button.hasAttribute('data-ops-assign-save')){
+    const row=button.closest('[data-ops-assign-player]');
+    const teamId=row?.querySelector('[data-ops-assign-select]')?.value||'';
+    if(row&&teamId){button.disabled=true;
+      void saveFch4CategoryAssignment(row.dataset.opsAssignPlayer,teamId).finally(()=>{
+        if(button.isConnected)button.disabled=!can('players.manage')||
+          fichasHistoricalSeason()||row.querySelector('[data-ops-assign-select]')?.value!==teamId;
+      });
+    }
+    return;
+  }
   if(button.hasAttribute('data-ops-task')){
     if(fch4VisibleTasks.some(t=>t.key===button.dataset.opsTask)){
       fch4FocusedTaskKey=button.dataset.opsTask;

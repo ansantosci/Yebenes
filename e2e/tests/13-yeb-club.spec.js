@@ -363,3 +363,53 @@ test.describe('FCH-4: consolidación responsive y listado avanzado',()=>{
   await expect(board.locator('.ops-matrix-mobile')).toBeHidden();
  });
 });
+
+
+// FCH-4/I5: category-first assignment, all browser cases are read-only.
+// Real team writes must use the existing TEST-S authorization and RESET gates.
+test.describe('FCH-4: asignaciones iniciales por categoría',()=>{
+ test.skip(!available('club'),'Sin Club TEST-ACCESS autenticado');
+ test('YEB-FCH-37 @auth @readonly: panel de jugadores sin equipo muestra categorías y destinos válidos',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard');
+  const section=board.locator('.ops-assignment-board');
+  await expect(section).toBeVisible({timeout:30000});
+  await expect(section.locator('#opsAssignmentTitle')).toContainText('Asignar equipo');
+  const items=section.locator('.ops-assignment-row');
+  if(await items.count()){
+    const first=items.first();
+    await expect(first.locator('[data-ops-assign-open]')).toBeVisible();
+    const select=first.locator('[data-ops-assign-select]');
+    const assign=first.locator('[data-ops-assign-save]');
+    await expect(assign).toBeDisabled();
+    if(await select.isEnabled()&&await select.locator('option').count()>1){
+      await select.selectOption({index:1});
+      await expect(assign).toBeEnabled(); // Never click: no write in browser suite.
+    }
+  }else await expect(section.locator('.ops-empty')).toBeVisible();
+ });
+ test('YEB-FCH-38 @auth @readonly: categoría filtra asignaciones sin alterar equipos ni estado',async({page},t)=>{
+  desktop(t);await club(page);
+  const category=page.locator('#clubCategoryFilter');
+  await expect(category).toBeVisible();
+  const section=page.locator('#fch4ControlBoard .ops-assignment-board');
+  const options=await category.locator('option').count();
+  if(options>1){
+    await category.selectOption({index:1});
+    await expect(section).toBeVisible();
+    await expect(page.locator('#clubTeamFilter')).toHaveValue('all');
+    await category.selectOption('all');
+  }
+  await expect(section).toBeVisible();
+ });
+ test('YEB-FCH-39 @auth @readonly: móvil 390px permite examinar cola por categoría',async({page},t)=>{
+  t.skip(t.project.name!=='mobile-chrome','Vista móvil solo mobile-chrome');
+  await page.setViewportSize({width:390,height:844});await club(page);
+  const section=page.locator('#fch4ControlBoard .ops-assignment-board');
+  await expect(section).toBeVisible({timeout:30000});
+  const box=await section.boundingBox();expect(box).not.toBeNull();
+  expect(box.x).toBeGreaterThanOrEqual(-1);
+  expect(box.x+box.width).toBeLessThanOrEqual(391);
+  await expect(section.locator('.ops-assignment-count')).toBeVisible();
+ });
+});
