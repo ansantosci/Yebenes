@@ -120,3 +120,24 @@ test('FCH4-I6-11: browser review_data uses real Resumen workflow, legacy list un
  assert.doesNotMatch(body,/data-player-tab=\"data\"/);
  assert.match(spec,/YEB-FCH-28 @auth @readonly: cola revisar datos abre Datos/);
 });
+
+// Cert #487: selectors must not be ambiguous when both the view root and
+// its mode button carry data-fch4-mode, or stages repeat in matrix cells.
+test('FCH4-I6-12: read-only YEB-FCH-29 stage locator targets flow, not matrix',()=>{
+ const spec=fs.readFileSync(path.join(root,'e2e/tests/13-yeb-club.spec.js'),'utf8');
+ const begin=spec.indexOf("test('YEB-FCH-29 ");
+ const end=spec.indexOf("test('YEB-FCH-30 ",begin);
+ assert.ok(begin>=0&&end>begin);
+ const body=spec.slice(begin,end);
+ assert.match(body,/board\.locator\('\.ops-flow \[data-ops-stage="datos_validados"\]'\)/);
+ assert.doesNotMatch(body,/board\.locator\('\[data-ops-stage="datos_validados"\]'\)/);
+ assert.match(app,/class="ops-flow"/);
+ assert.match(app,/ops-matrix-desktop/);
+});
+test('FCH4-I6-13: read-only mode selector targets button, not view root',()=>{
+ const spec=fs.readFileSync(path.join(root,'e2e/tests/13-yeb-club.spec.js'),'utf8');
+ const control=spec.match(/page\.locator\('\#clubView \.ops-view-switch button\[data-fch4-mode="control"\]'\)/g)||[];
+ assert.equal(control.length,4);
+ assert.doesNotMatch(spec,/page\.locator\('\[data-fch4-mode="control"\]'\)/);
+ assert.match(app,/root\.dataset\.fch4Mode=mode/);
+});

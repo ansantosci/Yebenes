@@ -250,7 +250,7 @@ test.describe('FCH-4: Centro de Control (solo lectura)',()=>{
  test('YEB-FCH-29 @auth @readonly: escritorio presenta flujo, matriz y filtros reversibles',async({page},t)=>{
   desktop(t);await club(page);
   const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible();
-  await expect(board.locator('[data-ops-stage="datos_validados"]')).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-flow [data-ops-stage="datos_validados"]')).toBeVisible({timeout:30000});
   await expect(board.locator('.ops-matrix-desktop')).toBeVisible();
   await expect(board.locator('[data-ops-owner="waiting_any_family"]')).toBeVisible();
   await board.locator('.ops-flow [data-ops-stage="datos_validados"]').click();
@@ -327,17 +327,17 @@ test.describe('FCH-4: consolidación responsive y listado avanzado',()=>{
   desktop(t);await club(page);
   const board=page.locator('#fch4ControlBoard'),legacy=page.locator('#fch4AdvancedArea');
   await expect(board).toBeVisible({timeout:30000});await expect(legacy).toBeHidden();
-  await expect(page.locator('[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#clubView .ops-view-switch button[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
   const category=page.locator('#clubCategoryFilter');await expect(category).toBeVisible();
   const phase=page.locator('#statusFilter');await phase.selectOption('datos_validados');
   await advancedList(page);
   await expect(phase).toHaveValue('datos_validados');
   await expect(page.locator('#clubPaginationTop')).toBeVisible();
   await expect(page.locator('#adminTable tr').first()).toBeVisible({timeout:30000});
-  await page.locator('[data-fch4-mode="control"]').click();
+  await page.locator('#clubView .ops-view-switch button[data-fch4-mode="control"]').click();
   await expect(board).toBeVisible();await expect(legacy).toBeHidden();
   await expect(phase).toHaveValue('datos_validados');
-  await expect(page.locator('[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#clubView .ops-view-switch button[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
   await phase.selectOption('all');
  });
  test('YEB-FCH-35 @auth @mobile @readonly: móvil 390px permite consultar equipos y cambiar de vista',async({page},t)=>{
@@ -354,7 +354,7 @@ test.describe('FCH-4: consolidación responsive y listado avanzado',()=>{
   }
   await page.locator('[data-fch4-mode="list"]').click();
   await expect(page.locator('#fch4AdvancedArea')).toBeVisible();
-  await page.locator('[data-fch4-mode="control"]').click();await expect(board).toBeVisible();
+  await page.locator('#clubView .ops-view-switch button[data-fch4-mode="control"]').click();await expect(board).toBeVisible();
  });
  test('YEB-FCH-36 @auth @readonly: tableta 768px utiliza tarjetas, escritorio 1024px matriz',async({page},t)=>{
   desktop(t);await page.setViewportSize({width:768,height:900});await club(page);
