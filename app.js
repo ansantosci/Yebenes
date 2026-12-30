@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.93';
+const APP_VERSION='96.6.94';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -1619,7 +1619,7 @@ async function declareRffmRequirementDone(player,reqId,button){
 }
 function renderAdminFederationRequirements(v){
   const box=$('#adminFederationRequirements');if(!box)return;const canManage=can('players.manage');
-  box.innerHTML=federationProgressHtml(v)+(v.requirements||[]).map(req=>{const [cls,label]=federationReqState(req),doc=currentFedDoc(v,req);const actions=[];if(doc)actions.push(`<button type="button" class="secondary tiny view-fed-doc" data-path="${esc(doc.storage_path)}">Ver documento</button>`);if(canManage&&req.estado==='aportado')actions.push(`<button type="button" class="primary tiny validate-fed-req" data-id="${req.id}">Validar</button>`,`<button type="button" class="return-button tiny reject-fed-req" data-id="${req.id}">Rechazar</button>`);if(canManage&&req.estado==='declarado_realizado'&&!req.requiere_archivo)actions.push(`<button type="button" class="primary tiny validate-fed-req" data-id="${req.id}">Verificar y validar</button>`,`<button type="button" class="return-button tiny reject-fed-req" data-id="${req.id}">No se ha podido verificar</button>`);if(canManage&&req.estado==='validado'&&req.requiere_archivo)actions.push(`<button type="button" class="secondary tiny request-new-fed-doc" data-id="${req.id}">Solicitar nueva versión</button>`);if(canManage&&req.estado==='validado'&&!req.requiere_archivo)actions.push(`<button type="button" class="secondary tiny change-fed-req" data-id="${req.id}">Cambiar validación</button>`);const waiting=req.estado==='rechazado'?`<div class="meta">${req.requiere_archivo?'Esperando documento corregido de la familia.':'Esperando que tutor/jugador comunique de nuevo la realización en RFFM.'}</div>`:req.estado==='nueva_version_solicitada'?'<div class="meta">Esperando la nueva versión solicitada.</div>':req.estado==='pendiente'&&!req.requiere_archivo?'<div class="meta">Pendiente de que tutor/jugador indique que lo ha realizado en la RFFM.</div>':req.estado==='declarado_realizado'?`<div class="meta">Tutor/jugador indica realizado${req.declarado_realizado_at?` el ${esc(fmt(req.declarado_realizado_at.slice(0,10)))}`:''}. Pendiente de comprobación por el club.</div>`:'';return `<div class="federation-requirement"><div class="row"><div><strong>${esc(req.nombre)}</strong>${doc?`<div class="meta">${esc(doc.nombre_original)}${doc.subtipo?' · '+esc(identitySubtypeLabel(doc.subtipo)):''}</div>`:''}${req.motivo_rechazo?`<div class="meta return-note">Motivo del rechazo: ${esc(req.motivo_rechazo)}</div>`:''}${req.motivo_nueva_version?`<div class="meta return-note">Nueva versión solicitada: ${esc(req.motivo_nueva_version)}</div>`:''}${waiting}</div><span class="status ${cls}">${esc(label)}</span></div><div class="workflow-actions">${actions.join('')}</div></div>`}).join('')||'<div class="meta">No hay requisitos inicializados.</div>';
+  box.innerHTML=federationProgressHtml(v)+(v.requirements||[]).map(req=>{const [cls,label]=federationReqState(req),doc=currentFedDoc(v,req);const actions=[];if(doc)actions.push(`<button type="button" class="secondary tiny view-fed-doc" data-path="${esc(doc.storage_path)}">Ver documento</button>`);if(canManage&&req.estado==='aportado')actions.push(`<button type="button" class="primary tiny validate-fed-req" data-id="${req.id}">Validar</button>`,`<button type="button" class="return-button tiny reject-fed-req" data-id="${req.id}">Rechazar</button>`);if(canManage&&req.estado==='declarado_realizado'&&!req.requiere_archivo)actions.push(`<button type="button" class="primary tiny validate-fed-req" data-id="${req.id}">Verificar y validar</button>`,`<button type="button" class="return-button tiny reject-fed-req" data-id="${req.id}">No se ha podido verificar</button>`);if(canManage&&req.estado==='validado'&&req.requiere_archivo)actions.push(`<button type="button" class="secondary tiny request-new-fed-doc" data-id="${req.id}">Solicitar nueva versión</button>`);if(canManage&&req.estado==='validado'&&!req.requiere_archivo)actions.push(`<button type="button" class="secondary tiny change-fed-req" data-id="${req.id}">Cambiar validación</button>`);const waiting=req.estado==='rechazado'?`<div class="meta">${req.requiere_archivo?'Esperando documento corregido de la familia.':'Esperando que tutor/jugador comunique de nuevo la realización en RFFM.'}</div>`:req.estado==='nueva_version_solicitada'?'<div class="meta">Esperando la nueva versión solicitada.</div>':req.estado==='pendiente'&&!req.requiere_archivo?'<div class="meta">Pendiente de que tutor/jugador indique que lo ha realizado en la RFFM.</div>':req.estado==='declarado_realizado'?`<div class="meta">Tutor/jugador indica realizado${req.declarado_realizado_at?` el ${esc(fmt(req.declarado_realizado_at.slice(0,10)))}`:''}. Pendiente de comprobación por el club.</div>`:'';return `<div class="federation-requirement" data-document-requirement="${esc(req.id)}" tabindex="-1"><div class="row"><div><strong>${esc(req.nombre)}</strong>${doc?`<div class="meta">${esc(doc.nombre_original)}${doc.subtipo?' · '+esc(identitySubtypeLabel(doc.subtipo)):''}</div>`:''}${req.motivo_rechazo?`<div class="meta return-note">Motivo del rechazo: ${esc(req.motivo_rechazo)}</div>`:''}${req.motivo_nueva_version?`<div class="meta return-note">Nueva versión solicitada: ${esc(req.motivo_nueva_version)}</div>`:''}${waiting}</div><span class="status ${cls}">${esc(label)}</span></div><div class="workflow-actions">${actions.join('')}</div></div>`}).join('')||'<div class="meta">No hay requisitos inicializados.</div>';
   $$('.view-fed-doc').forEach(b=>b.onclick=async()=>{try{await openFederationDocument(b.dataset.path)}catch(err){showAppMessage(`No se puede abrir: ${err.message||err}`)}});
   $$('.validate-fed-req').forEach(b=>b.onclick=()=>reviewFederationRequirement(v,b.dataset.id,'validado'));
   $$('.reject-fed-req').forEach(b=>b.onclick=()=>reviewFederationRequirement(v,b.dataset.id,'rechazado'));
@@ -2197,6 +2197,35 @@ const ControlBoardUI={
   stage({id,label,count,selected=false,tone='neutral'}){
     return `<button type="button" class="ops-stage ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-stage="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} expedientes"><span class="ops-stage__number">${count}</span><span class="ops-stage__label">${esc(label)}</span></button>`;
   },
+  // Generic worklist renderer. The domain adapter supplies labels, grouping,
+  // owner, destination and availability; this component never computes rights.
+  worklist(items,focusedKey,{canInspect=false}={}){
+    const selected=items.find(item=>item.key===focusedKey)||items[0]||null;
+    const list=items.length?items.map(item=>{
+      const active=selected?.key===item.key,actor=item.actor==='club'?'Club':item.actor==='familia'?'Familia':'Revisión';
+      return `<button type="button" class="ops-task${active?' is-selected':''}" data-ops-task="${esc(item.key)}" aria-pressed="${active}">
+        <span class="ops-task__top"><strong>${esc(item.subject)}</strong><span class="ops-task__owner">${esc(actor)}</span></span>
+        <span class="ops-task__title">${esc(item.title)}</span><span class="ops-task__meta">${esc(item.teamName)} · ${esc(item.stageLabel)}</span>
+        ${item.requirementName?`<span class="ops-task__meta">Requisito: ${esc(item.requirementName)}</span>`:''}
+        ${item.groupCount>1?`<span class="ops-task__meta">Incidencia común · ${item.groupCount} expedientes</span>`:''}
+      </button>`;
+    }).join(''):'<p class="ops-empty">No hay actuaciones con los filtros seleccionados.</p>';
+    const allowed=canInspect&&selected?.available!==false;
+    const detail=selected?`<div class="ops-task-detail__identity"><strong>${esc(selected.subject)}</strong><small>${esc(selected.teamName)} · ${esc(selected.categoryName)}</small></div>
+      <h4>${esc(selected.title)}</h4><p class="ops-task-detail__reason">${esc(selected.requirementName?'Requisito: '+selected.requirementName:selected.reason)}</p>
+      <dl><div><dt>Responsable</dt><dd>${esc(selected.actor==='club'?'Club':selected.actor==='familia'?'Familia / jugador':'Administración')}</dd></div>
+        <div><dt>Situación</dt><dd>${esc(selected.status==='actionable'?'Acción disponible':selected.status==='waiting'?'Esperando aportación':'Bloqueada')}</dd></div>
+        <div><dt>Destino</dt><dd>${esc(selected.destinationLabel)}</dd></div></dl>
+      <div class="ops-task-detail__actions"><button type="button" data-ops-open-task="${esc(selected.key)}" ${allowed?'':'disabled'}>${esc(selected.type==='configure_economy'?'Abrir configuración económica':'Abrir expediente en '+selected.destinationLabel)}</button></div>
+      <p class="ops-task-detail__hint">${allowed?'El expediente se abre en el componente existente. Las operaciones mantienen sus confirmaciones y permisos.':'No tienes permisos para abrir este expediente desde el perfil actual.'}</p>`:
+      '<p class="ops-empty">Selecciona un equipo, etapa o responsabilidad con actuaciones para ver el detalle.</p>';
+    const pos=selected?items.findIndex(item=>item.key===selected.key):-1;
+    return `<section class="ops-board__section" aria-labelledby="opsTasksTitle"><div class="ops-task-workbench__head"><div><h3 id="opsTasksTitle">4. Mesa de resolución</h3><span>${items.length} actuaciones · ordenadas por tipo y jugador, sin antigüedades inventadas</span></div></div>
+      <div class="ops-task-workbench"><div class="ops-task-list" role="group" aria-label="Actuaciones de la selección">${list}</div>
+      <aside class="ops-task-detail" aria-label="Detalle de la actuación"><div class="ops-task-detail__nav"><strong>Panel de actuación</strong><span>
+      <button type="button" data-ops-task-step="-1" aria-label="Actuación anterior" ${pos<=0?'disabled':''}>←</button>
+      <button type="button" data-ops-task-step="1" aria-label="Actuación siguiente" ${pos<0||pos===items.length-1?'disabled':''}>→</button></span></div>${detail}</aside></div></section>`;
+  },
   matrix(model,selection){
     const head=model.stages.map(s=>`<th scope="col">${esc(s.short)}</th>`).join('');
     const value=(team,stage)=>team.counts[stage.id]||0;
@@ -2251,6 +2280,89 @@ function fichasControlBoardModel(players,teams,{historical=false,category='all',
       blocked:work.filter(t=>t.status==='blocked').length},
     totalTasks:work.length};
 }
+// FCH-4/I3: project task rows once for the queue and contextual panel. It is
+// deliberately read-only; age/SLA is not derived without an audited date.
+let fch4FocusedTaskKey=null;
+let fch4VisibleTasks=[];
+function fichasControlTaskRows(players,{historical=false,category='all',team='all',stage='all',owner='all',query=''}={}){
+  if(historical)return [];
+  const term=String(query||'').trim().toLocaleLowerCase('es'),byKey=new Map();
+  const ownerMatch=t=>owner==='all'||
+    (owner==='club'&&t.actor==='club'&&t.status==='actionable')||
+    (owner==='waiting_any_family'&&t.actor==='familia'&&t.status==='waiting')||
+    (owner==='familia'&&t.actor==='familia'&&['correct_data','correct_requirement'].includes(t.type))||
+    (owner==='blocked'&&t.status==='blocked')||
+    (owner==='docs_incomplete'&&['review_docs','correct_requirement','provide_requirement'].includes(t.type))||
+    (owner==='review_data'&&t.type==='review_data')||
+    (owner==='review_docs'&&t.type==='review_docs')||
+    (owner==='assign_team'&&t.type==='assign_team')||
+    (owner==='ready_to_process'&&t.type==='ready_to_process');
+  for(const player of players||[]){
+    if(!player?.inscription||player.inscription.estado==='cancelada'||!fichasSeasonIncludes(player)||
+       (category!=='all'&&player.inscription.categoria_id!==category)||
+       !operationalTeamMatches(player,team)||
+       (term&&!String(player.name||'').toLocaleLowerCase('es').includes(term))||
+       !fichasPhaseMatches(player,stage))continue;
+    for(const task of fichasOperationalTasks(player)){
+      if(!ownerMatch(task))continue;
+      const key=task.groupKey||task.key,existing=byKey.get(key);
+      if(existing){existing.groupCount++;continue;}
+      const requirement=task.destination?.requirementId?
+        (player.requirements||[]).find(req=>req.id===task.destination.requirementId):null;
+      const tabs={summary:'Resumen y tramitación',data:'Datos y asignación',docs:'Documentación federativa',economic:'Economía',history:'Histórico'};
+      const group=!!task.groupKey;
+      byKey.set(key,{...task,key,groupCount:1,
+        subject:group?'Equipo: '+(player.teamName||'Sin equipo'):(player.name||'Jugador'),
+        teamName:player.teamName||'Sin equipo',teamId:player.assignment?.equipo_id||null,
+        categoryName:player.categoryName||'Sin categoría',
+        stageLabel:remotePlayerStateLabel(player),
+        destinationLabel:tabs[task.destination?.tab]||'Resumen',
+        requirementName:requirement?.nombre||'',
+        reason:task.status==='waiting'?'Pendiente de la familia o del jugador.':
+          task.status==='blocked'?'Es necesario revisar la condición bloqueante.':'Actuación pendiente del personal autorizado.'});
+    }
+  }
+  const order={ready_to_process:0,review_docs:1,review_data:2,assign_team:3,configure_economy:4,
+    missing_representation:5,readiness_inconsistent:6,automatic_progression:7};
+  return [...byKey.values()].sort((a,b)=>(order[a.type]??20)-(order[b.type]??20)||
+    a.teamName.localeCompare(b.teamName,'es')||a.subject.localeCompare(b.subject,'es')||a.key.localeCompare(b.key));
+}
+function fch4FocusRequirementInModal(task){
+  if(!task?.destination?.requirementId||task.destination.tab!=='docs')return;
+  const modal=$('#adminPlayerModal');if(!modal?.open)return;
+  const target=[...modal.querySelectorAll('[data-document-requirement]')].find(el=>
+    el.dataset.documentRequirement===task.destination.requirementId);
+  if(!target){showAppMessage('La ficha se ha abierto, pero este requisito ya no está disponible. Actualiza el Centro de Control.');return;}
+  modal.querySelectorAll('.ops-target-requirement').forEach(el=>el.classList.remove('ops-target-requirement'));
+  target.classList.add('ops-target-requirement');target.focus({preventScroll:true});
+  target.scrollIntoView({block:'center',behavior:'auto'});
+}
+function renderFch4Workbench({focus='task'}={}){
+  const wrapper=$('#fch4ControlBoard .ops-task-workbench-wrapper');if(!wrapper)return;
+  const previousScroll=wrapper.querySelector('.ops-task-list')?.scrollTop||0;
+  wrapper.innerHTML=ControlBoardUI.worklist(fch4VisibleTasks,fch4FocusedTaskKey,{
+    canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!fichasHistoricalSeason()});
+  const list=wrapper.querySelector('.ops-task-list');if(list)list.scrollTop=previousScroll;
+  const match=focus==='nav'?wrapper.querySelector('[data-ops-task-step="1"]'): [...wrapper.querySelectorAll('[data-ops-task]')].find(
+    el=>el.dataset.opsTask===fch4FocusedTaskKey);
+  match?.focus({preventScroll:true});
+}
+async function openFch4OperationalTask(key){
+  if(activeClubViewId()!=='clubView'||currentUser?.source!=='supabase'||!can('players.manage')||fichasHistoricalSeason())return;
+  const task=fch4VisibleTasks.find(item=>item.key===key);if(!task)return;
+  if($('#adminPlayerModal')?.open){showAppMessage('Cierra primero la ficha abierta para cambiar de expediente.');return;}
+  if(task.type==='configure_economy'){
+    if(!can('economy.config.manage')||!task.teamId)return;
+    try{await loadEconomicConfigs();if(activeClubViewId()==='clubView'&&!fichasHistoricalSeason())openEconomicConfig(task.teamId)}
+    catch(err){showAppMessage('No se pudo abrir la configuración económica: '+String(err.message||err))}
+    return;
+  }
+  const playerId=task.entityId;
+  activeAdminPlayerTab=task.destination?.tab||'summary';
+  if(canUseFastFichas())await openFastFichasDetail(playerId);
+  else await openRemoteAdminPlayer(playerId);
+  if(selectedRemotePlayerId===playerId&&$('#adminPlayerModal')?.open)fch4FocusRequirementInModal(task);
+}
 function renderFichasControlBoard(players,season){
   const node=$('#fch4ControlBoard');if(!node)return;
   const selection={team:$('#clubTeamFilter')?.value||'all',stage:$('#statusFilter')?.value||'all',
@@ -2258,6 +2370,13 @@ function renderFichasControlBoard(players,season){
   const model=fichasControlBoardModel(players,dbSeasonTeams(),{
     historical:fichasHistoricalSeason(season),category:$('#clubCategoryFilter')?.value||'all',
     team:selection.team,query:$('#searchInput')?.value||''});
+  const work=fichasControlTaskRows(players,{historical:model.historical,
+    category:$('#clubCategoryFilter')?.value||'all',team:selection.team,stage:selection.stage,
+    owner:selection.owner,query:$('#searchInput')?.value||''});
+  work.forEach(task=>{task.available=!!(currentUser?.source==='supabase'&&can('players.manage')&&
+    (task.type!=='configure_economy'||can('economy.config.manage')));});
+  fch4VisibleTasks=work;
+  if(!work.some(t=>t.key===fch4FocusedTaskKey))fch4FocusedTaskKey=work[0]?.key||null;
   const main=model.stages.filter(s=>s.id!=='devuelta_familia');
   const returned=model.stages.find(s=>s.id==='devuelta_familia');
   const category=$('#clubCategoryFilter')?.selectedOptions?.[0]?.textContent||'Todas las categorías';
@@ -2273,7 +2392,8 @@ function renderFichasControlBoard(players,season){
       {id:'blocked',label:'Bloqueos',count:model.actors.blocked,description:'Requieren revisión previa',tone:'danger'}
     ].map(metric=>ControlBoardUI.metric({...metric,selected:selection.owner===metric.id})).join('')}</div></section>
     <section class="ops-board__section" aria-labelledby="opsMatrixTitle"><div class="ops-board__matrix-head"><h3 id="opsMatrixTitle">3. Situación por equipos</h3><span>${model.teams.length} equipos con fichas · selecciona una celda</span></div>${ControlBoardUI.matrix(model,selection)}</section>
-    <p class="ops-board__foot">${model.historical?'Temporada histórica: únicamente consulta de estados y equipos.':'Selecciona una fase, responsable o equipo para filtrar el listado de abajo. La bandeja de resolución estará disponible en la iteración 3.'} La búsqueda y categoría afectan a todo el centro; los filtros RRMM y pago solo al listado avanzado.</p>`;
+    <div class="ops-task-workbench-wrapper">${ControlBoardUI.worklist(work,fch4FocusedTaskKey,{canInspect:currentUser?.source==='supabase'&&can('players.manage')&&!model.historical})}</div>
+    <p class="ops-board__foot">${model.historical?'Temporada histórica: únicamente consulta de estados y equipos.':'Elige una actuación y usa el panel para abrir el expediente exacto. Al guardar, la mesa recalcula los pendientes; puedes continuar con la siguiente tarea.'} La búsqueda y categoría afectan a todo el centro; RRMM y pago solo al listado avanzado.</p>`;
 }
 function applyFichasBoardFilter(action,values={}){
   if(activeClubViewId()!=='clubView'||!can('players.read_all'))return;
@@ -3387,7 +3507,7 @@ function resetClubViewForIdentityChange(message='Cargando datos del perfil…'){
   const category=$('#clubCategoryFilter');if(category)category.value='all';
   const active=$('#clubActiveFilter');if(active)active.value='active';
   ['clubTeamFilter','clubPaymentFilter','clubMedicalFilter'].forEach(id=>{const el=$('#'+id);if(el)el.value='all';});
-  clubQuickFilter='all';resetListPage('club');
+  clubQuickFilter='all';fch4FocusedTaskKey=null;fch4VisibleTasks=[];resetListPage('club');
   const board=$('#fch4ControlBoard');if(board)board.innerHTML=`<p class="ops-empty">${esc(message)}</p>`;
   const table=$('#adminTable');if(table)table.innerHTML=`<tr><td colspan="7">${esc(message)}</td></tr>`;
   const pagination=$('#clubPagination');if(pagination)pagination.innerHTML='';
@@ -5956,6 +6076,22 @@ function mountCanonicalPlayerDetail(){
 mountCanonicalPlayerDetail();
 $('#fch4ControlBoard')?.addEventListener('click',event=>{
   const button=event.target.closest('button');if(!button||!event.currentTarget.contains(button))return;
+  if(button.hasAttribute('data-ops-task')){
+    if(fch4VisibleTasks.some(t=>t.key===button.dataset.opsTask)){
+      fch4FocusedTaskKey=button.dataset.opsTask;
+      renderFch4Workbench();
+    }
+    return;
+  }
+  if(button.hasAttribute('data-ops-task-step')){
+    const current=fch4VisibleTasks.findIndex(t=>t.key===fch4FocusedTaskKey);
+    const next=current+Number(button.dataset.opsTaskStep);
+    if(next>=0&&next<fch4VisibleTasks.length){
+      fch4FocusedTaskKey=fch4VisibleTasks[next].key;renderFch4Workbench();
+    }
+    return;
+  }
+  if(button.hasAttribute('data-ops-open-task')){void openFch4OperationalTask(button.dataset.opsOpenTask);return;}
   if(button.hasAttribute('data-ops-clear'))applyFichasBoardFilter('clear');
   else if(button.hasAttribute('data-ops-owner'))applyFichasBoardFilter('owner',{owner:button.dataset.opsOwner});
   else if(button.hasAttribute('data-ops-team')&&button.hasAttribute('data-ops-stage'))applyFichasBoardFilter('cell',{team:button.dataset.opsTeam,stage:button.dataset.opsStage});

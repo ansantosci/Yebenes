@@ -267,3 +267,45 @@ test.describe('FCH-4: Centro de Control (solo lectura)',()=>{
   await expect(board.locator('[data-ops-owner="waiting_any_family"]')).toBeVisible();
  });
 });
+
+// FCH-4/I3: functional browser acceptance. Opens only authorized existing
+// dialogs; no RPC write, form submit or administrative state transition.
+test.describe('FCH-4: mesa de resolución y panel contextual (solo lectura)',()=>{
+ test.skip(!available('club'),'Sin credenciales Club TEST-ACCESS');
+ test('YEB-FCH-31 @auth @readonly: panel selecciona actuaciones sin perder filtros',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard');
+  await expect(board.locator('#opsTasksTitle')).toBeVisible({timeout:30000});
+  const queue=board.locator('[data-ops-task]');
+  if(await queue.count()>0){
+   const first=queue.first();await first.click();await expect(first).toHaveAttribute('aria-pressed','true');
+   await expect(board.locator('.ops-task-detail')).toBeVisible();
+   if(await queue.count()>1){await queue.nth(1).click();await expect(board.locator('[data-ops-task]').nth(1)).toHaveAttribute('aria-pressed','true');}
+  }else await expect(board.locator('.ops-task-list .ops-empty')).toBeVisible();
+  await expect(page.locator('#clubTeamFilter')).toHaveValue('all');
+  await expect(page.locator('#clubPendingActorFilter')).toHaveValue('all');
+ });
+ test('YEB-FCH-32 @auth @readonly: abrir una actuación utiliza el modal de ficha existente',async({page},t)=>{
+  desktop(t);await club(page);
+  const board=page.locator('#fch4ControlBoard');
+  await page.locator('#clubPendingActorFilter').selectOption('review_data');
+  const open=board.locator('[data-ops-open-task]:not([disabled])');
+  if(await open.count()===0)t.skip(true,'Sin tareas de revisión con autorización en el dataset');
+  await open.first().click();
+  const modal=page.locator('#adminPlayerModal');await expect(modal).toBeVisible({timeout:30000});
+  await expect(modal.locator('[data-player-tab="data"]')).toHaveAttribute('aria-selected','true');
+  await page.locator('#closeAdminModal').click();await expect(modal).toBeHidden();
+  await expect(page.locator('#clubPendingActorFilter')).toHaveValue('review_data');
+  await expect(board.locator('#opsTasksTitle')).toBeVisible();
+ });
+ test('YEB-FCH-33 @auth @readonly: mesa móvil mantiene la bandeja y panel sin desplazamiento lateral',async({page},t)=>{
+  t.skip(t.project.name!=='mobile-chrome','Escenario visual solo mobile-chrome');
+  await club(page);
+  const board=page.locator('#fch4ControlBoard');
+  await expect(board.locator('.ops-task-list')).toBeVisible({timeout:30000});
+  await expect(board.locator('.ops-task-detail')).toBeVisible();
+  const viewport=page.viewportSize();const box=await board.locator('.ops-task-workbench').boundingBox();
+  expect(box).not.toBeNull();expect(box.x).toBeGreaterThanOrEqual(-1);
+  expect(box.x+box.width).toBeLessThanOrEqual(viewport.width+1);
+ });
+});

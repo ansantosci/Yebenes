@@ -135,11 +135,11 @@ test('FCH4-I2-14: responsive layout hides desktop matrix in mobile without horiz
   assert.match(css,/\.ops-matrix-mobile\{display:grid/);
   assert.match(css,/\.ops-flow\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
-test('FCH4-I2-15: version, styles, and cache are moved together to 96.6.93',()=>{
-  assert.match(app,/APP_VERSION='96\.6\.93'/);
-  assert.match(index,/styles\.css\?v=96\.6\.93/);
-  assert.match(index,/app\.js\?v=96\.6\.93/);
-  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.93/);
+test('FCH4-I2-15: version, styles, and cache remain synchronized after I3',()=>{
+  assert.match(app,/APP_VERSION='96\.6\.94'/);
+  assert.match(index,/styles\.css\?v=96\.6\.94/);
+  assert.match(index,/app\.js\?v=96\.6\.94/);
+  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'),/96\.6\.94/);
 });
 
 test('FCH4-I2-16: searching filters both flow and matrix, preserving consistent counts',()=>{
