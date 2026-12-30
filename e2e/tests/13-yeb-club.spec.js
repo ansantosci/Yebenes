@@ -262,7 +262,7 @@ test.describe('FCH-4: Centro de Control (solo lectura)',()=>{
   await expect(page.locator('#clubPendingActorFilter')).toHaveValue('all');
   await expect(page.locator('#clubTeamFilter')).toHaveValue('all');
  });
- test('YEB-FCH-30 @auth @readonly: móvil enseña estados y equipos en tarjetas legibles',async({page},t)=>{
+ test('YEB-FCH-30 @auth @mobile @readonly: móvil enseña estados y equipos en tarjetas legibles',async({page},t)=>{
   t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
   await club(page);
   const board=page.locator('#fch4ControlBoard');
@@ -291,20 +291,23 @@ test.describe('FCH-4: mesa de resolución y panel contextual (solo lectura)',()=
   await expect(page.locator('#clubTeamFilter')).toHaveValue('all');
   await expect(page.locator('#clubPendingActorFilter')).toHaveValue('all');
  });
- test('YEB-FCH-32 @auth @readonly: abrir una actuación utiliza el modal de ficha existente',async({page},t)=>{
+ test('YEB-FCH-32 @auth @readonly: revisión inicial abre la tramitación real en Resumen',async({page},t)=>{
   desktop(t);await club(page);
   const board=page.locator('#fch4ControlBoard');
   await page.locator('#clubPendingActorFilter').selectOption('review_data');
-  const open=board.locator('[data-ops-open-task]:not([disabled])');
-  if(await open.count()===0)t.skip(true,'Sin tareas de revisión con autorización en el dataset');
-  await open.first().click();
+  const review=board.locator('.ops-fiche-action').filter({hasText:'Revisar datos iniciales'}).first();
+  await expect(review).toBeVisible({timeout:30000});
+  const open=review.locator('[data-ops-open-task]:not([disabled])');
+  await expect(open).toBeEnabled();await open.click();
   const modal=page.locator('#adminPlayerModal');await expect(modal).toBeVisible({timeout:30000});
-  await expect(modal.locator('[data-player-tab="data"]')).toHaveAttribute('aria-selected','true');
+  await expect(modal.locator('[data-player-tab="summary"]')).toHaveAttribute('aria-selected','true');
+  await expect(modal.locator('#playerWorkflowSection')).toHaveClass(/ops-target-requirement/);
+  await expect(modal.locator('#advanceStatus')).toBeVisible();
   await page.locator('#closeAdminModal').click();await expect(modal).toBeHidden();
   await expect(page.locator('#clubPendingActorFilter')).toHaveValue('review_data');
   await expect(board.locator('#opsTasksTitle')).toBeVisible();
  });
- test('YEB-FCH-33 @auth @readonly: mesa móvil mantiene la bandeja y panel sin desplazamiento lateral',async({page},t)=>{
+ test('YEB-FCH-33 @auth @mobile @readonly: mesa móvil mantiene la bandeja y panel sin desplazamiento lateral',async({page},t)=>{
   t.skip(t.project.name!=='mobile-chrome','Escenario visual solo mobile-chrome');
   await club(page);
   const board=page.locator('#fch4ControlBoard');
@@ -337,7 +340,7 @@ test.describe('FCH-4: consolidación responsive y listado avanzado',()=>{
   await expect(page.locator('[data-fch4-mode="control"]')).toHaveAttribute('aria-pressed','true');
   await phase.selectOption('all');
  });
- test('YEB-FCH-35 @auth @readonly: móvil 390px permite consultar equipos y cambiar de vista',async({page},t)=>{
+ test('YEB-FCH-35 @auth @mobile @readonly: móvil 390px permite consultar equipos y cambiar de vista',async({page},t)=>{
   t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
   await page.setViewportSize({width:390,height:844});await club(page);
   const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});
@@ -402,7 +405,7 @@ test.describe('FCH-4: asignaciones iniciales por categoría',()=>{
   }
   await expect(section).toBeVisible();
  });
- test('YEB-FCH-39 @auth @readonly: móvil 390px permite examinar cola por categoría',async({page},t)=>{
+ test('YEB-FCH-39 @auth @mobile @readonly: móvil 390px permite examinar cola por categoría',async({page},t)=>{
   t.skip(t.project.name!=='mobile-chrome','Vista móvil solo mobile-chrome');
   await page.setViewportSize({width:390,height:844});await club(page);
   const section=page.locator('#fch4ControlBoard .ops-assignment-board');
@@ -435,7 +438,7 @@ test.describe('FCH-4: fichas afectadas y siguiente paso claro',()=>{
   await expect(modal.locator('#playerWorkflowSection')).toHaveClass(/ops-target-requirement/);
   await expect(modal.locator('#advanceStatus')).toBeVisible();
  });
- test('YEB-FCH-41 @auth @readonly: movil muestra fichas y pendientes sin desbordamiento',async({page},t)=>{
+ test('YEB-FCH-41 @auth @mobile @readonly: movil muestra fichas y pendientes sin desbordamiento',async({page},t)=>{
   t.skip(t.project.name!=='mobile-chrome','Cobertura visual solo mobile-chrome');
   await club(page);
   const board=page.locator('#fch4ControlBoard');await expect(board).toBeVisible({timeout:30000});

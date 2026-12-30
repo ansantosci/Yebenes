@@ -99,3 +99,24 @@ test('FCH4-I6-09: read-only projection and responsive panel do not add server wr
  const block=app.slice(app.indexOf('// FCH-4/I6: group repeated'),app.indexOf('// Generic category-grouped assignment queue.'));
  assert.doesNotMatch(block,/sb\.rpc\(|\.insert\(|\.update\(|\.delete\(/);
 });
+
+// Release browser gate uses @mobile to exclude mobile-only tests from desktop
+// and select them explicitly for mobile-chrome. Preserve the same common suite.
+test('FCH4-I6-10: five FCH4 mobile browser cases are selected by release grep',()=>{
+ const spec=fs.readFileSync(path.join(root,'e2e/tests/13-yeb-club.spec.js'),'utf8');
+ for(const id of [30,33,35,39,41])
+  assert.match(spec,new RegExp('YEB-FCH-'+id+' @auth @mobile @readonly:'));
+});
+test('FCH4-I6-11: browser review_data uses real Resumen workflow, legacy list unchanged',()=>{
+ const spec=fs.readFileSync(path.join(root,'e2e/tests/13-yeb-club.spec.js'),'utf8');
+ const start=spec.indexOf("test('YEB-FCH-32 ");
+ const end=spec.indexOf("test('YEB-FCH-33 ",start);
+ assert.ok(start>0&&end>start);
+ const body=spec.slice(start,end);
+ assert.match(body,/\.ops-fiche-action/);
+ assert.match(body,/Revisar datos iniciales/);
+ assert.match(body,/data-player-tab=\"summary\"/);
+ assert.match(body,/#playerWorkflowSection/);
+ assert.doesNotMatch(body,/data-player-tab=\"data\"/);
+ assert.match(spec,/YEB-FCH-28 @auth @readonly: cola revisar datos abre Datos/);
+});
