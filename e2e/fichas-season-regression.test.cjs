@@ -12,7 +12,7 @@ const migration113=fs.readFileSync(path.join(root,'supabase/migrations/113_perf0
 const funcs=(begin,end)=>app.slice(app.indexOf(begin),app.indexOf(end,app.indexOf(begin)));
 const calendar=funcs('function fichasManagementSeason(){','function dbCategoryName(');
 const paging=funcs('const FICHAS_READ_PAGE_SIZE=400;','function fichasRejectLimitedLists(');
-const workflow=funcs('function fichasWorkItems(v){','function operationPendingLabels(');
+const workflow=funcs('function fichasOperationalTasks(v,{historical=false}={}){','function operationPendingLabels(');
 function context(script,extra={}){
  const globals={Date,Intl,Math,Set,Map,Promise,...extra};vm.createContext(globals);vm.runInContext(script,globals);return globals;
 }
@@ -66,7 +66,20 @@ test('FCH-05: closed-season historical team is last interval overlapping season'
  assert.equal(time.fichasAssignmentForSeason(rows,active,Date.parse('2026-12-26T12:00:00Z')).equipo_id,'NEXT');
 });
 function req(estado,obligatorio=true){return {estado,obligatorio};}
-const states=context(workflow,{ageOn:()=>7,remoteFederationReadiness:v=>({isReady:v.ready===true})});
+// The I1 model is the single source for the legacy filters and the workbench.
+// Real authorized list rows always include inscription.id and player.id.
+const states=context(workflow,{ageOn:()=>7,fichasHistoricalSeason:()=>false,
+ economicState:v=>({ok:v.paymentOk!==false}),
+ remoteFederationReadiness:v=>({isReady:v.ready===true})});
+function workFixture(v,id='fixture'){
+ return {id,birth:'2016-01-01',representation:{id:'tutor'},
+   economicConfig:{importe_inscripcion:0,requiere_pago_ficha:false},
+   ...v,inscription:{id:'ins-'+id,...(v.inscription||{})},
+   requirements:(v.requirements||[]).map((r,i)=>({id:'req-'+id+'-'+i,requiere_archivo:true,...r}))};
+}
+function actorFlags(v,id='fixture'){return states.fichasPendingActors(workFixture(v,id))}
+function workFlags(v,id='fixture'){return states.fichasWorkItems(workFixture(v,id))}
+
 test('FCH-06: actual federation phases remain independent of readiness',()=>{
  const obj={inscription:{estado:'datos_validados'},ready:false};
  assert.equal(states.fichasPhaseMatches(obj,'datos_validados'),true);
@@ -79,10 +92,10 @@ test('FCH-06: actual federation phases remain independent of readiness',()=>{
 test('FCH-07: only explicit correction request delegates to family; submitted docs go to Club',()=>{
  const club={inscription:{estado:'pendiente_revision_inicial'},assignment:null,representation:{},requirements:[req('aportado')]};
  const family={inscription:{estado:'devuelta_familia'},assignment:{equipo_id:'a'},representation:{},requirements:[req('pendiente')]};
- assert.equal(states.fichasPendingActors(club).has('club'),true);
- assert.equal(states.fichasPendingActors(family).has('familia'),true);
- assert.equal(states.fichasPendingActors(family).has('club'),false);
- assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}).has('familia'),false);
+ assert.equal(actorFlags(club).has('club'),true);
+ assert.equal(actorFlags(family).has('familia'),true);
+ assert.equal(actorFlags(family).has('club'),false);
+ assert.equal(actorFlags({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}).has('familia'),false);
  assert.match(app,/updateRemoteInscriptionState\(v,'devuelta_familia',[^\n]+,msg\)/);
  assert.match(html,/id="clubPendingActorFilter"/);
 });
@@ -156,7 +169,7 @@ test('FCH-17: formerly validated, subsequently cancelled inscription is only inc
  const merelyCreated=[{estado_anterior:'pendiente_revision_inicial',estado_nuevo:'cancelada'}];
  assert.equal(time.fichasWasValidatedBeforeCancellation(known),true);
  assert.equal(time.fichasWasValidatedBeforeCancellation(merelyCreated),false);
- assert.equal(states.fichasPendingActors({inscription:{estado:'cancelada'},requirements:[req('pendiente')]}).size,0);
+ assert.equal(actorFlags({inscription:{estado:'cancelada'},requirements:[req('pendiente')]}).size,0);
  assert.match(app,/if\(v.inscription\?\.estado==='cancelada'\)return labels/);
  assert.match(app,/fichasReadBatched\('historico_estados_inscripcion','id,inscripcion_id,estado_anterior,estado_nuevo'/);
  assert.match(app,/hadEffectiveInscription:source\.validatedBeforeCancel\?\.has\(p\.inscripcion_id\)/);
@@ -207,31 +220,35 @@ test('FCH-21: 386 TEST-like records with pending docs never become 386 family ac
   ...Array.from({length:76},()=>({inscription:{estado:'ficha_tramitada'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]})),
   ...Array.from({length:77},()=>({inscription:{estado:'pendiente_revision_inicial'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]}))
  ];
- assert.equal(rows.filter(v=>states.fichasPendingActors(v).has('familia')).length,0);
- assert.equal(rows.filter(v=>states.fichasPendingActors(v).has('club')).length,77);
+ assert.equal(rows.filter(v=>actorFlags(v).has('familia')).length,0);
+ assert.equal(rows.filter(v=>actorFlags(v).has('club')).length,77);
 });
 test('FCH-22: correction request, family reply and subsequent review follow installed RPC states',()=>{
  const returned={inscription:{estado:'devuelta_familia'},requirements:[req('pendiente')],assignment:{equipo_id:'a'}};
- assert.equal(states.fichasPendingActors(returned).has('familia'),true);
+ assert.equal(actorFlags(returned).has('familia'),true);
  const replied={...returned,inscription:{estado:'pendiente_revision_inicial'}};
- assert.equal(states.fichasPendingActors(replied).has('club'),true);
+ assert.equal(actorFlags(replied).has('club'),true);
  assert.match(app,/sb\.rpc\('perf01a_cambiar_estado_inscripcion_autorizado_v2'/); assert.match(app,/p_observaciones:observaciones/);
 });
 test('FCH-23: missing documents, completed federation and cancelled enrollment do not imply family action',()=>{
  for(const state of ['datos_validados','ficha_tramitada','cancelada']){
-  const actors=states.fichasPendingActors({inscription:{estado:state},assignment:{equipo_id:'a'},requirements:[req('pendiente')],birth:'2018-01-01',representation:null});
+  const actors=actorFlags({inscription:{estado:state},assignment:{equipo_id:'a'},requirements:[req('pendiente')],birth:'2018-01-01',representation:null});
   assert.equal(actors.has('familia'),false);
  }
- assert.equal(states.fichasPendingActors({inscription:{estado:'ficha_tramitada'},assignment:null,requirements:[req('aportado')]}).has('club'),false);
+ assert.equal(actorFlags({inscription:{estado:'ficha_tramitada'},assignment:null,requirements:[req('aportado')]}).has('club'),false);
 });
-test('FCH-24: Club handles uploaded/rejected mandatory docs and unassigned validated enrollment',()=>{
- for(const state of ['aportado','declarado_realizado','rechazado','nueva_version_solicitada']){
-  const actors=states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req(state)]});
+test('FCH-24: uploaded/declared docs belong to Club, rejected/replaced ones to family, and unassigned players to Club',()=>{
+ for(const state of ['aportado','declarado_realizado']){
+  const actors=actorFlags({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req(state)]});
   assert.equal(actors.has('club'),true);assert.equal(actors.has('familia'),false);
  }
- const unassigned=states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:null,requirements:[]});
+ for(const state of ['rechazado','nueva_version_solicitada']){
+  const actors=actorFlags({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req(state)]});
+  assert.equal(actors.has('club'),false);assert.equal(actors.has('familia'),true);
+ }
+ const unassigned=actorFlags({inscription:{estado:'datos_validados'},assignment:null,requirements:[]});
  assert.equal(unassigned.has('club'),true);
- assert.equal(states.fichasPendingActors({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).has('club'),false);
+ assert.equal(actorFlags({inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado',false)]}).has('club'),false);
 });
 
 // FCH-3A static guard: responsive layout is scoped, breakpoints and Playwright coverage exist.
@@ -253,31 +270,37 @@ test('FCH-26: single review predicate is shared by KPI and quick filter',()=>{
  assert.match(app,/clubQuickFilter==='review'&&fichasNeedsReview\(v\)/);
  assert.match(app,/statReview'\)\.textContent=operational\.filter\(v=>fichasNeedsReview\(v\)\)\.length/);
  const a={inscription:{estado:'pendiente_revision_inicial'},requirements:[req('pendiente')]};
- assert.equal(states.fichasNeedsReview(a),true);
- assert.equal(states.fichasNeedsReview({inscription:{estado:'ficha_tramitada'},requirements:[req('pendiente')]}),false);
+ assert.equal(states.fichasNeedsReview(workFixture(a)),true);
+ assert.equal(states.fichasNeedsReview(workFixture({inscription:{estado:'ficha_tramitada'},requirements:[req('pendiente')]})),false);
 });
-test('FCH-27: pending requirement is not an explicit family request',()=>{
+test('FCH-27: generic pending requirement is not an explicit correction, but a workbench waiting task',()=>{
  const p={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('pendiente')]};
- const flags=states.fichasWorkItems(p);
+ const flags=workFlags(p);
  assert.equal(flags.has('docs_incomplete'),true);
- assert.equal(flags.has('familia'),false);
+ assert.equal(flags.has('familia'),false); // legacy explicit-correction queue unchanged
  assert.equal(flags.has('club'),false);
- assert.equal(flags.has('no_assigned_action'),true);
+ assert.equal(flags.has('no_assigned_action'),false); // FCH-4 now tracks the missing document
+ const projected=states.fichasOperationalTasks(workFixture(p));
+ assert.equal(projected.filter(x=>x.type==='provide_requirement'&&x.actor==='familia').length,1);
 });
 test('FCH-28: submitted document and family reply are different work queues',()=>{
  const club={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('aportado')]};
- assert.equal(states.fichasWorkItems(club).has('review_docs'),true);
- assert.equal(states.fichasWorkItems(club).has('club'),true);
+ assert.equal(workFlags(club).has('review_docs'),true);
+ assert.equal(workFlags(club).has('club'),true);
  const family={inscription:{estado:'devuelta_familia'},requirements:[req('pendiente')]};
- assert.equal(states.fichasWorkItems(family).has('waiting_family'),true);
- assert.equal(states.fichasWorkItems(family).has('review_docs'),false);
+ assert.equal(workFlags(family).has('waiting_family'),true);
+ assert.equal(workFlags(family).has('review_docs'),false);
 });
 test('FCH-29: readiness never conflates a tramitada record with ready to process',()=>{
  const processed={inscription:{estado:'ficha_tramitada'},requirements:[req('pendiente')]};
- assert.equal(states.fichasWorkItems(processed).has('ready_to_process'),false);
+ assert.equal(workFlags(processed).has('ready_to_process'),false);
  const eligible={inscription:{estado:'datos_validados'},assignment:{equipo_id:'a'},requirements:[req('validado')]};
- assert.equal(states.fichasWorkItems(eligible).has('ready_to_process'),false); // default readiness stub false
- assert.equal(states.fichasWorkItems({...eligible,ready:true}).has('ready_to_process'),true);
+ assert.equal(workFlags(eligible).has('ready_to_process'),false); // default readiness stub false
+ assert.equal(workFlags({...eligible,ready:true}).has('blocked'),true); // server should auto-advance first
+ assert.equal(workFlags({...eligible,ready:true}).has('ready_to_process'),false);
+ const listed={...eligible,inscription:{estado:'lista_para_federar'},ready:true};
+ assert.equal(workFlags(listed).has('ready_to_process'),true);
+ assert.equal(workFlags(listed).has('no_assigned_action'),false);
 });
 test('FCH-30: all work options are present in existing responsive filter',()=>{
  for(const name of ['review_data','review_docs','docs_incomplete','assign_team','ready_to_process','no_assigned_action','familia'])
