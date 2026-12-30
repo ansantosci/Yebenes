@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.91';
+const APP_VERSION='96.6.92';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -2103,31 +2103,109 @@ function operationalTeamMatches(player,filter){
   const id=player.assignment?.equipo_id||null;
   return filter==='unassigned'?!id:id===filter;
 }
-function fichasWorkItems(v){
-  // FCH-3B: a queue is not the same as federation readiness, RRMM or payment.
-  // Never infer an open family request from a pending document alone.
-  const work=new Set(),state=v.inscription?.estado;
-  if(!state||state==='cancelada')return work;
-  if(state==='devuelta_familia'){
-    work.add('familia');work.add('waiting_family');
-    return work;
-  }
+// FCH-4/I1: domain-only projection. This is intentionally a pure read model:
+// display components may reuse the resulting task contract, but neither this
+// function nor its compatibility adapter performs writes or grants access.
+// A requirement has at most one current task, owned by precisely one actor.
+function fichasOperationalTasks(v,{historical=false}={}){
+  const state=v?.inscription?.estado,inscriptionId=v?.inscription?.id;
+  if(historical||!state||state==='cancelada'||state==='ficha_tramitada'||!inscriptionId)return [];
+  const tasks=[],seen=new Set();
+  const add=(type,actor,status,title,tab,req=null,extra={})=>{
+    const requirementId=req?.id||null;
+    const key=[inscriptionId,type,requirementId||'inscription'].join(':');
+    if(seen.has(key))return;
+    seen.add(key);
+    tasks.push({key,entityId:v.id,scopeKey:inscriptionId,stageKey:state,
+      type,actor,status,title,reasonCode:type,
+      destination:{tab,...(requirementId?{requirementId}: {})},
+      // Availability must be resolved by the authorized UI adapter; do not
+      // claim rights from the fact that a task is actionable in the domain.
+      capability:actor==='club'?'players.manage':null,available:false,...extra});
+  };
+  const minor=!!v.birth&&ageOn(v.birth)!==null&&ageOn(v.birth)<18;
+  const missingRep=minor&&!v.representation;
+  if(missingRep)add('missing_representation','admin','blocked','Revisar representación legal','data');
   if(state==='pendiente_revision_inicial'){
-    work.add('club');work.add('review_data');
+    add('review_data','club','actionable','Revisar datos iniciales','data');
+  }else if(state==='devuelta_familia'){
+    add('correct_data',missingRep?'admin':'familia',missingRep?'blocked':'waiting',
+      'Subsanar correcciones solicitadas','data');
   }
-  if((v.requirements||[]).some(r=>r.obligatorio&&r.estado!=='validado'))work.add('docs_incomplete');
-  if(state!=='ficha_tramitada'){
-    if(!v.assignment&&['datos_validados','documentacion_validada','lista_para_federar'].includes(state)){
-      work.add('club');work.add('assign_team');
+  const mandatory=(v.requirements||[]).filter(req=>req.obligatorio);
+  for(const req of mandatory){
+    switch(req.estado){
+      case 'validado': break;
+      case 'aportado':
+        add('review_docs','club','actionable','Revisar documento aportado','docs',req);break;
+      case 'declarado_realizado':
+        add('review_docs','club','actionable','Verificar trámite RFFM comunicado','docs',req);break;
+      case 'rechazado':
+      case 'nueva_version_solicitada':
+        if(state!=='pendiente_revision_inicial'){
+          add('correct_requirement',missingRep?'admin':'familia',missingRep?'blocked':'waiting',
+            'Subsanar requisito federativo','docs',req);
+        }
+        break;
+      case 'pendiente':
+        // FCH-2 contract: an initial pending requirement is NOT an open
+        // correction request. Review of the initial inscription is Club work.
+        if(state!=='pendiente_revision_inicial'){
+          add('provide_requirement',missingRep?'admin':'familia',missingRep?'blocked':'waiting',
+            req.requiere_archivo?'Aportar documento obligatorio':'Comunicar trámite RFFM','docs',req);
+        }
+        break;
+      default:
+        add('unknown_requirement','club','blocked','Revisar estado documental desconocido','docs',req);
     }
-    const mandatory=(v.requirements||[]).filter(r=>r.obligatorio);
-    if(mandatory.some(r=>['aportado','declarado_realizado','rechazado','nueva_version_solicitada'].includes(r.estado))){
-      work.add('club');work.add('review_docs');
-    }
-    // This is a readiness signal, NOT proof of a federation state transition.
-    if(['datos_validados','documentacion_validada','lista_para_federar'].includes(state)&&remoteFederationReadiness(v).isReady)work.add('ready_to_process');
   }
-  if(!work.has('club')&&!work.has('familia'))work.add('no_assigned_action');
+  const inValidatedStage=['datos_validados','documentacion_validada','lista_para_federar'].includes(state);
+  if(inValidatedStage&&!v.assignment){
+    add('assign_team','club','actionable','Asignar equipo','data');
+  }
+  if(inValidatedStage&&v.assignment){
+    const config=v.economicConfig||null;
+    if(!config||config.importe_inscripcion===null||config.importe_inscripcion===undefined){
+      add('configure_economy','club','actionable','Configurar importe del equipo','economic',null,
+        {groupKey:`team:${v.assignment.equipo_id}:economy`,capability:'economy.config.manage'});
+    }else if(config.requiere_pago_ficha!==false&&!economicState(v).ok){
+      // Do not infer Cluber validation work without a specific declaration.
+      add('regularize_payment','familia','waiting','Regularizar situación económica','economic');
+    }
+  }
+  if(state==='lista_para_federar'){
+    if(remoteFederationReadiness(v).isReady){
+      add('ready_to_process','club','actionable','Registrar ficha federativa tramitada','summary');
+    }else{
+      add('readiness_inconsistent','club','blocked',
+        'Revisar incoherencia: lista para federar sin preparación completa','summary');
+    }
+  }else if(['datos_validados','documentacion_validada'].includes(state)&&remoteFederationReadiness(v).isReady){
+    // These states normally advance automatically on the server. Detect a
+    // potentially stale state; never offer an unauthorized manual transition.
+    add('automatic_progression','club','blocked','Comprobar avance automático del expediente','summary');
+  }
+  return tasks;
+}
+function fichasWorkItems(v){
+  const work=new Set(),state=v?.inscription?.estado;
+  if(!state||state==='cancelada'||fichasHistoricalSeason())return work;
+  const tasks=fichasOperationalTasks(v);
+  if(state!=='ficha_tramitada'&&(v.requirements||[]).some(r=>r.obligatorio&&r.estado!=='validado'))work.add('docs_incomplete');
+  for(const task of tasks){
+    if(task.actor==='club'&&task.status==='actionable')work.add('club');
+    if(task.actor==='familia'&&task.status==='waiting'&&['correct_data','correct_requirement'].includes(task.type)){
+      work.add('familia');work.add('waiting_family');
+    }
+    if(task.type==='review_data')work.add('review_data');
+    if(task.type==='review_docs')work.add('review_docs');
+    if(task.type==='assign_team')work.add('assign_team');
+    if(task.type==='ready_to_process')work.add('ready_to_process');
+    if(task.status==='blocked')work.add('blocked');
+  }
+  // No-action is exclusive with every real task, including waiting/blocked
+  // tasks. A ready-to-federate inscription must never be marked no-action.
+  if(!tasks.length)work.add('no_assigned_action');
   return work;
 }
 // FCH-3C: navigation hint only; never authorizes or mutates a record.
