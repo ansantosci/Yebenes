@@ -113,4 +113,173 @@ test.describe('Validaciones de alta del menor en cuenta TEST-ACCESS',()=>{
   await expect(page.locator('#playerForm [name="playerEmail"]')).toHaveAttribute('required','');
   await expect(page.locator('#playerForm [name="playerEmailConfirm"]')).toHaveAttribute('required','');
  });
+ test('YEB-FAM-11 @auth @dataset: resumen familiar distingue validación y aptitud médica real',async({page},t)=>{
+  noMobile(t);await family(page);
+  const card=page.locator('#playersList .player-card[data-family-player]').first();
+  const data=card.locator('[data-family-card-panel="summary"] .check').filter({hasText:'Datos personales'});
+  await expect(data).toContainText(/Validados por el club|Pendientes de validar|Correcciones solicitadas|Cancelada/);
+  const medical=card.locator('[data-family-card-panel="summary"] .check').filter({hasText:'RRMM'});
+  await expect(medical).toContainText(/Vigente|Vence en|No apto|Pendiente|caducado|Sin reconocimiento/i);
+  // Desktop uses the visible contextual sidebar; card tabs are mobile-only.
+  const medicalNav=page.locator('#familyContextNav [data-family-context-tab="medical"]');
+  await expect(medicalNav).toBeVisible();
+  await medicalNav.click();
+  await expect(card.locator('[data-family-card-panel="medical"]')).toBeVisible();
+  const detail=card.locator('[data-family-card-panel="medical"] .check').filter({hasText:'Estado RRMM'});
+  await expect(detail).not.toBeEmpty();
+  if(/No apto|Sin reconocimiento|Pendiente de resultados|caducado/i.test(await detail.innerText())){
+    await expect(medical).not.toContainText('✓ Vigente');
+  }
+ });
+ test('YEB-FAM-12 @auth: caída de consulta RRMM no se disfraza de dato ausente y permite reintentar',async({page},t)=>{
+  noMobile(t);await family(page);
+  const pattern='**/rest/v1/reconocimientos_medicos*';let interrupted=0;
+  await page.route(pattern,route=>{
+    if(route.request().method()!=='GET')return route.continue();
+    interrupted++;
+    return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({code:'FCH3E_SYNTHETIC_READ_FAILURE',message:'fallo de lectura simulado'})});
+  });
+  await page.evaluate(()=>renderRemoteFamily({refresh:true}));
+  expect(interrupted).toBeGreaterThan(0);
+  await expect(page.locator('#playersList .app-status-panel--danger')).toContainText('No se ha podido cargar toda la información');
+  await expect(page.locator('#familyPlayerCount')).toContainText('Datos no disponibles');
+  await page.unroute(pattern);
+  await page.locator('#playersList .retry-remote-family').click();
+  await expect(page.locator('#playersList .player-card[data-family-player]').first()).toBeVisible({timeout:30000});
+ });
+});
+
+// FCH-3E/I3: read-only edit smoke. Compose a client-side complex name for the
+// test session; inspect prefilled fields; close without submitting or writing.
+test.describe('FCH-3E/I3 · identidad estructurada en editores',()=>{
+  test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+  test('YEB-FAM-13 @auth: nombres y dos apellidos compuestos no se fragmentan al editar',async({page},t)=>{
+    noMobile(t);await family(page);
+    const id=await page.evaluate(()=>{
+      const p=remoteFamilyPlayers[0];
+      p.name='María del Carmen De la Cruz Pérez García';
+      p.firstName='María del Carmen';p.surname1='De la Cruz';p.surname2='Pérez García';
+      return p.id;
+    });
+    await page.evaluate(id=>openRemoteFamilyEdit(id),id);
+    const dialog=page.locator('#playerModal');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#playerForm [name="name"]')).toHaveValue('María del Carmen');
+    await expect(dialog.locator('#playerForm [name="surname1"]')).toHaveValue('De la Cruz');
+    await expect(dialog.locator('#playerForm [name="surname2"]')).toHaveValue('Pérez García');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+});
+test.describe('FCH-3E/I3 · identidad de jugador adulto',()=>{
+  test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+  test('YEB-ADU-03 @auth: el editor autorrepresentado conserva nombre y apellidos compuestos',async({page},t)=>{
+    noMobile(t);await family(page,'adult');
+    const id=await page.evaluate(()=>{
+      const p=remoteFamilyPlayers[0];
+      p.name='José María Fernández de la Hoz García López';
+      p.firstName='José María';p.surname1='Fernández de la Hoz';p.surname2='García López';
+      return p.id;
+    });
+    await page.evaluate(id=>openSelfPlayerEdit(id),id);
+    const dialog=page.locator('dialog.app-modal.modal-ui-shell:visible').filter({has:page.locator('.self-player-form')});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[name="name"]')).toHaveValue('José María');
+    await expect(dialog.locator('[name="surname1"]')).toHaveValue('Fernández de la Hoz');
+    await expect(dialog.locator('[name="surname2"]')).toHaveValue('García López');
+    await dialog.locator('.modal-ui-close').click();
+    await expect(dialog).toBeHidden();
+  });
+});
+
+// FCH-3E/I4: read-only season renewal UX; the test NEVER invokes the write RPC.
+test.describe('FCH-3E/I4 · renovación de temporada',()=>{
+ test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+ test('YEB-FAM-14 @auth: la inscripción existente no muestra renovación',async({page},t)=>{
+   noMobile(t);await family(page);
+   await expect(page.locator('#playersList .player-card[data-family-player]')).toBeVisible();
+   await expect(page.locator('#playersList .renew-remote-inscription')).toHaveCount(0);
+ });
+ test('YEB-FAM-15 @auth: una ficha sin temporada ofrece renovar y permite cancelar sin escritura',async({page},t)=>{
+   noMobile(t);await family(page);
+   const eligible=await page.evaluate(()=>{
+     const p=remoteFamilyPlayers.find(x=>x.inscription&&x.active!==false&&ageOn(x.birth)!==null&&ageOn(x.birth)<18);
+     if(!p||dbActiveSeason()?.status!=='activa')return false;
+     // Client-side ephemeral fixture ONLY. No Supabase write and no state persisted.
+     p.inscription=null;paintRemoteFamily();return true;
+   });
+   t.skip(!eligible,'El dataset TEST-ACCESS no tiene un menor representado con temporada activa');
+   const button=page.locator('#playersList .renew-remote-inscription');
+   await expect(button).toBeVisible();await button.click();
+   await expect(page.locator('#appConfirmModal')).toBeVisible();
+   await expect(page.locator('#appConfirmMessage')).toContainText(/temporadas anteriores/);
+   await page.locator('#appConfirmCancel').click();
+   await expect(page.locator('#appConfirmModal')).toBeHidden();
+   await expect(button).toBeEnabled();
+ });
+});
+test.describe('FCH-3E/I4 · renovación de jugador adulto',()=>{
+ test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+ test('YEB-ADU-04 @auth: adulto sin inscripción solicita desde su perfil, cancelar no escribe',async({page},t)=>{
+   noMobile(t);await family(page,'adult');
+   const eligible=await page.evaluate(()=>{
+     const p=remoteFamilyPlayers.find(x=>x.inscription&&x.active!==false&&ageOn(x.birth)>=18);
+     if(!p||dbActiveSeason()?.status!=='activa')return false;
+     p.inscription=null;paintRemoteFamily();return true;
+   });
+   t.skip(!eligible,'El dataset TEST-ACCESS no tiene un adulto activo');
+   const button=page.locator('#playersList .renew-remote-inscription');
+   await expect(button).toBeVisible();await button.click();
+   await expect(page.locator('#appConfirmModal')).toBeVisible();
+   await page.locator('#appConfirmCancel').click();
+   await expect(page.locator('#appConfirmModal')).toBeHidden();
+ });
+});
+
+// FCH-3E/I7: in-memory synthetic correction data, no backend changes or uploads.
+test.describe('FCH-3E/I7 · solicitudes y navegación de subsanaciones',()=>{
+ test.skip(!available('tutor'),'Sin cuenta TEST-ACCESS tutor');
+ test('YEB-FAM-16 @auth @readonly: avisos globales abren el documento concreto devuelto',async({page},t)=>{
+  noMobile(t);await family(page);
+  const prepared=await page.evaluate(()=>{
+   const p=remoteFamilyPlayers.find(x=>x.inscription);
+   if(!p)return false;
+   p.inscription={...p.inscription,estado:'devuelta_familia',observaciones:'FCH3E-E2E-Revisar datos'};
+   p.requirements=[...(p.requirements||[]),
+    {id:'fch3e-e2e-doc-a',nombre:'FCH3E documento A',requiere_archivo:true,estado:'rechazado',motivo_rechazo:'FCH3E-E2E-Motivo A'},
+    {id:'fch3e-e2e-doc-b',nombre:'FCH3E documento B',requiere_archivo:true,estado:'nueva_version_solicitada',motivo_nueva_version:'FCH3E-E2E-Motivo B'}];
+   paintRemoteFamily();return true;
+  });
+  t.skip(!prepared,'El dataset no tiene inscripción accesible para el tutor');
+  const banner=page.locator('#familyActionBanner');
+  await expect(banner).toBeVisible();
+  await expect(banner.locator('[data-requirement="fch3e-e2e-doc-a"]')).toBeVisible();
+  await expect(banner.locator('[data-requirement="fch3e-e2e-doc-b"]')).toBeVisible();
+  await expect(banner).toContainText('FCH3E-E2E-Revisar datos');
+  await banner.locator('[data-requirement="fch3e-e2e-doc-b"]').click();
+  await expect(page.locator('#documentModal')).toBeVisible();
+  await expect(page.locator('#documentModal [data-document-requirement="fch3e-e2e-doc-b"]')).toHaveClass(/family-requirement-target/);
+  await page.locator('#closeDocumentModal').click();
+  await expect(page.locator('#documentModal')).toBeHidden();
+  await expect(page.locator('#playersList [data-family-card-panel="docs"]')).toBeVisible();
+ });
+});
+test.describe('FCH-3E/I7 · modal del adulto',()=>{
+ test.skip(!available('adult'),'Sin cuenta TEST-ACCESS jugador adulto');
+ test('YEB-ADU-05 @auth @readonly: editor usa ModalUI, abre y cierra sin escritura',async({page},t)=>{
+  noMobile(t);await family(page,'adult');
+  // On desktop the edit action belongs to the Data panel, not Summary.
+  const dataNav=page.locator('#familyContextNav [data-family-context-tab="data"]');
+  await expect(dataNav).toBeVisible();await dataNav.click();
+  const selected=page.locator('#playersList .player-card[data-family-player]').first();
+  await expect(selected.locator('[data-family-card-panel="data"]')).toBeVisible();
+  const button=selected.locator('[data-family-card-panel="data"] .edit-self-player');
+  await expect(button).toBeVisible();await button.click();
+  const dialog=page.locator('dialog.app-modal.modal-ui-shell:visible').filter({has:page.locator('.self-player-form')});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.app-modal__head')).toBeVisible();
+  await expect(dialog.locator('.app-modal__body .self-player-form')).toBeVisible();
+  await dialog.locator('.modal-ui-close').click();
+  await expect(dialog).toBeHidden();
+ });
 });

@@ -152,6 +152,24 @@ jobs:
           set -euo pipefail
           node --test scripts/certification/fch3d4-functional-contract.test.cjs
           node scripts/certification/fch3d4-functional-test-s.cjs
+      - name: Seed FCH3E controlled real-JWT positive fixtures (TEST-S only)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed/test-data/26-fch3e-jwt-certification.sql
+      - name: Exercise FCH3E 120-123 REAL JWT positive and negative certification (TEST-S only)
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          TEST_APP_USER_PASSWORD: ${{ secrets.TEST_APP_USER_PASSWORD }}
+          FCH3E_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS
+        run: |
+          set -euo pipefail
+          node --test scripts/certification/fch3e-jwt-contract.test.cjs
+          node --check scripts/certification/fch3e-jwt-test-s.cjs
+          node scripts/certification/fch3e-jwt-test-s.cjs
       - name: Upload safe transaction evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -164,6 +182,7 @@ jobs:
             e2e/playwright-report/**
             e2e/transactional-report/FCH3D3_JWT_TEST_S.json
             e2e/transactional-report/FCH3D4_TEST_S.json
+            e2e/transactional-report/FCH3E_JWT_TEST_S.json
   reset_after:
     needs: [authorize, reset_before, certify]
     if: ${{ always() && needs.reset_before.result == 'success' }}
@@ -198,6 +217,13 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y postgresql-client
           psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3d3-no-residue.sql
+      - name: Verify FCH3E JWT, temporary role, audit and photo cleanup
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          psql "$TEST_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/certification/fch3e-no-residue.sql
   verdict:
     needs: [authorize, reset_before, certify, reset_after, verify]
     if: always()
