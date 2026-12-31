@@ -1921,3 +1921,29 @@ button.ghost.small:hover{background:#f0f7fb}
 .reg-people-task span{font-size:.83rem;color:#536073}
 @media(max-width:850px){.reg-people-options{grid-template-columns:1fr}.reg-people-option{min-height:unset}.reg-people-control-board .ops-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.reg-people-matrix{grid-template-columns:repeat(2,minmax(0,1fr))}.reg-people-workbench{grid-template-columns:1fr}.reg-people-task{align-items:flex-start;flex-direction:column}}
 @media(max-width:460px){.reg-people-control-board .ops-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.reg-people-matrix{grid-template-columns:1fr}}
+
+/* REG-PEOPLE V291.170: legal notice in canonical ModalUI, accessible on mobile. */
+#regPeopleLegalModal.modal-ui-shell[open]{width:min(780px,calc(100vw - 20px));max-width:780px;max-height:calc(100dvh - 20px);grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+#regPeopleLegalModal .app-modal__body{min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+#regPeopleLegalScroll{min-height:80px;overflow:auto;overscroll-behavior:contain;border:1px solid #dce5ec;padding:16px;border-radius:12px;background:#fff;line-height:1.55;flex:1}
+#regPeopleLegalScroll section{margin:0 0 16px}
+#regPeopleLegalScroll h3{margin:0 0 7px;font-size:1.06rem;color:#134667}
+#regPeopleLegalScroll p{margin:0 0 10px}
+.reg-legal-summary{background:#edf5fa;border-radius:10px;padding:12px 14px;margin-bottom:16px}
+.reg-legal-first-layer{font-size:.87rem;line-height:1.5;color:#324858}
+.reg-legal-open{background:none;border:0;color:#075985;padding:0;cursor:pointer;text-decoration:underline;font:inherit;font-weight:700}
+#regPeopleLegalModal .app-modal__actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+#regPeopleLegalModal #regPeopleLegalAccept:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){#regPeopleLegalScroll{padding:10px}#regPeopleLegalModal .app-modal__head{padding:12px}#regPeopleLegalModal .app-modal__body{padding:10px}}
+
+/* REG-PEOPLE V291.171: clear age restriction without changing auth card layout */
+.reg-signup-age-hint{margin:-.2rem 0 .45rem;font-size:.81rem;line-height:1.45;color:#455669}
+
+/* REG-PEOPLE V291.172: private Person identity evidence (responsive, existing UI). */
+.reg-people-proof{margin:1rem 0;padding:1rem;}
+.reg-people-proof h2{margin-top:0;}
+.reg-people-proof input[type="file"]{display:block;width:100%;margin-top:.45rem;}
+.reg-people-proof-admin{margin-top:1rem;}
+.reg-people-proof-admin .modal-actions{justify-content:flex-start;flex-wrap:wrap;gap:.5rem;}
+.reg-people-option:disabled{opacity:.55;cursor:not-allowed;}
+@media(max-width:600px){.reg-people-proof{padding:.75rem;}.reg-people-proof-admin .modal-actions button{width:100%;}}

@@ -47,14 +47,16 @@ test('REG-I234: public account grants only personal roles, no athletic auto-enro
  assert.doesNotMatch(roles,/INSERT INTO public\.(jugadores|inscripciones|entrenadores)/);
  assert.match(app,/sb\.rpc\('crear_inscripcion_jugador_adulto'\)/);
 });
-test('REG-I234: signup universal, verifies Auth, no local PII pending state',()=>{
+test('REG-I234: signup universal with declared DOB, verifies Auth, no local PII pending state',()=>{
  const form=index.split('<form id="familySignupForm"')[1].split('</form>')[0];
- for(const token of ['name="email"','name="emailConfirm"','name="password"','name="password2"','name="termsAccepted"'])assert.ok(form.includes(token),token);
+ for(const token of ['name="email"','name="emailConfirm"','name="signupBirth"','name="password"','name="password2"','name="termsAccepted"'])assert.ok(form.includes(token),token);
  for(const token of ['name="signupMode"','name="tutorDni"','name="birth"','name="firstName"'])assert.ok(!form.includes(token),token);
  assert.match(app,/sb\.auth\.getUser\(\)/);
  assert.match(app,/email_confirmed_at/);
- assert.match(app,/reg_people_crear_identidad_v1/);
+ assert.match(app,/reg_people_crear_identidad_con_documento_v2/);
  assert.match(app,/if\(data\?\.session\)/);
+ assert.match(app,/club_signup_birth_date:signupBirth/);
+ assert.match(app,/regPeoplePublicSignupBirthError\(signupBirth\)/);
  assert.doesNotMatch(app,/localStorage\.setItem\(PENDING_SIGNUP_KEY/);
  assert.match(index,/id="regPeopleAccountOnly"/);
 });
@@ -72,7 +74,7 @@ test('REG-I234: one Persons board and existing admin services, no Users prototyp
  assert.match(app,/ControlBoardUI\.metric/);
  assert.match(app,/openPersonAdmin/);
  assert.match(app,/actualizar_perfiles_persona_admin/);
- assert.match(app,/guardar_persona_admin/);
+ assert.match(app,/reg_people_guardar_persona_documento_admin_v1/);
  assert.doesNotMatch(index,/id="usersNavButton"/);
 });
 test('REG-I234: coach minor stays on existing Person and requires tutor, different mailbox',()=>{

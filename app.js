@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.98';
+const APP_VERSION='96.6.100';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -600,6 +600,18 @@ function activeRepresentation(playerId,when=isoToday()){return representations.f
 function inscriptionFor(playerId,seasonId=currentSeasonId){return inscriptions.find(i=>i.playerId===playerId&&i.seasonId===seasonId)||null}
 function latestMedical(playerId){return medicals.filter(m=>m.playerId===playerId).sort((a,b)=>(b.expiry||b.date||'').localeCompare(a.expiry||a.date||''))[0]||null}
 function ageOn(birth,date=isoToday()){const b=parseDate(birth),d=parseDate(date);if(!b||!d)return null;let a=d.getFullYear()-b.getFullYear();if(d.getMonth()<b.getMonth()||(d.getMonth()===b.getMonth()&&d.getDate()<b.getDate()))a--;return a}
+// REG-PEOPLE: this is an early self-declaration guard, not documentary age verification.
+// Real identity/role checks stay on the backend, even if a caller bypasses the form.
+function regPeoplePublicSignupBirthError(value,today=isoToday()){
+  const birth=String(value||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(birth))return 'Indica tu fecha de nacimiento para continuar.';
+  const [year,month,day]=birth.split('-').map(Number);
+  const check=new Date(year,month-1,day);
+  if(birth<'1900-01-01'||check.getFullYear()!==year||check.getMonth()+1!==month||check.getDate()!==day)
+    return 'La fecha de nacimiento no es válida.';
+  if(ageOn(birth,today)<18)return 'El alta pública solo está disponible para mayores de 18 años. Los menores deben solicitar el acceso al club mediante su tutor.';
+  return '';
+}
 function eighteenthBirthday(p){return addYears(p.birth,18)}
 function daysTo18(p){const d=eighteenthBirthday(p);return d?dayDiff(isoToday(),d):null}
 function repUserName(r){return users.find(u=>u.id===r?.userId)?.name||'Sin representante'}
@@ -939,7 +951,7 @@ async function loadSupabaseIdentity(authUser){
     .eq('auth_user_id',authUser.id)
     .maybeSingle();
   if(personError)throw personError;
-  if(!person)return normalizeUser({id:authUser.id,authUserId:authUser.id,personId:null,identityPending:true,name:authUser.email||'Usuario',email:authUser.email||'',roles:[],profiles:[],capabilitiesByRole:{},source:'supabase',active:true});
+  if(!person)return normalizeUser({id:authUser.id,authUserId:authUser.id,personId:null,identityPending:true,name:authUser.email||'Usuario',email:authUser.email||'',signupBirth:String(verified.user.user_metadata?.club_signup_birth_date||''),roles:[],profiles:[],capabilitiesByRole:{},source:'supabase',active:true});
   if(person.activo===false)throw new Error('La persona asociada a esta cuenta está inactiva.');
 
   const {data:assignments,error:assignError}=await sb
@@ -3097,8 +3109,15 @@ async function invokeAccessManager(body){
   if(!sb)throw new Error('No se ha podido cargar Supabase.');
   const {data,error}=await sb.functions.invoke('gestionar-acceso',{body});
   if(error){
-    const msg=data?.error||data?.message||error.message||'Error en la gestión de acceso';
-    throw new Error(msg);
+    const context=error.context;
+    const status=Number(context?.status)||null;
+    let bodyError='';let bodyCode='';
+    if(context&&typeof context.clone==='function'){
+      try{const response=await context.clone().json();bodyError=String(response?.error||response?.message||'');bodyCode=String(response?.code||'');}catch{}
+    }
+    authDiag('REG_PEOPLE_EDGE_ACCESS_ERROR',{action:String(body?.action||''),status,code:bodyCode||error.name||'edge_error'});
+    const fallback=status===401?'La sesión ha caducado o no se ha autenticado correctamente.':status===403?'El usuario no tiene permisos para esta operación.':status===429?'Servicio de invitaciones temporalmente limitado.':status===500?'El servidor no pudo completar la invitación.':error.message||'Error en la gestión de acceso';
+    throw new Error(`${bodyError||data?.error||data?.message||fallback}${status?' (HTTP '+status+')':''}`);
   }
   if(data?.error)throw new Error(data.error);
   return data;
@@ -4739,6 +4758,52 @@ function setPersonAdminTab(tab){
   $$('#personAdminTabs [data-person-tab]').forEach(b=>b.classList.toggle('active',b.dataset.personTab===tab));
   $$('#personAdminModal [data-person-panel]').forEach(p=>p.classList.toggle('active',p.dataset.personPanel===tab));
 }
+async function regPeopleRenderAdminProof(personId){
+  const host=$('#personAdminProofState');if(!host||!can('people.manage'))return;
+  host.dataset.estado='desconocido';
+  host.textContent='Consultando documentación de identidad...';
+  const {data,error}=await sb.from('documentos')
+    .select('id,storage_bucket,storage_path,estado,motivo_rechazo,nombre_original,fecha_subida')
+    .eq('persona_id',personId).eq('tipo','identidad_persona')
+    .order('created_at',{ascending:false}).limit(5);
+  if(error){host.textContent='No se pudo consultar la acreditación: '+String(error.message||error);return;}
+  const docs=data||[],current=docs[0];
+  host.dataset.estado=current?.estado||'sin_documento';
+  if(!current){host.textContent='No consta copia documental de esta Persona. Las Personas existentes conservan sus autorizaciones previas.';return;}
+  const labels={en_revision:'Pendiente de revisión',aceptado:'Validada',rechazado:'Rechazada',caducado:'Sustituida'};
+  host.innerHTML=`<div class="meta"><strong>${esc(labels[current.estado]||current.estado)}</strong> · ${esc(current.nombre_original||'Documento')} ${current.motivo_rechazo?'· '+esc(current.motivo_rechazo):''}</div>
+  <div class="modal-actions"><button type="button" class="secondary small" id="regPeopleAdminViewProof">Ver documento privado</button>
+  ${current.estado==='en_revision'?'<button type="button" class="primary small" id="regPeopleAdminApproveProof">Validar identidad</button><button type="button" class="secondary small" id="regPeopleAdminRejectProof">Rechazar</button>':''}
+  ${current.estado==='aceptado'?'<button type="button" class="secondary small" id="regPeopleAdminRevokeProof">Revocar acreditación</button>':''}</div>`;
+  $('#regPeopleAdminViewProof').onclick=async()=>{
+    try{if(current.storage_bucket!=='documentacion-federativa'||!current.storage_path?.startsWith(`identidades/${personId}/`))throw Error('Ruta documental no autorizada.');
+      await openFederationDocument(current.storage_path);
+    }catch(err){showAppMessage('No se pudo abrir la acreditación: '+String(err.message||err));}
+  };
+  const revoke=$('#regPeopleAdminRevokeProof');
+  if(revoke)revoke.onclick=async()=>{
+    const reason=await showAppPrompt('Motivo de revocación de la acreditación (mínimo 5 caracteres):');
+    if(!reason?.trim()||reason.trim().length<5)return;
+    if(!await showAppConfirm({message:'¿Revocar esta acreditación? Si la Persona es un adulto nuevo, se suspenderán sus perfiles personales Tutor y Jugador hasta volver a verificar su documento.'}))return;
+    revoke.disabled=true;
+    try{const {error}=await sb.rpc('reg_people_revocar_acreditacion_admin_v1',{p_documento_id:current.id,p_motivo:reason.trim()});
+      if(error)throw error;await regPeopleRenderAdminProof(personId);
+      showAppMessage('Acreditación revocada. El adulto tendrá que completar de nuevo la comprobación para recuperar sus funciones personales.');
+    }catch(err){showAppMessage('No se pudo revocar: '+String(err.message||err));revoke.disabled=false;}
+  };
+  for(const [id,approve] of [['regPeopleAdminApproveProof',true],['regPeopleAdminRejectProof',false]]){
+    const button=$('#'+id);if(!button)continue;
+    button.onclick=async()=>{
+      let reason=null;
+      if(!approve){reason=await showAppPrompt('Motivo de rechazo (visible para la persona):');if(!reason?.trim())return;}
+      if(approve&&!await showAppConfirm({message:'¿Has comprobado que el documento corresponde a esta Persona, que la fecha de nacimiento acredita mayoría de edad y que el DNI/NIE coincide?'}))return;
+      button.disabled=true;
+      try{const {error}=await sb.rpc('reg_people_revisar_acreditacion_admin_v1',{p_documento_id:current.id,p_aprobar:approve,p_motivo:reason});
+        if(error)throw error;await regPeopleRenderAdminProof(personId);showAppMessage(approve?'Identidad validada.':'Documento rechazado; se solicitará subsanación.');
+      }catch(err){showAppMessage('No se pudo revisar: '+String(err.message||err));button.disabled=false;}
+    };
+  }
+}
 async function openPersonAdmin(personId,tab='identity'){
   if(!can('people.manage'))return;
   await loadSupabasePersons();await loadSupabaseCoaches();
@@ -4748,6 +4813,15 @@ async function openPersonAdmin(personId,tab='identity'){
   const roles=remotePersonRoleCodes(personId);
   const f=$('#personAdminIdentityForm');
   f.elements.firstName.value=person.nombre||'';f.elements.lastName1.value=person.primer_apellido||'';f.elements.lastName2.value=person.segundo_apellido||'';f.elements.birth.value=person.fecha_nacimiento||'';f.elements.email.value=person.email_contacto||'';if(f.elements.emailConfirm)f.elements.emailConfirm.value=person.email_contacto||'';f.elements.phone.value=person.telefono||'';f.elements.active.value=person.activo===false?'no':'yes';
+  const {data:personDoc,error:personDocError}=await sb.from('documentos_identidad').select('tipo,numero').eq('persona_id',personId).eq('activo',true).order('es_principal',{ascending:false}).limit(1).maybeSingle();
+  if(personDocError)throw personDocError;
+  f.elements.documentType.value=['dni','nie'].includes(personDoc?.tipo)?personDoc.tipo:'dni';
+  f.elements.documentNumber.value=['dni','nie'].includes(personDoc?.tipo)?personDoc?.numero||'':'';
+  f.dataset.originalDocumentType=f.elements.documentType.value;
+  f.dataset.originalDocumentNumber=normDni(f.elements.documentNumber.value);
+  const documentStatus=$('#personAdminDocumentStatus');if(documentStatus)documentStatus.textContent=personDoc?.numero?'Documento principal registrado ('+String(personDoc.tipo||'').toUpperCase()+').':'Sin DNI/NIE registrado: completa el dato antes de guardar una Persona adulta.';
+  regPeopleSetAdultDocumentRequired(f);
+  await regPeopleRenderAdminProof(personId);
   $('#personAdminName').textContent=remotePersonName(person);$('#personAdminMeta').textContent=person.email_contacto||'Sin correo de contacto';
   $('#personRoleAdmin').checked=roles.includes('administrador');$('#personRoleClub').checked=roles.includes('club');$('#personRoleCoach').checked=roles.includes('entrenador');
   $('#personPlayerRoleHint').textContent='Tutor/Familia y Jugador se adquieren por autoregistro. Si el Entrenador es menor, necesita autorización expresa del tutor para recibir asignaciones.';
@@ -4877,13 +4951,28 @@ async function renderRemotePersons(options={}){
   })();
   return remotePersonsRenderPromise;
 }
+function regPeopleSetAdultDocumentRequired(form){
+  if(!form)return;const age=ageOn(String(form.elements.birth?.value||''));const required=age===null||age>=18;
+  if(form.elements.documentNumber)form.elements.documentNumber.required=required;
+  if(form.elements.birth)form.elements.birth.required=true;
+}
+function regPeopleValidateAdminDocument(fd){
+  const birth=String(fd.get('birth')||''),age=ageOn(birth),type=String(fd.get('documentType')||'dni'),doc=normDni(fd.get('documentNumber'));
+  if(age===null)throw new Error('La fecha de nacimiento es obligatoria para identificar a una Persona.');
+  const error=validateSpanishIdentity(type,doc,{required:age>=18});if(error)throw new Error(error);
+}
+for(const name of ['personForm','personAdminIdentityForm']){
+  const form=$('#'+name);form?.elements.birth?.addEventListener('change',()=>regPeopleSetAdultDocumentRequired(form));
+  if(form)regPeopleSetAdultDocumentRequired(form);
+}
 async function createRemotePerson(form){
   if(!can('people.manage'))return;const fd=new FormData(form);const email=String(fd.get('email')||'').trim(),emailConfirm=String(fd.get('emailConfirm')||'').trim();const emailError=validateRepeatedEmail(email,emailConfirm,{required:false});if(emailError){showAppMessage(emailError);return}
   const roleAdmin=fd.get('roleAdmin')==='on',roleClub=fd.get('roleClub')==='on',roleCoach=fd.get('roleCoach')==='on',sendInvite=roleAdmin||roleClub||roleCoach;
   if(sendInvite&&!email){showAppMessage('Indica un correo electrónico para enviar la invitación.');return}
   const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Creando…'}
   try{
-    const {data,error}=await sb.rpc('guardar_persona_admin',{p_persona_id:null,p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('lastName1')||'').trim(),p_segundo_apellido:String(fd.get('lastName2')||'').trim()||null,p_email:email||null,p_telefono:String(fd.get('phone')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||'')||null,p_activo:true});if(error)throw error;
+    regPeopleValidateAdminDocument(fd);
+    const {data,error}=await sb.rpc('reg_people_guardar_persona_documento_admin_v1',{p_persona_id:null,p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('lastName1')||'').trim(),p_segundo_apellido:String(fd.get('lastName2')||'').trim()||null,p_email:email||null,p_telefono:String(fd.get('phone')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||'')||null,p_activo:true,p_tipo:String(fd.get('documentType')||'dni'),p_numero:normDni(fd.get('documentNumber'))||null});if(error)throw error;
     if(roleAdmin||roleClub||roleCoach){const rr=await sb.rpc('actualizar_perfiles_persona_admin',{p_persona_id:data,p_administrador:roleAdmin,p_club:roleClub,p_entrenador:roleCoach,p_jugador:null});if(rr.error)throw rr.error;}
     if(sendInvite){await invokeAccessManager({action:'invite_internal_user',persona_id:data,redirect_to:AUTH_REDIRECT_URL})}
     form.reset();$('#personModal').close();await loadSupabasePersons();await loadSupabaseCoaches();await renderRemotePersons();renderCoaches();renderStructure();await openPersonAdmin(data,'access');
@@ -4894,8 +4983,20 @@ async function createRemotePerson(form){
 async function savePersonAdminIdentity(form){
   if(!can('people.manage'))return;
   const p=dbPersons.find(x=>x.id===selectedPersonAdminId);if(!p)return;const fd=new FormData(form),btn=form.querySelector('button[type="submit"]');btn.disabled=true;btn.textContent='Guardando…';
-  try{const newEmail=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase();const emailError=validateRepeatedEmail(newEmail,emailConfirm,{required:!!newEmail});if(emailError)throw new Error(emailError);if(p.auth_user_id&&!newEmail)throw new Error('Una Persona con cuenta de acceso no puede quedarse sin correo.');if(newEmail!==String(p.email_contacto||'').trim().toLowerCase()&&newEmail){await invokeAccessManager({action:'change_person_email',persona_id:p.id,new_email:newEmail})}const {error}=await sb.rpc('guardar_persona_admin',{p_persona_id:p.id,p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('lastName1')||'').trim(),p_segundo_apellido:String(fd.get('lastName2')||'').trim()||null,p_email:newEmail||null,p_telefono:String(fd.get('phone')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||'')||null,p_activo:fd.get('active')==='yes'});if(error)throw error;await loadSupabasePersons();await openPersonAdmin(p.id,'identity');renderPersons();
-  }catch(err){showAppMessage(`No se ha podido guardar la Persona: ${err.message||err}`)}finally{btn.disabled=false;btn.textContent='Guardar identidad'}
+  try{const newEmail=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase();const emailError=validateRepeatedEmail(newEmail,emailConfirm,{required:!!newEmail});if(emailError)throw new Error(emailError);if(p.auth_user_id&&!newEmail)throw new Error('Una Persona con cuenta de acceso no puede quedarse sin correo.');regPeopleValidateAdminDocument(fd);
+    const proofState=$('#personAdminProofState')?.dataset.estado||'desconocido';
+    if(proofState==='desconocido')throw new Error('No se puede consultar el estado de acreditación de la Persona. Actualiza el panel antes de guardar.');
+    if(proofState==='aceptado'&&(
+      String(fd.get('firstName')||'').trim()!==String(p.nombre||'')||
+      String(fd.get('lastName1')||'').trim()!==String(p.primer_apellido||'')||
+      String(fd.get('lastName2')||'').trim()!==String(p.segundo_apellido||'')||
+      String(fd.get('birth')||'')!==String(p.fecha_nacimiento||'')||
+      String(fd.get('documentType')||'dni')!==form.dataset.originalDocumentType||
+      normDni(fd.get('documentNumber'))!==form.dataset.originalDocumentNumber
+    ))throw new Error('REG_PEOPLE_REVOKE_PROOF_BEFORE_IDENTITY_CHANGE');
+    if(newEmail!==String(p.email_contacto||'').trim().toLowerCase()&&newEmail){await invokeAccessManager({action:'change_person_email',persona_id:p.id,new_email:newEmail})}
+    const {error}=await sb.rpc('reg_people_guardar_persona_documento_admin_v1',{p_persona_id:p.id,p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('lastName1')||'').trim(),p_segundo_apellido:String(fd.get('lastName2')||'').trim()||null,p_email:newEmail||null,p_telefono:String(fd.get('phone')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||'')||null,p_activo:fd.get('active')==='yes',p_tipo:String(fd.get('documentType')||'dni'),p_numero:normDni(fd.get('documentNumber'))||null});if(error)throw error;await loadSupabasePersons();await openPersonAdmin(p.id,'identity');renderPersons();
+  }catch(err){const m=String(err.message||err);showAppMessage(m.includes('REG_PEOPLE_REVOKE_PROOF_BEFORE_')?'Antes de modificar una identidad ya acreditada, revoca expresamente la acreditación desde este mismo panel (con motivo) y después guarda los nuevos datos.':`No se ha podido guardar la Persona: ${m}`)}finally{btn.disabled=false;btn.textContent='Guardar identidad'}
 }
 async function savePersonAdminRoles(){
   if(!can('people.manage'))return;
@@ -6188,13 +6289,22 @@ function regPeopleShowOnboarding(){
   $('#authScreen').classList.add('hidden');$('#appShell').classList.add('hidden');
   $('#regPeopleOnboarding').classList.remove('hidden');
   const identity=Boolean(currentUser?.identityPending);
+  if(identity){
+    const birthInput=$('#regPeopleIdentityForm [name="birth"]');
+    const declaredBirth=String(currentUser?.signupBirth||'');
+    if(birthInput){birthInput.readOnly=Boolean(declaredBirth);if(declaredBirth)birthInput.value=declaredBirth;}
+  }
+  const needDoc=!identity&&!currentUser?.documentNumber;
   $('#regPeopleIdentityForm').hidden=!identity;
-  $('#regPeopleChoices').hidden=identity;
-  $('#regPeopleWelcome').textContent=identity?'Tu correo está verificado. Completa tu identidad para continuar.':`Identidad de ${currentUser?.name||'tu cuenta'} confirmada. Puedes acumular funciones personales.`;
+  $('#regPeopleDocumentResumeForm').hidden=!needDoc;
+  $('#regPeopleChoices').hidden=identity||needDoc;
+  $('#regPeopleWelcome').textContent=identity?'Tu correo está verificado. Completa tu identidad y documento propios para continuar.':needDoc?'Tu Persona existe, pero falta completar su DNI/NIE para activar nuevas funciones.':`Identidad de ${currentUser?.name||'tu cuenta'} confirmada. Puedes acumular funciones personales.`;
   $('#regPeopleReturnToApp').hidden=!availableRoles(currentUser).length;
   $('#regPeopleTutorDocForm').hidden=true;
   $('#regPeoplePlayerApplyPanel').hidden=true;
   $('#regPeopleAccountOnlyMessage').hidden=true;
+  if(!identity&&!needDoc){for(const id of ['regPeopleGuardianChoice','regPeoplePlayerChoice']){const b=$('#'+id);if(b)b.disabled=true;}}
+  regPeopleRefreshAccreditation().catch(err=>{const panel=$('#regPeopleProofStatus');if(panel)panel.textContent='No se ha podido comprobar la acreditación: '+String(err.message||err);});
 }
 async function regPeopleReloadIdentity(){
   const {data,error}=await sb.auth.getUser();if(error||!data?.user)throw error||new Error('La sesión no está disponible.');
@@ -6214,14 +6324,59 @@ async function regPeopleEnterApp(){
   currentRole=roles.includes(currentRole)?currentRole:roles[0];
   await loadSupabaseStructure();$('#regPeopleOnboarding').classList.add('hidden');showApp();
 }
+// REG-PEOPLE 127: identity evidence uses the existing private federation bucket,
+// with a separate Person path, RLS and an admin-reviewed public.documentos row.
+async function regPeopleRefreshAccreditation(){
+  const panel=$('#regPeopleIdentityProof'),upload=$('#regPeopleProofUploadForm'),status=$('#regPeopleProofStatus');
+  if(!panel||!upload||!status)return;
+  const personId=currentUser?.personId;
+  if(!personId||currentUser?.identityPending||!currentUser?.documentNumber){panel.hidden=true;return;}
+  const {data,error}=await sb.rpc('reg_people_estado_acreditacion_v1');
+  if(error)throw error;
+  if(currentUser?.personId!==personId)return;
+  const required=data?.requerida===true,verified=data?.validada===true,state=String(data?.estado||'sin_documento');
+  panel.hidden=false; // Existing adults may optionally supply evidence for federation without losing prior roles.
+  upload.hidden=verified||state==='en_revision';
+  for(const id of ['regPeopleGuardianChoice','regPeoplePlayerChoice']){
+    const b=$('#'+id);if(b){b.disabled=required&&!verified;b.title=b.disabled?'Primero debe validar el club tu identidad.':'';}
+  }
+  status.textContent=!required&&state==='sin_documento'?'Cuenta anterior: tus funciones siguen vigentes. Si el club necesita tu documento para un trámite federativo, puedes aportarlo de forma voluntaria.':
+    verified?'Identidad validada por el club. Puedes solicitar funciones personales.':
+    state==='en_revision'?'Documento recibido. Pendiente de comprobación por Administración; puedes conservar tu cuenta mientras tanto.':
+    state==='rechazado'?'Documento rechazado: '+String(data?.motivo_rechazo||'Solicita información al club y aporta otro documento.'):
+    'Pendiente de acreditación. Para activar Tutor/Familia o Jugador adulto, adjunta tu DNI/NIE y espera su revisión.';
+}
+$('#regPeopleProofUploadForm').onsubmit=async e=>{
+  e.preventDefault();const f=e.currentTarget,button=f.querySelector('button[type="submit"]'),file=$('#regPeopleProofFile')?.files?.[0];
+  if(!file||!currentUser?.personId)return;
+  if(file.size<=0||file.size>5242880){showAppMessage('El documento debe tener entre 1 byte y 5 MB.');return;}
+  const extension=({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'})[file.type];
+  if(!extension){showAppMessage('Solo se aceptan PDF, JPG, PNG o WEBP.');return;}
+  const path=`identidades/${currentUser.personId}/${crypto.randomUUID()}.${extension}`;
+  button.disabled=true;button.textContent='Enviando…';
+  try{
+    const {error:uploadErr}=await sb.storage.from('documentacion-federativa').upload(path,file,{contentType:file.type,upsert:false});
+    if(uploadErr)throw uploadErr;
+    const {error}=await sb.rpc('reg_people_registrar_acreditacion_v1',{p_storage_path:path,p_nombre_original:file.name,p_mime_type:file.type});
+    if(error){
+      try{await sb.storage.from('documentacion-federativa').remove([path]);}catch(cleanupErr){console.warn('Acreditación no vinculada: limpieza de subida no confirmada',cleanupErr);}
+      throw error;
+    }
+    f.reset();await regPeopleRefreshAccreditation();
+    showAppMessage('Documento recibido. Administración revisará tu identidad antes de habilitar funciones adultas.');
+  }catch(err){showAppMessage('No se pudo tramitar la acreditación: '+String(err.message||err));}
+  finally{button.disabled=false;button.textContent='Enviar documento para revisión';}
+};
 $('#regPeopleIdentityForm').onsubmit=async e=>{
   e.preventDefault();const f=e.currentTarget,fd=new FormData(f),btn=f.querySelector('button[type="submit"]');
   if(ageOn(String(fd.get('birth')||''))<18||ageOn(String(fd.get('birth')||''))===null){showAppMessage('Solo las personas mayores de edad pueden crear una cuenta.');return;}
   btn.disabled=true;try{
-    const {error}=await sb.rpc('reg_people_crear_identidad_v1',{
+    const docType=String(fd.get('documentType')||''),docNumber=normDni(fd.get('documentNumber'));
+    const docError=validateSpanishIdentity(docType,docNumber,{required:true});if(docError)throw new Error(docError);
+    const {error}=await sb.rpc('reg_people_crear_identidad_con_documento_v2',{
       p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('surname1')||'').trim(),
       p_segundo_apellido:String(fd.get('surname2')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||''),
-      p_telefono:String(fd.get('phone')||'').trim()||null});
+      p_telefono:String(fd.get('phone')||'').trim()||null,p_tipo:docType,p_numero:docNumber});
     if(error)throw error;
     await regPeopleReloadIdentity();f.reset();regPeopleShowOnboarding();
   }catch(err){showAppMessage(String(err?.message||err).includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED')?'La identidad necesita revisión del club. Contacta con administración; no crees otra cuenta.':`No se pudo completar tu identidad: ${err.message||err}`)}finally{btn.disabled=false;}
@@ -6239,6 +6394,15 @@ $('#regPeopleTutorDocForm').onsubmit=async e=>{
     await regPeopleActivateProfile('tutor');f.reset();await regPeopleEnterApp();
   }catch(err){showAppMessage(`No se pudo activar Tutor/Familia: ${String(err.message||err).includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED')?'Documento pendiente de revisión por el club.':err.message||err}`)}finally{btn.disabled=false;}
 };
+$('#regPeopleDocumentResumeForm').onsubmit=async e=>{
+  e.preventDefault();const f=e.currentTarget,fd=new FormData(f),btn=f.querySelector('button[type="submit"]');
+  const kind=String(fd.get('documentType')||''),number=normDni(fd.get('documentNumber'));
+  const error=validateSpanishIdentity(kind,number,{required:true});if(error){showAppMessage(error);return;}
+  btn.disabled=true;try{const {error:rpcError}=await sb.rpc('reg_people_documento_tutor_v1',{p_tipo:kind,p_numero:number});if(rpcError)throw rpcError;
+    await regPeopleReloadIdentity();f.reset();regPeopleShowOnboarding();
+  }catch(err){showAppMessage('No se pudo guardar el documento: '+(String(err.message||err).includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED')?'La coincidencia exige revisión por administración.':String(err.message||err)));}
+  finally{btn.disabled=false;}
+};
 $('#regPeoplePlayerChoice').onclick=async()=>{
   try{await regPeopleActivateProfile('jugador');regPeopleShowOnboarding();$('#regPeoplePlayerApplyPanel').hidden=false;}
   catch(err){showAppMessage(`No se pudo activar Jugador: ${err.message||err}`)}
@@ -6255,6 +6419,39 @@ $('#regPeopleReturnToApp').onclick=()=>regPeopleEnterApp();
 $('#regPeopleLogout').onclick=async()=>{await tracedSignOut('reg_people_logout',{scope:'local'});clearAppSessionPolicy();currentUser=null;currentRole=null;$('#regPeopleOnboarding').classList.add('hidden');showAuth('login')};
 $('#regPeopleManageFunctions').onclick=()=>regPeopleShowOnboarding();
 
+const REG_PEOPLE_LEGAL_VERSION='REG-2026-12-31-v2';
+const regPeopleSignupBirthInput=$('#familySignupForm [name="signupBirth"]');
+if(regPeopleSignupBirthInput){
+  const validateSignupAge=()=>{
+    const message=regPeopleSignupBirthInput.value?regPeoplePublicSignupBirthError(regPeopleSignupBirthInput.value):'';
+    regPeopleSignupBirthInput.setCustomValidity(message);
+    const hint=$('#regPeopleSignupBirthHint');
+    if(hint)hint.textContent=message||'El alta pública está reservada a mayores de 18 años. Si eres menor, solicita al club el procedimiento autorizado con tu tutor.';
+  };
+  regPeopleSignupBirthInput.addEventListener('input',validateSignupAge);
+  regPeopleSignupBirthInput.addEventListener('change',validateSignupAge);
+}
+
+let regPeopleLegalReachedEnd=false;
+const regPeopleLegalModal=$('#regPeopleLegalModal');
+if(regPeopleLegalModal){
+  ModalUI.mount(regPeopleLegalModal,{size:'wide',eyebrow:'Información legal',title:'Condiciones de uso y protección de datos',
+    subtitle:'Versión '+REG_PEOPLE_LEGAL_VERSION,
+    body:'<div class="reg-legal-scroll" id="regPeopleLegalScroll" tabindex="0" role="region" aria-label="Texto completo de las condiciones"></div><p class="meta" id="regPeopleLegalScrollHint">Desplázate hasta el final del texto para habilitar la aceptación.</p>',
+    actions:[{id:'regPeopleLegalCancel',label:'Volver'},{id:'regPeopleLegalAccept',label:'He leído y acepto',primary:true}]});
+  const content=$('#regPeopleLegalScroll'),template=$('#regPeopleLegalTemplate');
+  if(template&&content)content.append(template.content.cloneNode(true));
+  const accept=$('#regPeopleLegalAccept');accept.disabled=true;
+  const evaluateEnd=()=>{if(!content)return;const atEnd=content.scrollTop+content.clientHeight>=content.scrollHeight-8;
+    if(atEnd){regPeopleLegalReachedEnd=true;accept.disabled=false;$('#regPeopleLegalScrollHint').textContent='Has llegado al final. Puedes aceptar o volver.';}};
+  content?.addEventListener('scroll',evaluateEnd);
+  $('#regPeopleLegalCancel').onclick=()=>ModalUI.close(regPeopleLegalModal);
+  $('#regPeopleLegalAccept').onclick=()=>{if(!regPeopleLegalReachedEnd)return;const box=$('#familySignupForm [name="termsAccepted"]');if(box){box.disabled=false;box.checked=true;box.dataset.acceptedVersion=REG_PEOPLE_LEGAL_VERSION;}
+    ModalUI.close(regPeopleLegalModal);};
+  $('#openRegPeopleLegal').onclick=()=>{regPeopleLegalReachedEnd=false;accept.disabled=true;const box=$('#familySignupForm [name="termsAccepted"]');if(box){box.checked=false;box.disabled=true;delete box.dataset.acceptedVersion;}
+    content.scrollTop=0;$('#regPeopleLegalScrollHint').textContent='Desplázate hasta el final del texto para habilitar la aceptación.';
+    ModalUI.open(regPeopleLegalModal);evaluateEnd();};
+}
 $('#showLogin').onclick=()=>showAuth('login');$('#showFamilySignup').onclick=()=>showAuth('signup');
 $('#loginForm').onsubmit=async e=>{
   e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase.');return;}
@@ -6273,19 +6470,24 @@ $('#loginForm').onsubmit=async e=>{
   }catch(err){console.error('Login Supabase',err);const msg=String(err?.message||err||'');
     if(/email.*not.*confirm|not.*confirmed|confirm.*email|REG_PEOPLE_EMAIL_NOT_VERIFIED/i.test(msg)){
       setConfirmationContext(email,'Confirma tu correo para acceder y completar tu identidad.');showAppMessage('Tu cuenta todavía no tiene un correo verificado.');
+    }else if(/failed to fetch|networkerror|load failed|network request failed/i.test(msg)){
+      authDiag('REG_PEOPLE_LOGIN_NETWORK_FAILURE',{host:(()=>{try{return new URL(SUPABASE_URL).hostname}catch{return 'supabase'}})(),online:navigator.onLine,error_type:err?.name||'network'});
+      $('#openAuthDiagnostic')?.classList.remove('hidden');
+      showAppMessage('No se pudo conectar con Supabase Auth. Comprueba la red, bloqueos del navegador y la disponibilidad del servicio. No significa que la contraseña sea incorrecta. Puedes abrir el Diagnóstico de sesión para investigar.');
     }else showAppMessage(msg==='Invalid login credentials'?'Correo o contraseña incorrectos.':`No se pudo iniciar sesión: ${msg}`);
   }finally{submit.disabled=false;submit.textContent='Entrar';}
 };
 $('#familySignupForm').onsubmit=async e=>{
   e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase.');return;}
   const fd=new FormData(form),email=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase(),
-    password=String(fd.get('password')||''),password2=String(fd.get('password2')||'');
+    password=String(fd.get('password')||''),password2=String(fd.get('password2')||''),signupBirth=String(fd.get('signupBirth')||'');
+  const ageError=regPeoplePublicSignupBirthError(signupBirth);if(ageError){showAppMessage(ageError);return;}
   const emailError=validateRepeatedEmail(email,emailConfirm,{required:true});if(emailError){showAppMessage(emailError);return;}
   if(password!==password2||password.length<8){showAppMessage('La contraseña debe tener al menos 8 caracteres y coincidir con su confirmación.');return;}
-  if(fd.get('termsAccepted')!=='on'){showAppMessage('Debes aceptar las condiciones y la política de privacidad.');return;}
+  if(fd.get('termsAccepted')!=='on'||form.elements.termsAccepted.dataset.acceptedVersion!==REG_PEOPLE_LEGAL_VERSION){showAppMessage('Abre las condiciones legales, desplázate hasta el final y acepta antes de registrarte.');return;}
   const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
   try{
-    const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:AUTH_REDIRECT_URL}});
+    const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:AUTH_REDIRECT_URL,data:{club_legal_version:REG_PEOPLE_LEGAL_VERSION,club_legal_accepted_at:new Date().toISOString(),club_signup_birth_date:signupBirth,club_signup_adult_declared:true}}});
     if(error)throw error;
     // Fail closed on a project with Confirm Email disabled: account creation must
     // never turn into instant access to an allegedly verified address.

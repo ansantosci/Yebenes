@@ -170,6 +170,13 @@ export default {
 
       const email = String(person.email_contacto || '').trim().toLowerCase()
       if (!email) return Response.json({ error: 'La Persona no tiene correo electrónico' }, { status: 400 })
+      // TEST-S contains synthetic addresses such as entrenador08@test.invalid.
+      // Never attempt external delivery to domains deliberately reserved for testing.
+      const testOnlyMailbox = /\.(?:invalid|test|example|localhost)$/.test(email.split('@')[1] || '') ||
+        ['example.com','example.net','example.org'].includes(email.split('@')[1] || '')
+      if (testOnlyMailbox && ['invite_internal_user','invite_coach_user','create_internal_user','resend_internal_invitation'].includes(action)) {
+        return Response.json({ code: 'REG_PEOPLE_SYNTHETIC_EMAIL', error: 'Esta Persona utiliza un correo sintético de pruebas. No se puede entregar una invitación real a ese dominio. Usa una cuenta de prueba con un correo operativo o verifica primero el correo autorizado.' }, { status: 422 })
+      }
 
       if (action === 'get_internal_access_state') {
         if (!person.auth_user_id) return Response.json({ ok: true, linked: false, email, confirmed: false })
