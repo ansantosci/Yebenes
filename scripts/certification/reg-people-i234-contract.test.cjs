@@ -19,6 +19,17 @@ test('REG-I234: additive migration plus read-only post-migration contract',()=>{
  assert.match(contract,/ROLLBACK;/);
  assert.doesNotMatch(sql,/CREATE OR REPLACE FUNCTION public\.(registrar_mi_perfil|registrar_menor)/);
 });
+test('REG-I234: security-definer contract accepts PostgreSQL quoted empty search_path',()=>{
+ // PostgreSQL serializes SET search_path='' as search_path="" in pg_proc.proconfig.
+ // This must agree with the previously certified contract 124.
+ const contract124=read('supabase/tests/contracts/124_reg_people_identidad_verificada_contract.sql');
+ assert.match(contract124,/replace\(cfg,'"',''\)='search_path='/);
+ assert.match(contract,/replace\(cfg,'"',''\)='search_path='/);
+ assert.doesNotMatch(contract,/\bWHERE\s+cfg='search_path='/);
+ for(const name of ['reg_people_activar_perfil_v1','reg_people_documento_tutor_v1','reg_people_sincronizar_email_verificado_v1']){
+  assert.ok(sql.includes('CREATE FUNCTION public.'+name),'expected SECURITY DEFINER function '+name);
+ }
+});
 test('REG-I234: SQL Auth email guards apply to legacy self-provisioning',()=>{
  for(const name of ['reg_people_auth_guard_insert','reg_people_auth_guard_link','reg_people_personal_role_guard'])
   assert.ok(sql.includes('CREATE TRIGGER '+name));

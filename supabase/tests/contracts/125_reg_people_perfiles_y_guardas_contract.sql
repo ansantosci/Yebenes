@@ -19,7 +19,7 @@ BEGIN
       WHERE p.oid=v_proc AND acl.grantee=0 AND acl.privilege_type='EXECUTE')
   THEN RAISE EXCEPTION 'REG_PEOPLE_125_PUBLIC_GRANT_INVALID: %',v_proc; END IF;
   IF NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=v_proc AND p.prosecdef
-     AND EXISTS(SELECT 1 FROM pg_catalog.unnest(p.proconfig) cfg WHERE cfg='search_path='))
+     AND EXISTS(SELECT 1 FROM pg_catalog.unnest(p.proconfig) cfg WHERE pg_catalog.replace(cfg,'"','')='search_path='))
   THEN RAISE EXCEPTION 'REG_PEOPLE_125_SECURITY_CONTEXT_INVALID: %',v_proc; END IF;
  END LOOP;
  IF has_function_privilege('anon',v_person_guard,'EXECUTE')
