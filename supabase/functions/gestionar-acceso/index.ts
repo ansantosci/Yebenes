@@ -114,19 +114,20 @@ export default {
           return Response.json({ error: 'Ese correo ya pertenece a otra cuenta de acceso' }, { status: 409 })
         }
 
-        let authChanged = false
+        // A linked mailbox belongs to the account holder. Do not have the
+        // administrative API mark ownership of a different address as verified.
         if (target.auth_user_id) {
-          const { data: authData, error: authReadError } = await ctx.supabaseAdmin.auth.admin.getUserById(target.auth_user_id)
-          if (authReadError || !authData?.user) return Response.json({ error: 'No se ha localizado la cuenta Auth vinculada' }, { status: 404 })
-          const authEmail = String(authData.user.email || '').trim().toLowerCase()
-          if (authEmail !== newEmail) {
-            const { error: authUpdateError } = await ctx.supabaseAdmin.auth.admin.updateUserById(target.auth_user_id, {
-              email: newEmail,
-              email_confirm: true,
-            })
-            if (authUpdateError) throw authUpdateError
-            authChanged = true
+          if (target.auth_user_id !== callerId) {
+            return Response.json({ error: 'El titular de la cuenta debe verificar personalmente el nuevo correo' }, { status: 409 })
           }
+          if (oldEmail === newEmail) {
+            return Response.json({ ok: true, email: oldEmail, unchanged: true })
+          }
+          const { error: emailRequestError } = await ctx.supabase.auth.updateUser({ email: newEmail })
+          if (emailRequestError) throw emailRequestError
+          // Contact email is updated by reg_people_sincronizar_email_verificado_v1
+          // only after Auth has confirmed the new mailbox on a subsequent login.
+          return Response.json({ ok: true, email: oldEmail, pending_email_confirmation: true })
         }
 
         if (oldEmail !== newEmail) {
@@ -142,7 +143,7 @@ export default {
           } catch (_) {}
         }
 
-        return Response.json({ ok: true, email: newEmail, auth_updated: authChanged, unchanged: oldEmail === newEmail && !authChanged })
+        return Response.json({ ok: true, email: newEmail, auth_updated: false, unchanged: oldEmail === newEmail })
       }
 
       if (!['create_internal_user', 'invite_internal_user', 'invite_coach_user', 'get_internal_access_state', 'resend_internal_invitation'].includes(action)) {
@@ -198,6 +199,46 @@ export default {
         .map((row: any) => roleCode(row))
       if (!internalRoles.length) return Response.json({ error: 'Asigna al menos un perfil interno: Administrador, Club o Entrenador' }, { status: 409 })
       if (action === 'invite_coach_user' && !internalRoles.includes('entrenador')) return Response.json({ error: 'La Persona no tiene perfil Entrenador activo' }, { status: 409 })
+
+      if (internalRoles.includes('entrenador')) {
+        const { data: child, error: childError } = await ctx.supabaseAdmin
+          .from('personas').select('fecha_nacimiento').eq('id', personaId).maybeSingle()
+        if (childError) throw childError
+        const adultLimit = new Date()
+        adultLimit.setUTCFullYear(adultLimit.getUTCFullYear() - 18)
+        if (!child?.fecha_nacimiento) return Response.json({ error: 'La Persona necesita fecha de nacimiento para autorizar el acceso' }, { status: 409 })
+        if (child.fecha_nacimiento > adultLimit.toISOString().slice(0, 10)) {
+          const { data: player, error: playerError } = await ctx.supabaseAdmin
+            .from('jugadores').select('id').eq('persona_id', personaId).eq('activo', true).maybeSingle()
+          if (playerError) throw playerError
+          if (!player) return Response.json({ error: 'El entrenador menor debe mantener una ficha de jugador' }, { status: 409 })
+          const { data: representatives, error: repError } = await ctx.supabaseAdmin
+            .from('representaciones_jugador').select('representante_persona_id')
+            .eq('jugador_id', player.id).lte('fecha_desde', today)
+            .or(`fecha_hasta.is.null,fecha_hasta.gte.${today}`)
+          if (repError) throw repError
+          if (!representatives?.length) return Response.json({ error: 'Falta representante legal vigente' }, { status: 409 })
+          const guardianIds = representatives.map((r: any) => r.representante_persona_id)
+          const { data: guardians, error: guardiansError } = await ctx.supabaseAdmin
+            .from('personas').select('auth_user_id,email_contacto').in('id', guardianIds)
+          if (guardiansError) throw guardiansError
+          if ((guardians || []).some((g: any) => String(g.email_contacto || '').trim().toLowerCase() === email)) {
+            return Response.json({ error: 'El entrenador menor necesita un correo propio distinto al del representante' }, { status: 409 })
+          }
+          for (const guardian of guardians || []) {
+            if (!guardian.auth_user_id) continue
+            const { data: guardianAccount, error: accountError } = await ctx.supabaseAdmin.auth.admin.getUserById(guardian.auth_user_id)
+            if (accountError) throw accountError
+            if (String(guardianAccount?.user?.email || '').trim().toLowerCase() === email) {
+              return Response.json({ error: 'El correo del menor no puede pertenecer a la cuenta Auth de su representante' }, { status: 409 })
+            }
+          }
+          // Existing authorized admin RPC creates/refreshes the minor consent
+          // request on the *existing* Person. Invitation does not grant roster access.
+          const { error: consentError } = await ctx.supabase.rpc('solicitar_autorizacion_entrenador_menor', { p_persona_id: personaId })
+          if (consentError) throw consentError
+        }
+      }
 
       if (action === 'resend_internal_invitation') {
         if (!person.auth_user_id) return Response.json({ error: 'La Persona todavía no tiene una cuenta Auth vinculada' }, { status: 409 })

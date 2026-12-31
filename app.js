@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.97';
+const APP_VERSION='96.6.98';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -501,7 +501,7 @@ const addMonths=(v,n)=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/)
 const dayDiff=(a,b)=>Math.ceil((parseDate(b)-parseDate(a))/86400000);
 const ROLE_LABELS={admin:'Administrador',club:'Usuario del club',coach:'Entrenador',family:'Tutor / Familia',player:'Jugador'};
 const roleLabel=r=>ROLE_LABELS[r]||r;
-const normalizeUser=u=>{if(!u)return u;u.roles=Array.isArray(u.roles)&&u.roles.length?[...new Set(u.roles)]:[u.role||'family'];return u};
+const normalizeUser=u=>{if(!u)return u;u.roles=u.source==='supabase'?(Array.isArray(u.roles)?[...new Set(u.roles)]:[]):(Array.isArray(u.roles)&&u.roles.length?[...new Set(u.roles)]:[u.role||'family']);return u};
 const normText=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
 const normDni=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const SPANISH_ID_LETTERS='TRWAGMYFPDXBNJZSQVHLCKE';
@@ -671,15 +671,28 @@ async function loadSupabaseStructure(){
   // immediately to scope the default player list to its own teams.
   if(currentRole==='coach') await loadSupabaseCoaches();
 }
+// Exact PostgREST paging: do not silently truncate the Person/role directory.
+async function regPeopleReadAll(makeQuery,{pageSize=400,limit=40000}={}){
+  const all=[];let total=null;
+  for(let offset=0;offset<limit;offset+=pageSize){
+    const {data,count,error}=await makeQuery().range(offset,offset+pageSize-1);
+    if(error)throw error;
+    if(total===null)total=count;
+    all.push(...(data||[]));
+    if(all.length>=total)break;
+    if(!(data||[]).length)throw new Error('Paginación inconsistente en Personas.');
+  }
+  if(total===null||all.length!==total)throw new Error('Directorio incompleto: supera el límite controlado o se truncó una página.');
+  return all;
+}
 async function loadSupabasePersons(){
   if(!sb||!currentUser||!can('people.manage'))return [];
-  const [personRes,roleRes,prRes]=await Promise.all([
-    sb.from('personas').select('id,auth_user_id,nombre,primer_apellido,segundo_apellido,email_contacto,telefono,fecha_nacimiento,activo').order('primer_apellido',{ascending:true}),
-    sb.from('roles').select('id,codigo,nombre'),
-    sb.from('persona_roles').select('persona_id,rol_id,fecha_desde,fecha_hasta,activo')
+  const [personRows,roles,personRoles]=await Promise.all([
+    regPeopleReadAll(()=>sb.from('personas').select('id,auth_user_id,nombre,primer_apellido,segundo_apellido,email_contacto,telefono,fecha_nacimiento,activo',{count:'exact'}).order('id',{ascending:true})),
+    regPeopleReadAll(()=>sb.from('roles').select('id,codigo,nombre',{count:'exact'}).order('id',{ascending:true})),
+    regPeopleReadAll(()=>sb.from('persona_roles').select('persona_id,rol_id,fecha_desde,fecha_hasta,activo',{count:'exact'}).order('persona_id',{ascending:true}).order('rol_id',{ascending:true}))
   ]);
-  if(personRes.error)throw personRes.error;if(roleRes.error)throw roleRes.error;if(prRes.error)throw prRes.error;
-  dbPersons=personRes.data||[];dbRoleCatalog=roleRes.data||[];dbPersonRoles=prRes.data||[];return dbPersons;
+  dbPersons=personRows;dbRoleCatalog=roles;dbPersonRoles=personRoles;return dbPersons;
 }
 function remotePersonName(p){return [p?.nombre,p?.primer_apellido,p?.segundo_apellido].filter(Boolean).join(' ')||'Persona'}
 function remotePersonRoleCodes(personId){const today=isoToday(),ids=dbPersonRoles.filter(x=>x.persona_id===personId&&x.activo!==false&&(!x.fecha_desde||x.fecha_desde<=today)&&(!x.fecha_hasta||x.fecha_hasta>=today)).map(x=>x.rol_id);return dbRoleCatalog.filter(r=>ids.includes(r.id)).map(r=>r.codigo)}
@@ -911,13 +924,22 @@ function dbCategoryForBirth(birth){
 
 async function loadSupabaseIdentity(authUser){
   if(!sb||!authUser)return null;
+  const {data:verified,error:verifyError}=await sb.auth.getUser();
+  if(verifyError||verified?.user?.id!==authUser.id)throw verifyError||new Error('No se pudo verificar tu sesión.');
+  if(!verified.user.email_confirmed_at)throw new Error('REG_PEOPLE_EMAIL_NOT_VERIFIED');
+  const {error:syncError}=await sb.rpc('reg_people_sincronizar_email_verificado_v1');
+  // An unrelated Person already using this contact address requires authorized
+  // review. The Auth uid remains authoritative: do not auto-link, but do not
+  // interrupt an existing verified account solely because its contact is stale.
+  const emailSyncReviewPending=Boolean(syncError&&String(syncError.message||'').includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED'));
+  if(syncError&&!emailSyncReviewPending)throw syncError;
   const {data:person,error:personError}=await sb
     .from('personas')
     .select('id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo')
     .eq('auth_user_id',authUser.id)
     .maybeSingle();
   if(personError)throw personError;
-  if(!person)throw new Error('El usuario está autenticado, pero no tiene una Persona vinculada en la aplicación.');
+  if(!person)return normalizeUser({id:authUser.id,authUserId:authUser.id,personId:null,identityPending:true,name:authUser.email||'Usuario',email:authUser.email||'',roles:[],profiles:[],capabilitiesByRole:{},source:'supabase',active:true});
   if(person.activo===false)throw new Error('La persona asociada a esta cuenta está inactiva.');
 
   const {data:assignments,error:assignError}=await sb
@@ -974,6 +996,7 @@ async function loadSupabaseIdentity(authUser){
     birth:person.fecha_nacimiento||'',
     documentType:identityDoc?.tipo||'',
     documentNumber:identityDoc?.numero||'',
+    emailSyncReviewPending,
     roles:[...new Set(roles)],
     profiles,
     capabilitiesByRole,
@@ -982,36 +1005,9 @@ async function loadSupabaseIdentity(authUser){
   });
 }
 
-function pendingSignupFor(email){
-  const p=readJSON(PENDING_SIGNUP_KEY,null);
-  return p&&String(p.email||'').toLowerCase()===String(email||'').toLowerCase()?p:null;
-}
-async function registerProfileFromPayload(payload){
-  const args={
-    p_nombre:payload.firstName,
-    p_primer_apellido:payload.surname1,
-    p_segundo_apellido:payload.surname2||null,
-    p_fecha_nacimiento:payload.birth,
-    p_telefono:payload.phone||null,
-    p_tipo_alta:payload.mode==='guardian'?'tutor':'jugador',
-    p_tipo_documento:payload.documentNumber?payload.documentType:null,
-    p_numero_documento:payload.documentNumber||null
-  };
-  const {error}=await sb.rpc('registrar_mi_perfil',args);
-  if(error)throw error;
-  if(payload.mode==='self'){
-    const {error:selfError}=await sb.rpc('crear_inscripcion_jugador_adulto');
-    if(selfError)throw selfError;
-  }
-  localStorage.removeItem(PENDING_SIGNUP_KEY);
-}
-async function loadIdentityWithPending(authUser){
-  const pending=pendingSignupFor(authUser?.email);
-  if(pending){
-    await registerProfileFromPayload(pending);
-  }
-  return await loadSupabaseIdentity(authUser);
-}
+// REG-PEOPLE: no personal data, documents or chosen roles in localStorage.
+try{localStorage.removeItem(PENDING_SIGNUP_KEY)}catch{}
+async function loadIdentityWithPending(authUser){return loadSupabaseIdentity(authUser)}
 // PERF-01A: read *all* federation requirements; Supabase may cap a single response at 1000 rows.
 // Batching by inscription keeps requests bounded; exact counts detect truncation before snapshot publication.
 const REMOTE_FEDERATION_REQUIREMENT_FIELDS='id,inscripcion_id,codigo,nombre,obligatorio,requiere_archivo,estado,current_documento_id,motivo_rechazo,revisado_at,nueva_version_solicitada_at,motivo_nueva_version,declarado_realizado_at,declarado_realizado_por,created_at';
@@ -2222,9 +2218,9 @@ function fichasTaskInstruction(task){
 // state, authorization scope and task derivation; these renderers accept only
 // precomputed counts and labels. Economy/Equipment can supply other adapters.
 const ControlBoardUI={
-  metric({id,label,count,taskCount=null,description,selected=false,tone='neutral'}){
+  metric({id,label,count,taskCount=null,description,selected=false,tone='neutral',unit='fichas afectadas'}){
     const meaning=taskCount===null?'':`<span class="ops-kpi__tasks">${taskCount} ${taskCount===1?'actuaci\u00f3n':'actuaciones'}</span>`;
-    return `<button type="button" class="ops-kpi ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-owner="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} fichas afectadas${taskCount===null?'':', '+taskCount+' actuaciones'}"><span class="ops-kpi__number">${count}</span><strong>${esc(label)}</strong><small>${esc(description)}</small>${meaning}</button>`;
+    return `<button type="button" class="ops-kpi ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-owner="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} ${esc(unit)}${taskCount===null?'':', '+taskCount+' actuaciones'}"><span class="ops-kpi__number">${count}</span><strong>${esc(label)}</strong><small>${esc(description)}</small>${meaning}</button>`;
   },
   stage({id,label,count,selected=false,tone='neutral'}){
     return `<button type="button" class="ops-stage ops-tone-${esc(tone)}${selected?' is-selected':''}" data-ops-stage="${esc(id)}" aria-pressed="${selected}" aria-label="${esc(label)}: ${count} expedientes"><span class="ops-stage__number">${count}</span><span class="ops-stage__label">${esc(label)}</span></button>`;
@@ -3213,8 +3209,8 @@ async function restoreSupabaseSession(){
     const tIdentity=performance.now();
     currentUser=await loadIdentityWithPending(authUser);restorePerfMark('identity',tIdentity);
     const savedRole=localStorage.getItem(K.sessionRole),roles=availableRoles(currentUser);
+    if(currentUser.identityPending||!roles.length){currentRole=null;localStorage.removeItem(K.sessionRole);regPeopleShowOnboarding();return;}
     currentRole=roles.includes(savedRole)?savedRole:(roles[0]||null);
-    if(!roles.length){await tracedSignOut('restore_no_active_roles');currentUser=null;currentRole=null;hideSessionRestoring();showAuth('login');showAppMessage('Tu cuenta no tiene ningún perfil activo en el club.');return;}
     const tStructure=performance.now();await loadSupabaseStructure();restorePerfMark('structure',tStructure);
     hideSessionRestoring();
     if(roles.length>1&&!savedRole){showRoleChooser();}else{showApp({preserveView:true});await restoreNavigationSnapshot(true);}
@@ -3227,7 +3223,7 @@ async function restoreSupabaseSession(){
 
 function setConfirmationContext(email='',message=''){const box=$('#confirmationContext'),input=$('#loginForm')?.elements?.email,text=$('#confirmationContextText');if(!box)return;const value=String(email||input?.value||'').trim().toLowerCase();if(value&&input&&!input.value)input.value=value;if(text)text.textContent=message||`Revisa el correo que enviamos a ${value||'tu dirección'} al registrarte.`;box.classList.remove('hidden')}
 function clearConfirmationContext(){const box=$('#confirmationContext');if(box)box.classList.add('hidden')}
-function showAuth(mode='login'){ hideSessionRestoring();$('#authScreen').classList.remove('hidden');$('#appShell').classList.add('hidden');const login=mode==='login';$('#loginForm').classList.toggle('hidden',!login);$('#familySignupForm').classList.toggle('hidden',login);$('#showLogin').classList.toggle('active',login);$('#showFamilySignup').classList.toggle('active',!login);$('#authSeasonLabel').textContent=currentSeason()?.name||'2026/2027';if(!login)clearConfirmationContext() }
+function showAuth(mode='login'){ hideSessionRestoring();$('#regPeopleOnboarding')?.classList.add('hidden');$('#authScreen').classList.remove('hidden');$('#appShell').classList.add('hidden');const login=mode==='login';$('#loginForm').classList.toggle('hidden',!login);$('#familySignupForm').classList.toggle('hidden',login);$('#showLogin').classList.toggle('active',login);$('#showFamilySignup').classList.toggle('active',!login);$('#authSeasonLabel').textContent=currentSeason()?.name||'2026/2027';if(!login)clearConfirmationContext() }
 
 let equipmentRows={needs:[],stock:[],purchase:[],orders:[],numbers:[],sizes:[],exceptions:[],packs:[],articles:[],players:[],coaches:[],people:[],teams:[],assignments:[],deliveries:[],seasonPeople:[],stockLots:[],deliverySummary:[],operational:[],providers:null,brands:null,providerSeasons:null,allArticles:null,allPacks:null,packArticles:null,sizingSystems:null,sizingValues:null,articleSizes:null};
 let equipmentOrderDraftLines=[];
@@ -3793,12 +3789,12 @@ function resetSensitiveContextForIdentityChange(message='Cargando datos del perf
   const results=$('#rffmResultsContent');if(results)results.innerHTML='';
 }
 function showRoleChooser(force=false){
-  if(!currentUser)return;const roles=availableRoles(currentUser);if(!roles.length){showAppMessage('Tu cuenta todavía no tiene ningún perfil activo.');return}if(roles.length<=1&&!force){currentRole=roles[0]||'family';localStorage.setItem(K.sessionRole,currentRole);showApp();return}
+  if(!currentUser)return;const roles=availableRoles(currentUser);if(!roles.length){regPeopleShowOnboarding();return}if(roles.length<=1&&!force){currentRole=roles[0]||'family';localStorage.setItem(K.sessionRole,currentRole);showApp();return}
   $('#roleChooserList').innerHTML=roles.map(r=>`<button type="button" class="role-choice" data-role="${esc(r)}"><strong>${esc(roleLabel(r))}</strong><span>${r==='family'?'Gestionar menores a tu cargo':r==='player'?'Gestionar tu propia ficha':r==='coach'?'Acceder a los jugadores de tus equipos':r==='club'?'Gestión deportiva del club':'Administración completa del sistema'}</span></button>`).join('');
   $$('.role-choice').forEach(b=>b.onclick=async()=>{const previousRole=currentRole;currentRole=b.dataset.role;if(previousRole!==currentRole)resetSensitiveContextForIdentityChange(currentRole==='coach'?'Cargando tus jugadores…':'Cargando datos del perfil…');localStorage.setItem(K.sessionRole,currentRole);$('#roleChooserModal').close();recordAudit('Cambio de perfil','',roleLabel(currentRole));showApp();await restoreNavigationSnapshot()});$('#roleChooserModal').showModal()
 }
 function showApp(options={}){
-  hideSessionRestoring();const preserveView=Boolean(options.preserveView);
+  hideSessionRestoring();$('#regPeopleOnboarding')?.classList.add('hidden');const preserveView=Boolean(options.preserveView);
   if(!currentRole||!roleAvailable(currentUser,currentRole)){currentRole=availableRoles(currentUser)[0]||null}if(!currentRole)return;
   if(currentUser?.source==='supabase'&&!activeCanonicalRoleCode()){console.warn('RBAC profile mismatch',{activeLegacyRole:currentRole,availableProfiles:(currentUser.profiles||[]).map(p=>p.roleCode)});}
   $('#authScreen').classList.add('hidden');$('#appShell').classList.remove('hidden');$('#currentRoleLabel').textContent=roleLabel(currentRole);setTimeout(syncClubSidebar,0);renderSeasonContextHeader();$('#roleSwitchButton').classList.toggle('hidden',availableRoles(currentUser).length<2);
@@ -4782,12 +4778,62 @@ async function openPersonAdmin(personId,tab='identity'){
 }
 let remotePersonsRenderPromise=null;
 let remotePersonsPreparedRows=[];
+let regPeoplePersonModel=[];
+function regPeopleFilteredRows(){
+  const q=String($('#regPeoplePersonSearch')?.value||'').toLocaleLowerCase('es').trim(),filter=$('#regPeoplePersonFilter')?.value||'all';
+  return regPeoplePersonModel.filter(item=>{
+    if(q&&!item.search.includes(q))return false;
+    return filter==='all'||(filter==='linked'&&item.linked)||(filter==='unlinked'&&!item.linked)||
+      (filter==='internal'&&item.internal)||(filter==='family'&&item.roles.includes('tutor'))||
+      (filter==='player'&&item.roles.includes('jugador'))||(filter==='inactive'&&!item.active);
+  });
+}
 function paintRemotePersonsPage(){markListMetric('persons','localRenders');
   const body=$('#personsTable');if(!body||!can('people.manage'))return;
-  const pageRows=pagedRows('persons',remotePersonsPreparedRows);
-  body.innerHTML=pageRows.items.join('')||'<tr><td colspan="6">No hay personas registradas.</td></tr>';
+  const filtered=regPeopleFilteredRows();const pageRows=pagedRows('persons',filtered);
+  body.innerHTML=pageRows.items.map(item=>item.html).join('')||'<tr><td colspan="6">No hay personas para este filtro.</td></tr>';
   $$('.person-row').forEach(r=>{r.onclick=()=>openPersonAdmin(r.dataset.person);r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPersonAdmin(r.dataset.person)}}});
-  renderListPagination('persons',remotePersonsPreparedRows.length,remotePersonsPreparedRows.length,paintRemotePersonsPage);
+  renderListPagination('persons',filtered.length,filtered.length,paintRemotePersonsPage);
+}
+function regPeopleRenderControlBoard(persons,consents){
+  if(!can('people.manage'))return;
+  const byId=new Map(persons.map(p=>[p.id,p]));
+  const byRole=new Map();for(const code of ['administrador','club','entrenador','tutor','jugador'])byRole.set(code,persons.filter(p=>p.roles.includes(code)).length);
+  const consentByPerson=new Map(consents.map(c=>[c.persona_menor_id,c]));
+  const duplicateCandidates=new Map();const signals=new Map();
+  for(const p of persons){for(const key of [p.email?`mail:${p.email.toLowerCase()}`:null,p.birth?`name:${p.searchName}|${p.birth}`:null]){
+    if(!key)continue;const previous=signals.get(key);if(previous&&previous!==p.id){duplicateCandidates.set(previous,true);duplicateCandidates.set(p.id,true)}else signals.set(key,p.id);
+  }}
+  const pending=[];
+  for(const p of persons){
+    if(p.active&&!p.linked&&p.internal)pending.push({id:p.id,title:'Invitación o vinculación pendiente',meta:p.name,priority:1});
+    if(duplicateCandidates.has(p.id))pending.push({id:p.id,title:'Coincidencia de identidad: revisar',meta:p.name,priority:0});
+    const consent=consentByPerson.get(p.id);
+    if(p.minor&&p.roles.includes('entrenador')&&!['aceptada'].includes(consent?.estado))pending.push({id:p.id,title:'Autorización de entrenador menor pendiente',meta:p.name,priority:0});
+  }
+  pending.sort((x,y)=>x.priority-y.priority||x.meta.localeCompare(y.meta,'es'));
+  const metrics=[
+    {id:'people',label:'Personas',count:persons.length,description:'Identidades únicas'},
+    {id:'linked',label:'Con cuenta',count:persons.filter(p=>p.linked).length,description:'Auth vinculado'},
+    {id:'internal',label:'Personal interno',count:persons.filter(p=>p.internal).length,description:'Funciones de gestión'},
+    {id:'pending',label:'Actuaciones',count:pending.length,description:'Tareas por resolver'}
+  ];
+  $('#regPeopleMetrics').innerHTML=metrics.map(m=>ControlBoardUI.metric({...m,unit:'personas'})).join('');
+  $('#regPeopleMetrics').querySelectorAll('[data-ops-owner]').forEach(button=>button.onclick=()=>{
+    const kind=button.dataset.opsOwner;
+    if(kind==='pending'){$('#regPeopleTaskList').scrollIntoView({behavior:'smooth',block:'center'});return;}
+    $('#regPeoplePersonFilter').value=kind==='linked'?'linked':kind==='internal'?'internal':'all';
+    $('#regPeoplePersonSearch').value='';resetListPage('persons');paintRemotePersonsPage();
+  });
+  $('#regPeopleRoleMatrix').innerHTML=[...byRole.entries()].map(([key,count])=>{
+    const group=persons.filter(p=>p.roles.includes(key));
+    const linked=group.filter(p=>p.linked).length;
+    return `<div class="reg-people-role-cell"><strong>${esc(key==='tutor'?'Tutor/Familia':key)}</strong><span>${count} personas · ${linked} con cuenta</span><span>${count-linked} sin cuenta · ${group.filter(p=>!p.active).length} inactivas</span></div>`;
+  }).join('');
+  $('#regPeopleTaskList').innerHTML=pending.slice(0,40).map(t=>`<button class="reg-people-task" type="button" data-person-task="${esc(t.id)}"><strong>${esc(t.title)}</strong><span>${esc(t.meta)}</span></button>`).join('')||'<p class="meta">No hay actuaciones de acceso o identidad detectadas.</p>';
+  $('#regPeopleTaskList').querySelectorAll('[data-person-task]').forEach(b=>b.onclick=()=>openPersonAdmin(b.dataset.personTask,'access'));
+  $('#duplicateCount').textContent=String(duplicateCandidates.size);
+  $('#duplicateList').textContent=duplicateCandidates.size?`${duplicateCandidates.size} Personas con señales coincidentes. Revisar individualmente; nunca fusionar automáticamente.`:'Sin coincidencias simples de nombre/fecha o correo en el directorio cargado.';
 }
 async function renderRemotePersons(options={}){
   markListMetric('persons','remoteRefreshes');
@@ -4797,28 +4843,35 @@ async function renderRemotePersons(options={}){
   if(remotePersonsRenderPromise)return remotePersonsRenderPromise;
   remotePersonsRenderPromise=(async()=>{
     try{await loadSupabasePersons();await loadSupabaseCoaches();$('#duplicateCount').textContent='—';$('#duplicateList').innerHTML='<div class="empty-note">Persona es la identidad maestra. Perfiles y relaciones se administran desde su ficha sin duplicar identidades.</div>';
-      // V94.3.1: relaciones de Personas en batch. Evita 2 consultas por cada Persona (N+1).
-      const personIds=dbPersons.map(p=>p.id);
-      let playerRows=[],representationRows=[];
-      if(personIds.length){
-        const [playerRes,repRes]=await Promise.all([
-          sb.from('jugadores').select('id,persona_id,activo').in('persona_id',personIds),
-          sb.from('representaciones_jugador').select('id,representante_persona_id,fecha_desde,fecha_hasta').in('representante_persona_id',personIds)
+      // Exact, bounded batches: never send >40 IDs in one .in() nor silently truncate at 1000 rows.
+      const personIds=dbPersons.map(p=>p.id);let playerRows=[],representationRows=[],consentRows=[];
+      for(let offset=0;offset<personIds.length;offset+=40){
+        const ids=personIds.slice(offset,offset+40);
+        const [playersChunk,representationsChunk]=await Promise.all([
+          regPeopleReadAll(()=>sb.from('jugadores').select('id,persona_id,activo',{count:'exact'}).in('persona_id',ids).order('id',{ascending:true})),
+          regPeopleReadAll(()=>sb.from('representaciones_jugador').select('id,representante_persona_id,fecha_desde,fecha_hasta',{count:'exact'}).in('representante_persona_id',ids).order('id',{ascending:true}))
         ]);
-        if(playerRes.error)throw playerRes.error;if(repRes.error)throw repRes.error;
-        playerRows=playerRes.data||[];representationRows=repRes.data||[];
+        playerRows.push(...playersChunk);representationRows.push(...representationsChunk);
       }
+      consentRows=await regPeopleReadAll(()=>sb.from('autorizaciones_menor').select('persona_menor_id,estado',{count:'exact'}).eq('tipo','entrenador_menor').order('id',{ascending:true}));
       const today=isoToday(),playerCountByPerson=new Map(),repCountByPerson=new Map();
       for(const x of playerRows)playerCountByPerson.set(x.persona_id,(playerCountByPerson.get(x.persona_id)||0)+1);
       for(const x of representationRows){if((!x.fecha_desde||x.fecha_desde<=today)&&(!x.fecha_hasta||x.fecha_hasta>=today))repCountByPerson.set(x.representante_persona_id,(repCountByPerson.get(x.representante_persona_id)||0)+1)}
-      const rows=[];
+      const rows=[],model=[];
       for(const p of dbPersons){
         const roles=remotePersonRoleCodes(p.id),coach=coaches.find(c=>c.personId===p.id);
         const relationBits=[];if((playerCountByPerson.get(p.id)||0)>0)relationBits.push('Jugador');if((repCountByPerson.get(p.id)||0)>0)relationBits.push('Tutor/Familia');if(coach)relationBits.push('Entrenador');
         const accessRoles=roles.filter(r=>['administrador','club','entrenador','jugador','tutor'].includes(r));
-        rows.push(`<tr class="person-row" data-person="${esc(p.id)}" tabindex="0"><td><strong>${esc(remotePersonName(p))}</strong><div class="meta">${p.fecha_nacimiento?fmt(p.fecha_nacimiento):'Nacimiento no informado'}</div></td><td>${esc(p.email_contacto||'—')}</td><td><div class="role-badges">${accessRoles.map(r=>`<span class="role-badge">${esc(r==='tutor'?'Tutor/Familia':r)}</span>`).join('')||'—'}</div></td><td>${esc(relationBits.join(' · ')||'—')}</td><td>${p.auth_user_id?'<span class="status complete">Vinculada</span>':'<span class="status pending">Sin cuenta</span>'}</td><td><span class="status ${p.activo===false?'returned':'complete'}">${p.activo===false?'Inactiva':'Activa'}</span></td></tr>`);
+        const html=`<tr class="person-row" data-person="${esc(p.id)}" tabindex="0"><td><strong>${esc(remotePersonName(p))}</strong><div class="meta">${p.fecha_nacimiento?fmt(p.fecha_nacimiento):'Nacimiento no informado'}</div></td><td>${esc(p.email_contacto||'—')}</td><td><div class="role-badges">${accessRoles.map(r=>`<span class="role-badge">${esc(r==='tutor'?'Tutor/Familia':r)}</span>`).join('')||'—'}</div></td><td>${esc(relationBits.join(' · ')||'—')}</td><td>${p.auth_user_id?'<span class="status complete">Vinculada</span>':'<span class="status pending">Sin cuenta</span>'}</td><td><span class="status ${p.activo===false?'returned':'complete'}">${p.activo===false?'Inactiva':'Activa'}</span></td></tr>`;
+        rows.push(html);
+        const name=remotePersonName(p),searchName=name.toLocaleLowerCase('es');
+        model.push({id:p.id,html,roles,name,email:p.email_contacto||'',birth:p.fecha_nacimiento||'',searchName,
+          search:`${searchName} ${String(p.email_contacto||'').toLocaleLowerCase('es')}`,linked:Boolean(p.auth_user_id),
+          active:p.activo!==false,internal:roles.some(r=>['administrador','club','entrenador'].includes(r)),
+          minor:Boolean(p.fecha_nacimiento&&ageOn(p.fecha_nacimiento)<18)});
       }
-      remotePersonsPreparedRows=rows;paintRemotePersonsPage();
+      remotePersonsPreparedRows=rows;regPeoplePersonModel=model;
+      regPeopleRenderControlBoard(model,consentRows);paintRemotePersonsPage();
     }catch(err){body.innerHTML=`<tr><td colspan="6">No se pudieron cargar las personas: ${esc(err.message||err)}</td></tr>`}
     finally{remotePersonsRenderPromise=null}
   })();
@@ -6128,40 +6181,126 @@ async function saveUnifiedTeam(form){
 function renderUserAssignments(){renderAssignmentList('#clubUserAssignmentsList',pendingUserAssignments,'remove-user-assignment');$$('.remove-user-assignment').forEach(b=>b.onclick=()=>{pendingUserAssignments.splice(+b.dataset.index,1);renderUserAssignments()})}
 function syncCoachUserFields(){const role=$('#clubUserRole'),fields=$('#coachUserFields');if(!role||!fields)return;const x=role.value==='coach';fields.classList.toggle('hidden',!x);if(x){fillAssignmentTeamSelect('#clubUserAssignmentTeam');renderUserAssignments()}}
 
+// REG-PEOPLE I2: onboarding uses Supabase as its only identity store.
+// A different device resumes solely from the linked Auth account and Persona row.
+function regPeopleShowOnboarding(){
+  hideSessionRestoring();
+  $('#authScreen').classList.add('hidden');$('#appShell').classList.add('hidden');
+  $('#regPeopleOnboarding').classList.remove('hidden');
+  const identity=Boolean(currentUser?.identityPending);
+  $('#regPeopleIdentityForm').hidden=!identity;
+  $('#regPeopleChoices').hidden=identity;
+  $('#regPeopleWelcome').textContent=identity?'Tu correo está verificado. Completa tu identidad para continuar.':`Identidad de ${currentUser?.name||'tu cuenta'} confirmada. Puedes acumular funciones personales.`;
+  $('#regPeopleReturnToApp').hidden=!availableRoles(currentUser).length;
+  $('#regPeopleTutorDocForm').hidden=true;
+  $('#regPeoplePlayerApplyPanel').hidden=true;
+  $('#regPeopleAccountOnlyMessage').hidden=true;
+}
+async function regPeopleReloadIdentity(){
+  const {data,error}=await sb.auth.getUser();if(error||!data?.user)throw error||new Error('La sesión no está disponible.');
+  currentUser=await loadSupabaseIdentity(data.user);
+  return currentUser;
+}
+async function regPeopleActivateProfile(code){
+  const {error}=await sb.rpc('reg_people_activar_perfil_v1',{p_perfil:code});
+  if(error)throw error;
+  await regPeopleReloadIdentity();
+  currentRole=code==='tutor'?'family':'player';
+  localStorage.setItem(K.sessionRole,currentRole);
+}
+async function regPeopleEnterApp(){
+  const roles=availableRoles(currentUser);
+  if(!roles.length){regPeopleShowOnboarding();$('#regPeopleAccountOnlyMessage').hidden=false;return;}
+  currentRole=roles.includes(currentRole)?currentRole:roles[0];
+  await loadSupabaseStructure();$('#regPeopleOnboarding').classList.add('hidden');showApp();
+}
+$('#regPeopleIdentityForm').onsubmit=async e=>{
+  e.preventDefault();const f=e.currentTarget,fd=new FormData(f),btn=f.querySelector('button[type="submit"]');
+  if(ageOn(String(fd.get('birth')||''))<18||ageOn(String(fd.get('birth')||''))===null){showAppMessage('Solo las personas mayores de edad pueden crear una cuenta.');return;}
+  btn.disabled=true;try{
+    const {error}=await sb.rpc('reg_people_crear_identidad_v1',{
+      p_nombre:String(fd.get('firstName')||'').trim(),p_primer_apellido:String(fd.get('surname1')||'').trim(),
+      p_segundo_apellido:String(fd.get('surname2')||'').trim()||null,p_fecha_nacimiento:String(fd.get('birth')||''),
+      p_telefono:String(fd.get('phone')||'').trim()||null});
+    if(error)throw error;
+    await regPeopleReloadIdentity();f.reset();regPeopleShowOnboarding();
+  }catch(err){showAppMessage(String(err?.message||err).includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED')?'La identidad necesita revisión del club. Contacta con administración; no crees otra cuenta.':`No se pudo completar tu identidad: ${err.message||err}`)}finally{btn.disabled=false;}
+};
+$('#regPeopleGuardianChoice').onclick=async()=>{
+  if(currentUser?.documentNumber&&['dni','nie'].includes(currentUser?.documentType)){try{await regPeopleActivateProfile('tutor');await regPeopleEnterApp()}catch(err){showAppMessage(`No se pudo activar Tutor/Familia: ${err.message||err}`)}}
+  else{$('#regPeopleTutorDocForm').hidden=false;$('#regPeoplePlayerApplyPanel').hidden=true;$('#regPeopleAccountOnlyMessage').hidden=true;}
+};
+$('#regPeopleCancelTutor').onclick=()=>{$('#regPeopleTutorDocForm').hidden=true};
+$('#regPeopleTutorDocForm').onsubmit=async e=>{
+  e.preventDefault();const f=e.currentTarget,fd=new FormData(f),btn=f.querySelector('button[type="submit"]'),type=String(fd.get('documentType')||''),number=normDni(fd.get('documentNumber'));
+  const error=validateSpanishIdentity(type,number,{required:true});if(error){showAppMessage(error);return;}
+  btn.disabled=true;try{
+    const {error:docError}=await sb.rpc('reg_people_documento_tutor_v1',{p_tipo:type,p_numero:number});if(docError)throw docError;
+    await regPeopleActivateProfile('tutor');f.reset();await regPeopleEnterApp();
+  }catch(err){showAppMessage(`No se pudo activar Tutor/Familia: ${String(err.message||err).includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED')?'Documento pendiente de revisión por el club.':err.message||err}`)}finally{btn.disabled=false;}
+};
+$('#regPeoplePlayerChoice').onclick=async()=>{
+  try{await regPeopleActivateProfile('jugador');regPeopleShowOnboarding();$('#regPeoplePlayerApplyPanel').hidden=false;}
+  catch(err){showAppMessage(`No se pudo activar Jugador: ${err.message||err}`)}
+};
+$('#regPeoplePlayerApply').onclick=async()=>{
+  const b=$('#regPeoplePlayerApply');b.disabled=true;
+  try{const {error}=await sb.rpc('crear_inscripcion_jugador_adulto');if(error)throw error;
+    await regPeopleEnterApp();showAppMessage('Solicitud de inscripción registrada. Ya puedes consultar tu ficha.');
+  }catch(err){showAppMessage(`No se pudo solicitar la inscripción: ${err.message||err}`)}finally{b.disabled=false;}
+};
+$('#regPeoplePlayerSkip').onclick=()=>regPeopleEnterApp();
+$('#regPeopleAccountOnly').onclick=()=>{$('#regPeopleTutorDocForm').hidden=true;$('#regPeoplePlayerApplyPanel').hidden=true;$('#regPeopleAccountOnlyMessage').hidden=false;};
+$('#regPeopleReturnToApp').onclick=()=>regPeopleEnterApp();
+$('#regPeopleLogout').onclick=async()=>{await tracedSignOut('reg_people_logout',{scope:'local'});clearAppSessionPolicy();currentUser=null;currentRole=null;$('#regPeopleOnboarding').classList.add('hidden');showAuth('login')};
+$('#regPeopleManageFunctions').onclick=()=>regPeopleShowOnboarding();
+
 $('#showLogin').onclick=()=>showAuth('login');$('#showFamilySignup').onclick=()=>showAuth('signup');
-function syncSignupMode(){const self=document.querySelector('input[name="signupMode"]:checked')?.value==='self';$('#selfSignupFields').classList.toggle('hidden',!self);$('#guardianSignupFields').classList.toggle('hidden',self);const f=$('#familySignupForm'),tutorDni=f?.elements?.tutorDni,tutorType=f?.elements?.tutorDocumentType,selfDni=f?.elements?.selfDni,selfType=f?.elements?.selfDocumentType;if(tutorDni){tutorDni.required=!self;tutorDni.disabled=self}if(tutorType)tutorType.disabled=self;if(selfDni)selfDni.disabled=!self;if(selfType)selfType.disabled=!self;refreshCalculatedCategory(f)}
-$$('input[name="signupMode"]').forEach(r=>r.onchange=syncSignupMode);syncSignupMode();
-$('#loginForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase. Comprueba tu conexión.');return}const fd=new FormData(form),email=String(fd.get('email')||'').trim(),password=String(fd.get('password')||'');const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Entrando…'}clearConfirmationContext();authDiag('LOGIN_ATTEMPT');try{const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;resetSensitiveContextForIdentityChange('Cargando datos del usuario…');authDiag('LOGIN_SUCCESS',{session:authSessionSummary(data?.session),storage:authStorageSummary()});clearAppSessionPolicy();persistSessionActivity(Date.now(),true);const readyUser=await prepareAuthenticatedUser(data.user);if(!readyUser)return;currentUser=await loadIdentityWithPending(readyUser);await loadSupabaseStructure();const avail=availableRoles(currentUser);if(!avail.length){await tracedSignOut('login_no_active_roles');currentUser=null;throw new Error('Tu cuenta no tiene ningún perfil activo en el club.')}currentRole=avail.length===1?avail[0]:null;form.reset();if(currentRole){localStorage.setItem(K.sessionRole,currentRole);showApp();await restoreNavigationSnapshot()}else{localStorage.removeItem(K.sessionRole);showRoleChooser()}}catch(err){console.error('Login Supabase',err);const msg=String(err?.message||err||'');if(/email.*not.*confirm|not.*confirmed|confirm.*email/i.test(msg)){setConfirmationContext(email,'Tu cuenta todavía no está confirmada. Revisa el correo de alta o solicita uno nuevo.');showAppMessage('Tu cuenta todavía no está confirmada. Revisa tu correo o utiliza “Reenviar correo de confirmación”.')}else{showAppMessage(msg==='Invalid login credentials'?'Correo o contraseña incorrectos.':`No se ha podido iniciar sesión: ${msg}`)}}finally{if(submit){submit.disabled=false;submit.textContent='Entrar'}}};
-$('#familySignupForm').onsubmit=async e=>{
-  e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase.');return}
-  const fd=new FormData(form),mode=String(fd.get('signupMode')||'guardian'),password=String(fd.get('password')||''),password2=String(fd.get('password2')||''),email=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase(),birth=String(fd.get('birth')||'');
-  const emailError=validateRepeatedEmail(email,emailConfirm,{required:true});if(emailError){showAppMessage(emailError);return}
-  if(password!==password2){showAppMessage('Las contraseñas no coinciden.');return}
-  const age=ageOn(birth);if(age===null||age<18){showAppMessage('El registro de cuenta solo está disponible para mayores de 18 años. Si el jugador es menor, debe registrarlo su tutor.');return}
-  const documentNumber=normDni(mode==='guardian'?fd.get('tutorDni'):fd.get('selfDni'));
-  const documentType=String(mode==='guardian'?fd.get('tutorDocumentType'):fd.get('selfDocumentType')||'dni');
-  if(mode==='guardian'&&!documentNumber){showAppMessage('El DNI/NIE del tutor es obligatorio.');return}
-  const identityError=validateSpanishIdentity(documentType,documentNumber,{required:mode==='guardian'});if(identityError){showAppMessage(identityError);return}
-  const payload={mode,firstName:String(fd.get('firstName')||'').trim(),surname1:String(fd.get('surname1')||'').trim(),surname2:String(fd.get('surname2')||'').trim(),birth,phone:String(fd.get('phone')||'').trim(),email,documentType,documentNumber};
-  const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent='Creando cuenta…'}
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase.');return;}
+  const fd=new FormData(form),email=String(fd.get('email')||'').trim(),password=String(fd.get('password')||'');
+  const submit=form.querySelector('button[type="submit"]');submit.disabled=true;clearConfirmationContext();
   try{
-    localStorage.setItem(PENDING_SIGNUP_KEY,JSON.stringify(payload));
-    const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:AUTH_REDIRECT_URL}});if(error)throw error;
-    if(data.user&&Array.isArray(data.user.identities)&&data.user.identities.length===0){form.reset();showAuth('login');const loginEmail=$('#loginForm')?.elements?.email;if(loginEmail)loginEmail.value=email;showAppMessage('Ya existe una cuenta con ese correo. Inicia sesión con tu contraseña habitual y la aplicación añadirá el nuevo perfil a tu Persona existente.');return}
-    if(data.session){
-      await registerProfileFromPayload(payload);currentUser=await loadSupabaseIdentity(data.user);await loadSupabaseStructure();currentRole=mode==='guardian'?'family':'player';localStorage.setItem(K.sessionRole,currentRole);form.reset();showApp();
-    }else{
-      form.reset();showAuth('login');const loginEmail=$('#loginForm')?.elements?.email;if(loginEmail)loginEmail.value=email;setConfirmationContext(email,`Cuenta creada. Hemos enviado un correo de confirmación a ${email}. Si no lo recibes, puedes solicitar uno nuevo aquí.`);showAppMessage('Cuenta creada. Revisa tu correo y confirma la dirección antes de iniciar sesión.');
-    }
-  }catch(err){console.error('Alta Supabase',err);showAppMessage(`No se ha podido crear la cuenta: ${err.message||err}`)}finally{if(submit){submit.disabled=false;submit.textContent='Crear cuenta'}}
+    const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;
+    resetSensitiveContextForIdentityChange('Cargando datos del usuario…');clearAppSessionPolicy();persistSessionActivity(Date.now(),true);
+    const ready=await prepareAuthenticatedUser(data.user);if(!ready)return;
+    currentUser=await loadIdentityWithPending(ready);const roles=availableRoles(currentUser);
+    form.reset();
+    if(currentUser.identityPending||!roles.length){currentRole=null;localStorage.removeItem(K.sessionRole);regPeopleShowOnboarding();return;}
+    await loadSupabaseStructure();currentRole=roles.length===1?roles[0]:null;
+    if(currentRole){localStorage.setItem(K.sessionRole,currentRole);showApp();await restoreNavigationSnapshot();}
+    else{localStorage.removeItem(K.sessionRole);showRoleChooser()}
+  }catch(err){console.error('Login Supabase',err);const msg=String(err?.message||err||'');
+    if(/email.*not.*confirm|not.*confirmed|confirm.*email|REG_PEOPLE_EMAIL_NOT_VERIFIED/i.test(msg)){
+      setConfirmationContext(email,'Confirma tu correo para acceder y completar tu identidad.');showAppMessage('Tu cuenta todavía no tiene un correo verificado.');
+    }else showAppMessage(msg==='Invalid login credentials'?'Correo o contraseña incorrectos.':`No se pudo iniciar sesión: ${msg}`);
+  }finally{submit.disabled=false;submit.textContent='Entrar';}
+};
+$('#familySignupForm').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget;if(!sb){showAppMessage('No se ha podido cargar Supabase.');return;}
+  const fd=new FormData(form),email=String(fd.get('email')||'').trim().toLowerCase(),emailConfirm=String(fd.get('emailConfirm')||'').trim().toLowerCase(),
+    password=String(fd.get('password')||''),password2=String(fd.get('password2')||'');
+  const emailError=validateRepeatedEmail(email,emailConfirm,{required:true});if(emailError){showAppMessage(emailError);return;}
+  if(password!==password2||password.length<8){showAppMessage('La contraseña debe tener al menos 8 caracteres y coincidir con su confirmación.');return;}
+  if(fd.get('termsAccepted')!=='on'){showAppMessage('Debes aceptar las condiciones y la política de privacidad.');return;}
+  const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
+  try{
+    const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:AUTH_REDIRECT_URL}});
+    if(error)throw error;
+    // Fail closed on a project with Confirm Email disabled: account creation must
+    // never turn into instant access to an allegedly verified address.
+    if(data?.session){await tracedSignOut('reg_people_email_confirmation_required',{scope:'local'});throw new Error('El club debe habilitar Confirm Email antes de registrar nuevas cuentas. No se ha provisionado identidad ni rol.');}
+    form.reset();showAuth('login');const input=$('#loginForm')?.elements?.email;if(input)input.value=email;
+    setConfirmationContext(email,'Si el correo está disponible, recibirás un mensaje de verificación. Confirma la dirección e inicia sesión para completar tu identidad.');
+    showAppMessage('Comprueba tu correo y sigue el enlace de verificación.');
+  }catch(err){showAppMessage(`No se pudo completar el registro: ${err.message||err}`)}finally{submit.disabled=false;submit.textContent='Crear cuenta';}
 };
 $('#forgotPasswordButton').onclick=requestPasswordRecovery;
 $('#resendConfirmationButton').onclick=async()=>{
   if(!sb){showAppMessage('No se ha podido cargar Supabase. Comprueba tu conexión.');return}
   const button=$('#resendConfirmationButton');
   const loginEmail=$('#loginForm')?.elements?.email;
-  const pending=readJSON(PENDING_SIGNUP_KEY,null);
-  const email=String(loginEmail?.value||pending?.email||'').trim().toLowerCase();
+  const email=String(loginEmail?.value||'').trim().toLowerCase();
   if(!email){showAppMessage('Introduce primero el correo electrónico de la cuenta que quieres confirmar.');loginEmail?.focus();return}
   if(loginEmail&&!loginEmail.value)loginEmail.value=email;
   const originalText=button?.textContent||'Reenviar correo de confirmación';
@@ -6226,7 +6365,7 @@ function showAuthRedirectError(){
 showAuthRedirectError();
 
 mountAccountProfileModal();
-$('#logoutButton').onclick=async()=>{localStorage.removeItem(K.sessionRole);resetSensitiveContextForIdentityChange();currentUser=null;currentRole=null;if(sb)await tracedSignOut('manual_logout',{scope:'local'});clearAppSessionPolicy();showAuth('login')};$('#roleSwitchButton').onclick=()=>showRoleChooser(true);$('#closeRoleChooser').onclick=()=>$('#roleChooserModal').close();if($('#clubProfileButton'))$('#clubProfileButton').onclick=openAccountProfile;if($('#closeAccountProfileModal'))$('#closeAccountProfileModal').onclick=()=>$('#accountProfileModal').close();if($('#saveAccountPhone'))$('#saveAccountPhone').onclick=async()=>{const input=$('#accountPhone'),feedback=$('#accountPhoneFeedback'),b=$('#saveAccountPhone'),phone=String(input?.value||'').trim();b.disabled=true;b.textContent='Guardando…';try{const {error}=await sb.from('personas').update({telefono:phone||null}).eq('id',currentUser.personId);if(error)throw error;const {data:authData,error:authError}=await sb.auth.getUser();if(authError)throw authError;currentUser=await loadSupabaseIdentity(authData.user);if(input)input.value=currentUser.phone||'';feedback.textContent='Teléfono actualizado.';feedback.className='success-box';feedback.hidden=false;if(['family','player'].includes(currentRole))await renderRemoteFamily({silent:true,refresh:true})}catch(err){feedback.textContent=`No se ha podido actualizar el teléfono: ${err.message||err}`;feedback.className='warning-box';feedback.hidden=false}finally{b.disabled=false;b.textContent='Guardar teléfono'}};if($('#changeAccountEmail'))$('#changeAccountEmail').onclick=async()=>{const input=$('#accountEmail'),confirmInput=$('#accountEmailConfirm'),feedback=$('#accountEmailFeedback'),b=$('#changeAccountEmail'),email=String(input?.value||'').trim().toLowerCase(),emailConfirm=String(confirmInput?.value||'').trim().toLowerCase();const emailError=validateRepeatedEmail(email,emailConfirm,{required:true});if(emailError){feedback.textContent=emailError;feedback.className='warning-box';feedback.hidden=false;return}b.disabled=true;b.textContent='Cambiando…';try{const data=await invokeAccessManager({action:'change_person_email',persona_id:currentUser.personId,new_email:email});currentUser.email=data.email;$('#accountProfileMeta').textContent=currentUser.email;if(confirmInput)confirmInput.value=data.email;feedback.textContent='Correo actualizado. A partir de ahora este será tu correo de acceso y comunicaciones.';feedback.className='success-box';feedback.hidden=false}catch(err){feedback.textContent=`No se ha podido cambiar el correo: ${err.message||err}`;feedback.className='warning-box';feedback.hidden=false}finally{b.disabled=false;b.textContent='Cambiar correo'}};if($('#closeTemporaryAccessModal'))$('#closeTemporaryAccessModal').onclick=()=>$('#temporaryAccessModal').close();if($('#acceptTemporaryAccess'))$('#acceptTemporaryAccess').onclick=()=>$('#temporaryAccessModal').close();if($('#copyTemporaryPassword'))$('#copyTemporaryPassword').onclick=async()=>{const v=$('#temporaryAccessPassword').value;try{await navigator.clipboard.writeText(v);$('#copyTemporaryPassword').textContent='Copiada';setTimeout(()=>$('#copyTemporaryPassword').textContent='Copiar',1200)}catch{showAppMessage('No se ha podido copiar automáticamente. Selecciona la contraseña manualmente.')}};if($('#accountPasswordForm'))$('#accountPasswordForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),p=String(fd.get('password')||''),p2=String(fd.get('password2')||''),b=f.querySelector('button[type="submit"]');if(p!==p2){showAppMessage('Las contraseñas no coinciden.');return}if(p.length<8){showAppMessage('La contraseña debe tener al menos 8 caracteres.');return}b.disabled=true;b.textContent='Actualizando…';try{await changeOwnPassword(p);f.reset();$('#accountProfileModal').close();showAppMessage('Contraseña actualizada correctamente.')}catch(err){showAppMessage(`No se ha podido cambiar la contraseña: ${err.message||err}`)}finally{b.disabled=false;b.textContent='Cambiar contraseña'}};
+$('#logoutButton').onclick=async()=>{localStorage.removeItem(K.sessionRole);resetSensitiveContextForIdentityChange();currentUser=null;currentRole=null;if(sb)await tracedSignOut('manual_logout',{scope:'local'});clearAppSessionPolicy();showAuth('login')};$('#roleSwitchButton').onclick=()=>showRoleChooser(true);$('#closeRoleChooser').onclick=()=>$('#roleChooserModal').close();if($('#clubProfileButton'))$('#clubProfileButton').onclick=openAccountProfile;if($('#closeAccountProfileModal'))$('#closeAccountProfileModal').onclick=()=>$('#accountProfileModal').close();if($('#saveAccountPhone'))$('#saveAccountPhone').onclick=async()=>{const input=$('#accountPhone'),feedback=$('#accountPhoneFeedback'),b=$('#saveAccountPhone'),phone=String(input?.value||'').trim();b.disabled=true;b.textContent='Guardando…';try{const {error}=await sb.from('personas').update({telefono:phone||null}).eq('id',currentUser.personId);if(error)throw error;const {data:authData,error:authError}=await sb.auth.getUser();if(authError)throw authError;currentUser=await loadSupabaseIdentity(authData.user);if(input)input.value=currentUser.phone||'';feedback.textContent='Teléfono actualizado.';feedback.className='success-box';feedback.hidden=false;if(['family','player'].includes(currentRole))await renderRemoteFamily({silent:true,refresh:true})}catch(err){feedback.textContent=`No se ha podido actualizar el teléfono: ${err.message||err}`;feedback.className='warning-box';feedback.hidden=false}finally{b.disabled=false;b.textContent='Guardar teléfono'}};if($('#changeAccountEmail'))$('#changeAccountEmail').onclick=async()=>{const input=$('#accountEmail'),confirmInput=$('#accountEmailConfirm'),feedback=$('#accountEmailFeedback'),b=$('#changeAccountEmail'),email=String(input?.value||'').trim().toLowerCase(),emailConfirm=String(confirmInput?.value||'').trim().toLowerCase();const emailError=validateRepeatedEmail(email,emailConfirm,{required:true});if(emailError){feedback.textContent=emailError;feedback.className='warning-box';feedback.hidden=false;return}b.disabled=true;b.textContent='Cambiando…';try{const data=await invokeAccessManager({action:'change_person_email',persona_id:currentUser.personId,new_email:email});if(!data.pending_email_confirmation){currentUser.email=data.email;$('#accountProfileMeta').textContent=currentUser.email;if(confirmInput)confirmInput.value=data.email;}feedback.textContent=data.pending_email_confirmation?'Hemos solicitado el cambio. Confirma la nueva dirección desde el correo que recibirás; hasta entonces mantendrás la actual.':'Correo actualizado.';feedback.className='success-box';feedback.hidden=false}catch(err){feedback.textContent=`No se ha podido cambiar el correo: ${err.message||err}`;feedback.className='warning-box';feedback.hidden=false}finally{b.disabled=false;b.textContent='Cambiar correo'}};if($('#closeTemporaryAccessModal'))$('#closeTemporaryAccessModal').onclick=()=>$('#temporaryAccessModal').close();if($('#acceptTemporaryAccess'))$('#acceptTemporaryAccess').onclick=()=>$('#temporaryAccessModal').close();if($('#copyTemporaryPassword'))$('#copyTemporaryPassword').onclick=async()=>{const v=$('#temporaryAccessPassword').value;try{await navigator.clipboard.writeText(v);$('#copyTemporaryPassword').textContent='Copiada';setTimeout(()=>$('#copyTemporaryPassword').textContent='Copiar',1200)}catch{showAppMessage('No se ha podido copiar automáticamente. Selecciona la contraseña manualmente.')}};if($('#accountPasswordForm'))$('#accountPasswordForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),p=String(fd.get('password')||''),p2=String(fd.get('password2')||''),b=f.querySelector('button[type="submit"]');if(p!==p2){showAppMessage('Las contraseñas no coinciden.');return}if(p.length<8){showAppMessage('La contraseña debe tener al menos 8 caracteres.');return}b.disabled=true;b.textContent='Actualizando…';try{await changeOwnPassword(p);f.reset();$('#accountProfileModal').close();showAppMessage('Contraseña actualizada correctamente.')}catch(err){showAppMessage(`No se ha podido cambiar la contraseña: ${err.message||err}`)}finally{b.disabled=false;b.textContent='Cambiar contraseña'}};
 
 function refreshCalculatedCategory(form){const birth=form?.elements?.birth?.value||'',cat=(currentUser?.source==='supabase'&&dbStructureLoaded)?dbCategoryForBirth(birth):categoryForBirth(birth,currentSeasonId),out=form?.querySelector?.('[data-category-calculated]');if(out)out.value=cat?cat.name:'Fuera de categorías configuradas'}
 $('#familySignupForm')?.elements?.birth?.addEventListener('change',()=>refreshCalculatedCategory($('#familySignupForm')));
@@ -6408,7 +6547,7 @@ $('#rffmResultsNavButton')?.addEventListener('click',openRffmResultsView);
 $('#closeRffmResults')?.addEventListener('click',()=>ModalUI.close($('#rffmResultsModal')));
 $('#rffmRefreshAll')?.addEventListener('click',loadAllRffm);
 $('#rffmExportPdf')?.addEventListener('click',exportRffmPdf);
-$$('[data-club-view]').forEach(b=>b.onclick=async()=>{if(!elementCapabilityAllowed(b)||(currentRole==='coach'&&b.dataset.clubView!=='rostersView'))return;const view=b.dataset.clubView;setView(view);try{if(view==='clubView')renderClub();else if(view==='medicalView')renderMedical();else if(view==='coachesView'){await loadAndRenderCoachesView();}else if(view==='structureView')renderStructure();else if(view==='rostersView')await renderAssignedRosters();else if(view==='historyView')await renderInactiveHistory();else if(view==='sponsorsView')await loadSponsorAdmin();else if(view==='usersView')renderClubUsers();else if(view==='personsView'){if(currentUser?.source==='supabase'&&!dbPersons.length)await loadSupabasePersons();renderPersons();}}catch(err){console.error('Carga diferida de vista',view,err);if(view==='sponsorsView')showAppMessage('No se han podido cargar los patrocinadores.')}scrollActiveListToStart(view)});
+$$('[data-club-view]').forEach(b=>b.onclick=async()=>{if(!elementCapabilityAllowed(b)||(currentRole==='coach'&&b.dataset.clubView!=='rostersView'))return;const view=b.dataset.clubView;setView(view);try{if(view==='clubView')renderClub();else if(view==='medicalView')renderMedical();else if(view==='coachesView'){await loadAndRenderCoachesView();}else if(view==='structureView')renderStructure();else if(view==='rostersView')await renderAssignedRosters();else if(view==='historyView')await renderInactiveHistory();else if(view==='sponsorsView')await loadSponsorAdmin();else if(view==='usersView'){setView('personsView');await renderRemotePersons();}else if(view==='personsView'){if(currentUser?.source==='supabase'&&!dbPersons.length)await loadSupabasePersons();renderPersons();}}catch(err){console.error('Carga diferida de vista',view,err);if(view==='sponsorsView')showAppMessage('No se han podido cargar los patrocinadores.')}scrollActiveListToStart(view)});
 
 function syncFamilyPlayerSidebarTitle(){
   const title=$('#familyPlayerSidebarTitle');
@@ -6469,6 +6608,9 @@ if($('#cancelMinorCoachConsent'))$('#cancelMinorCoachConsent').onclick=()=>{$('#
   if(clubUserForm)clubUserForm.onsubmit=e=>{e.preventDefault();if(!can('people.manage'))return;const fd=new FormData(e.currentTarget),email=String(fd.get('email')).toLowerCase(),role=fd.get('role');let u=users.find(x=>x.email.toLowerCase()===email);if(role==='coach'&&!pendingUserAssignments.length){showAppMessage('Añade al menos una asignación de equipo.');return}if(u){u=normalizeUser(u);if(hasRole(u,role)){showAppMessage('Esa persona ya tiene ese perfil.');return}u.roles.push(role);u.name=fd.get('name')||u.name;u.active=true;if(role==='coach'){let c=coaches.find(x=>x.userId===u.id);const data={name:u.name,assignments:pendingUserAssignments.map(a=>({...a})),hasLicense:fd.get('hasLicense')==='yes',licenseType:fd.get('licenseType')||'',delegateCourse:fd.get('delegateCourse')==='yes',active:true};if(c)Object.assign(c,data);else coaches.push({id:uid('c'),userId:u.id,...data})}recordAudit('Perfil añadido a persona','',`${u.name} · ${roleLabel(role)}`)}else{const password=fd.get('password');if(!password||String(password).length<6){showAppMessage('Para una cuenta nueva indica una contraseña inicial de al menos 6 caracteres.');return}const person={id:uid('person'),name:fd.get('name'),email,dni:'',createdAt:isoToday(),mergedFrom:[]};persons.push(person);u={id:uid('u-person'),personId:person.id,name:fd.get('name'),email,phone:'',password,roles:[role],active:true};users.push(u);if(role==='coach')coaches.push({id:uid('c'),userId:u.id,name:u.name,assignments:pendingUserAssignments.map(a=>({...a})),hasLicense:fd.get('hasLicense')==='yes',licenseType:fd.get('licenseType')||'',delegateCourse:fd.get('delegateCourse')==='yes',active:true});recordAudit('Persona interna creada','',`${u.name} · ${roleLabel(role)}`)}saveUsers();saveCoaches();writeJSON(K.persons,persons);pendingUserAssignments=[];clubUserModal?.close();renderClubUsers();renderCoaches()};
 }
 
+if($('#regPeoplePersonSearch'))$('#regPeoplePersonSearch').oninput=()=>{resetListPage('persons');paintRemotePersonsPage();};
+if($('#regPeoplePersonFilter'))$('#regPeoplePersonFilter').onchange=()=>{resetListPage('persons');paintRemotePersonsPage();};
+if($('#regPeopleClearFilters'))$('#regPeopleClearFilters').onclick=()=>{$('#regPeoplePersonSearch').value='';$('#regPeoplePersonFilter').value='all';resetListPage('persons');paintRemotePersonsPage();};
 if($('#openPersonModal'))$('#openPersonModal').onclick=()=>{if(!can('people.manage'))return;$('#personForm').reset();$('#personModal').showModal()};if($('#closePersonModal'))$('#closePersonModal').onclick=$('#cancelPerson').onclick=()=>$('#personModal').close();if($('#personForm'))$('#personForm').onsubmit=e=>{e.preventDefault();createRemotePerson(e.currentTarget)};if($('#closePersonAdminModal'))$('#closePersonAdminModal').onclick=()=>$('#personAdminModal').close();if($('#personAdminIdentityForm'))$('#personAdminIdentityForm').onsubmit=e=>{e.preventDefault();savePersonAdminIdentity(e.currentTarget)};if($('#savePersonRoles'))$('#savePersonRoles').onclick=savePersonAdminRoles;if($('#linkPersonAuth'))$('#linkPersonAuth').onclick=linkPersonAuth;if($('#createTemporaryAccess'))$('#createTemporaryAccess').onclick=createTemporaryAccessForSelectedPerson;if($('#resendInternalInvitation'))$('#resendInternalInvitation').onclick=resendInternalInvitationForSelectedPerson;$$('#personAdminTabs [data-person-tab]').forEach(b=>b.onclick=()=>setPersonAdminTab(b.dataset.personTab));
 function closeTeamModal(){const d=$('#teamModal');editingTeamId=null;selectedRffmTeamId=null;if(d?.open)d.close();}
 $('#openTeamModal').onclick=()=>{if(!can('structure.manage')||dbStructureLoaded)return;editingTeamId=null;selectedRffmTeamId=null;$('#teamForm').reset();fillTeamCategorySelect();$('#teamModalTitle').textContent='Nuevo equipo';$('#teamModalSeason').textContent=`Temporada ${seasonName(currentSeasonId)}`;$('#teamModal').showModal()};$('#closeTeamModal').onclick=$('#cancelTeam').onclick=closeTeamModal;$('#teamModal')?.addEventListener('cancel',e=>{e.preventDefault();closeTeamModal()});$('#teamModal')?.addEventListener('close',()=>{editingTeamId=null;selectedRffmTeamId=null});$('#teamForm').onsubmit=e=>{e.preventDefault();saveUnifiedTeam(e.currentTarget)};
@@ -6528,7 +6670,7 @@ async function restoreNavigationSnapshot(allowLive=false){
   if(Date.now()-Number(snap.createdAt||0)>maxAge||snap.targetVersion&&snap.targetVersion!==APP_VERSION||snap.role!==currentRole)return false;
   try{
     if(!['family','player'].includes(currentRole)&&snap.view&&$('#'+snap.view)&&
-       (currentRole!=='coach'||snap.view==='rostersView')){setView(snap.view);if(snap.view==='medicalView')await renderRemoteMedical();else if(snap.view==='coachesView')await loadAndRenderCoachesView();else if(snap.view==='structureView')renderStructure();else if(snap.view==='rostersView')await renderAssignedRosters();else if(snap.view==='historyView')await renderInactiveHistory();else if(snap.view==='personsView'&&can('people.manage')){await loadSupabasePersons();renderPersons()}else if(snap.view==='usersView'&&can('people.manage'))renderClubUsers();else if(snap.view==='sponsorsView'&&can('sponsors.manage'))await loadSponsorAdmin();else if(snap.view==='equipmentView'&&equipmentAllowed()){setEquipmentTab(snap.equipmentTab||storedEquipmentTab(),{persist:true});await loadEquipmentData({preserveTab:true,tab:equipmentTab});}}
+       (currentRole!=='coach'||snap.view==='rostersView')){setView(snap.view);if(snap.view==='medicalView')await renderRemoteMedical();else if(snap.view==='coachesView')await loadAndRenderCoachesView();else if(snap.view==='structureView')renderStructure();else if(snap.view==='rostersView')await renderAssignedRosters();else if(snap.view==='historyView')await renderInactiveHistory();else if(snap.view==='personsView'&&can('people.manage')){await loadSupabasePersons();renderPersons()}else if(snap.view==='usersView'&&can('people.manage')){setView('personsView');await renderRemotePersons();}else if(snap.view==='sponsorsView'&&can('sponsors.manage'))await loadSponsorAdmin();else if(snap.view==='equipmentView'&&equipmentAllowed()){setEquipmentTab(snap.equipmentTab||storedEquipmentTab(),{persist:true});await loadEquipmentData({preserveTab:true,tab:equipmentTab});}}
     if(snap.accountOpen){openAccountProfile();if(snap.accountTab)setSimpleTabs('#accountProfileModal',snap.accountTab);}
     if(snap.coachOpen&&snap.coachId&&coaches.some(c=>c.id===snap.coachId)){openCoachForEdit(snap.coachId);if(snap.coachTab)await coachAdminTab(snap.coachTab);}
     authDiag('NAVIGATION_RESTORED',{source,view:snap.view,account_tab:snap.accountTab,coach_id:snap.coachId,coach_tab:snap.coachTab});return true;
@@ -6667,11 +6809,8 @@ async function revalidateActiveSession(reason='resume'){
         fresh=confirmed;roles=confirmedRoles;
       }
       currentUser=fresh;
+      if(!roles.length){currentRole=null;localStorage.removeItem(K.sessionRole);regPeopleShowOnboarding();return true;}
       await loadSupabaseStructure();
-      if(!roles.length){
-        await localSessionLogout();
-        showAppMessage('Tu cuenta ya no tiene ningun perfil activo en el club.');return false;
-      }
       const roleChanged=!roles.includes(previousRole);
       currentRole=roleChanged?(roles[0]||null):previousRole;
       localStorage.setItem(K.sessionRole,currentRole);

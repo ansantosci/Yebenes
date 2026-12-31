@@ -1,39 +1,46 @@
 const {test,expect}=require('../config/fixtures');
 const {assertTest}=require('../config/auth');
+
 test.beforeEach(async({page})=>{
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await assertTest(page);
  await expect(page.locator('#authScreen')).toBeVisible({timeout:30000});
 });
-test('YEB-REG-01 @public: alternar login, alta familia y volver',async({page})=>{
+
+test('YEB-REG-01 @public: registro universal y vuelta al acceso',async({page})=>{
  await page.locator('#showFamilySignup').click();
  await expect(page.locator('#familySignupForm')).toBeVisible();
  await expect(page.locator('#loginForm')).toBeHidden();
+ await expect(page.locator('#familySignupForm h1')).toContainText('Crear cuenta');
  await page.locator('#showLogin').click();
  await expect(page.locator('#loginForm')).toBeVisible();
  await expect(page.locator('#familySignupForm')).toBeHidden();
 });
-test('YEB-REG-02 @public: tutor exige documento y permite NIE',async({page})=>{
+
+test('YEB-REG-02 @public: sin elección de Tutor/Jugador ni PII en el alta Auth',async({page})=>{
  await page.locator('#showFamilySignup').click();
  const f=page.locator('#familySignupForm');
- await expect(f.locator('[name="tutorDni"]')).toBeEnabled();
- await expect(f.locator('[name="tutorDni"]')).toHaveAttribute('required','');
- await f.locator('[name="tutorDocumentType"]').selectOption('nie');
- await expect(f.locator('[name="tutorDocumentType"]')).toHaveValue('nie');
- await expect(page.locator('#guardianSignupFields')).toBeVisible();
- await expect(page.locator('#selfSignupFields')).toBeHidden();
+ await expect(f.locator('[name="emailConfirm"]')).toBeEnabled();
+ await expect(f.locator('[name="password2"]')).toBeEnabled();
+ for(const field of ['signupMode','tutorDni','tutorDocumentType','birth','firstName','surname1','phone']){
+  await expect(f.locator(`[name="${field}"]`)).toHaveCount(0);
+ }
+ await expect(page.locator('#regPeopleOnboarding')).toBeAttached();
+ await expect(page.locator('#regPeopleIdentityForm input[name="birth"]')).toHaveCount(1);
+ await expect(page.locator('#regPeopleGuardianChoice')).toBeAttached();
+ await expect(page.locator('#regPeoplePlayerChoice')).toBeAttached();
+ await expect(page.locator('#regPeopleAccountOnly')).toBeAttached();
 });
-test('YEB-REG-03 @public: adulto cambia a alta propia sin documento de tutor',async({page})=>{
+
+test('YEB-REG-03 @public: identidad y documento de Tutor separados del alta',async({page})=>{
  await page.locator('#showFamilySignup').click();
- const f=page.locator('#familySignupForm');
- await f.locator('[name="signupMode"][value="self"]').check();
- await expect(page.locator('#selfSignupFields')).toBeVisible();
- await expect(page.locator('#guardianSignupFields')).toBeHidden();
- await expect(f.locator('[name="tutorDni"]')).toBeDisabled();
- await expect(f.locator('[name="selfDocumentType"]')).toBeEnabled();
- await expect(f.locator('[data-category-calculated]')).toBeAttached();
+ await expect(page.locator('#regPeopleTutorDocForm [name="documentType"]')).toBeAttached();
+ await expect(page.locator('#regPeopleTutorDocForm [name="documentNumber"]')).toBeAttached();
+ await expect(page.locator('#regPeoplePlayerApply')).toBeAttached();
+ await expect(page.locator('#regPeopleOnboarding')).toBeHidden();
 });
-test('YEB-REG-04 @public: alta exige datos y consentimiento antes de enviar',async({page})=>{
+
+test('YEB-REG-04 @public: campos y consentimiento obligatorios, sin escritura',async({page})=>{
  await page.locator('#showFamilySignup').click();
  const f=page.locator('#familySignupForm');
  await expect(f.locator('[name="emailConfirm"]')).toHaveAttribute('required','');
@@ -43,16 +50,18 @@ test('YEB-REG-04 @public: alta exige datos y consentimiento antes de enviar',asy
  expect(await f.evaluate(el=>el.checkValidity())).toBe(false);
  await expect(page.locator('#authScreen')).toBeVisible();
 });
-test('YEB-REG-05 @public: acceso no envía formulario vacío',async({page})=>{
+
+test('YEB-REG-05 @public: acceso vacío no envía datos',async({page})=>{
  const f=page.locator('#loginForm');
  await f.locator('button[type="submit"]').click();
  expect(await f.evaluate(el=>el.checkValidity())).toBe(false);
  await expect(page.locator('#authScreen')).toBeVisible();
 });
+
 test('YEB-REG-06 @public: recursos estáticos, manifest y version coherentes',async({page,request})=>{
  const info=await page.evaluate(()=>({version:window.YEBENES_APP_VERSION,icon:document.querySelector('link[rel="icon"]')?.href}));
  expect(info.version).toMatch(/^\d+\.\d+\.\d+$/);
- const vers=await request.get('version.json'); expect(vers.ok()).toBe(true);
+ const vers=await request.get('version.json');expect(vers.ok()).toBe(true);
  expect((await vers.json()).version).toBe(info.version);
  for(const asset of ['styles.css','app.js','config.js','manifest.webmanifest','assets/club-shield.png']){
   const r=await request.get(asset);expect(r.ok(),asset+' '+r.status()).toBe(true);

@@ -20,12 +20,13 @@ test('YEB-PUB-02: el cliente usa exclusivamente Supabase TEST', async ({page}) =
   expect(env.url).toBe('https://eenzhtnwnimpqurjpaok.supabase.co');
 });
 
-test('YEB-PUB-03: registro de familias contiene los campos y selector de tipo', async ({page}) => {
+test('YEB-PUB-03: registro universal sin perfiles prematuros', async ({page}) => {
   await page.locator('#showFamilySignup').click();
   await expect(page.locator('#familySignupForm')).toBeVisible();
   await expect(page.locator('#loginForm')).toBeHidden();
-  await expect(page.locator('#guardianSignupFields')).toBeAttached();
-  await expect(page.locator('#selfSignupFields')).toBeAttached();
+  await expect(page.locator('#familySignupForm input[name=emailConfirm]')).toBeAttached();
+  await expect(page.locator('#familySignupForm input[name=signupMode]')).toHaveCount(0);
+  await expect(page.locator('#regPeopleOnboarding')).toBeAttached();
   await page.locator('#showLogin').click();
   await expect(page.locator('#loginForm')).toBeVisible();
 });
