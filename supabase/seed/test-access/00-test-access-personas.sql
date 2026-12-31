@@ -1,5 +1,7 @@
 -- TEST-ACCESS: permanent synthetic login identities for Supabase TEST.
 -- These Personas survive TEST-S RESET. Auth users are created separately by the workflow.
+-- The deterministic pre-127 access fixtures preserve legacy-verification semantics
+-- on FIRST insertion only. Existing protected Persons are never reflagged.
 begin;
 
 -- Infrastructure for private.test_access_identities is owned by supabase/test-support.
@@ -39,7 +41,7 @@ insert into private.test_access_identities(key,persona_id,email,description) val
  ('tutor_family_6','10000000-0000-4000-8000-000000000106','tutor-family-6.test@yebenes.test','Synthetic tutor family case 6')
 on conflict(key) do update set persona_id=excluded.persona_id,email=excluded.email,description=excluded.description;
 
-insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo)
+insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo,identidad_verificacion_requerida)
 select persona_id,
        case key when 'club' then 'Club TEST' when 'coach' then 'Entrenador TEST Acceso' when 'coach_player' then 'Entrenador Jugador TEST'
                 when 'tutor' then 'Tutor TEST Acceso' when 'tutor_family_1' then 'Tutor Familia 1 TEST' when 'tutor_family_2' then 'Tutor Familia 2 TEST' when 'tutor_family_3' then 'Tutor Familia 3 TEST' when 'tutor_family_4' then 'Tutor Familia 4 TEST' when 'tutor_family_5' then 'Tutor Familia 5 TEST' when 'tutor_family_6' then 'Tutor Familia 6 TEST' when 'adult_player' then 'Jugador Adulto TEST'
@@ -48,7 +50,7 @@ select persona_id,
        date '1988-05-15',
        email,
        '610'||lpad((row_number() over(order by key))::text,6,'0'),
-       true
+       true,false
 from private.test_access_identities
 on conflict(id) do update set email_contacto=excluded.email_contacto,telefono=excluded.telefono,activo=true;
 

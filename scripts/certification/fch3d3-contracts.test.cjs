@@ -48,6 +48,25 @@ test('reset removes dynamically generated history/doc rows before registered par
  assert.match(reset,/own\.dataset_id='TEST-S' and own\.table_name='inscripciones'/);
  assert.match(reset,/update public\.requisitos_federativos_inscripcion r set current_documento_id=null/);
 });
+test('REG175: TEST-S baseline emulates pre-127 legacy identities without disabling real signup verification',()=>{
+ const seed=read('supabase/seed/test-data/10-test-s-v1-baseline.sql');
+ const access=read('supabase/seed/test-access/00-test-access-personas.sql');
+ const rule=read('supabase/migrations/127_reg_people_acreditacion_documental_persona_v1.sql');
+ // The four deterministic populations are all synthetic and already registered
+ // for ordinary dependency-first RESET. No real Auth account is exempted.
+ assert.equal((seed.match(/insert into public\.personas\([^\n]*identidad_verificacion_requerida\)/g)||[]).length,4);
+ assert.match(seed,/private\.test_uuid\('tutor:'\|\|codigo\)[\s\S]*?true,false from teams/);
+ assert.match(seed,/private\.test_uuid\('player:'\|\|codigo\|\|':'\|\|g\)[\s\S]*?true,false from p/);
+ assert.match(seed,/private\.test_uuid\('coach-person:'\|\|n\)[\s\S]*?true,false from generate_series\(1,10\)/);
+ for(const name of ['carlos','pablo','lucia'])assert.match(seed,new RegExp("private\\.test_uuid\\('particip:"+name+"'\\)[^\\n]*true,false\\)"));
+ assert.match(access,/from private\.test_access_identities\s+on conflict\(id\) do update set email_contacto=excluded\.email_contacto,telefono=excluded\.telefono,activo=true;/);
+ assert.match(access,/true,false\s+from private\.test_access_identities/);
+ // No mutation of the immutable flag, old migrations, production default or role guard.
+ assert.doesNotMatch(seed+access,/on conflict\(id\) do update set[^;]*identidad_verificacion_requerida/i);
+ assert.match(rule,/ALTER TABLE public\.personas ALTER COLUMN identidad_verificacion_requerida SET DEFAULT true;/);
+ assert.match(rule,/REG_PEOPLE_IDENTITY_PROOF_PENDING/);
+});
+
 test('shared dataset RESET cleans old owned bytes, without injecting feature-specific cases',()=>{
  const w=read('.github/workflows/supabase-test-dataset-manage.yml');
  const clean=w.indexOf('node scripts/certification/fch3d3-storage-clean.cjs');

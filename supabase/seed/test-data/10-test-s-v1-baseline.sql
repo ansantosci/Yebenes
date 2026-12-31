@@ -25,10 +25,13 @@ set importe_inscripcion=excluded.importe_inscripcion,
     observaciones='TEST-S v1';
 
 -- 23 tutor Personas, one family per team.
+-- TEST-S baseline models pre-127 (grandfathered) synthetic Personas. The explicit
+-- false is confined to this deterministic TEST-S fixture, never to Auth signup or
+-- the database default (which stays true for new real Persons).
 with teams as (select e.*, row_number() over(order by e.codigo) n from public.equipos e join public.temporadas t on t.id=e.temporada_id where t.estado='activa')
-insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo)
+insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo,identidad_verificacion_requerida)
 select private.test_uuid('tutor:'||codigo),'Tutor TEST', 'Familia '||lpad(n::text,2,'0'), null,date '1985-01-01' + n::int,
-       'tutor'||lpad(n::text,2,'0')||'@test.invalid','600'||lpad(n::text,6,'0'),true from teams
+       'tutor'||lpad(n::text,2,'0')||'@test.invalid','600'||lpad(n::text,6,'0'),true,false from teams
 on conflict(id) do update set email_contacto=excluded.email_contacto,activo=true;
 insert into private.test_dataset_entities select 'TEST-S','personas',private.test_uuid('tutor:'||e.codigo),now() from public.equipos e join public.temporadas t on t.id=e.temporada_id where t.estado='activa' on conflict do nothing;
 
@@ -53,10 +56,10 @@ with teams as (
  left join public.reglas_categoria_temporada r on r.temporada_id=e.temporada_id and r.categoria_id=e.categoria_id and r.activo
  where t.estado='activa'
 ), p as (select teams.*,g from teams cross join lateral generate_series(1,case teams.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g)
-insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,activo)
+insert into public.personas(id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,activo,identidad_verificacion_requerida)
 select private.test_uuid('player:'||codigo||':'||g), 'Jugador TEST', codigo||' '||lpad(g::text,2,'0'), null,
        make_date(birth_year, case when g=1 then 3 else 9 end, case when g=1 then 10 else 20 end),
-       lower(codigo)||'-'||g||'@test.invalid',true from p
+       lower(codigo)||'-'||g||'@test.invalid',true,false from p
 on conflict(id) do update set fecha_nacimiento=excluded.fecha_nacimiento,email_contacto=excluded.email_contacto,activo=true;
 insert into private.test_dataset_entities select 'TEST-S','personas',private.test_uuid('player:'||e.codigo||':'||g),now() from public.equipos e join public.temporadas t on t.id=e.temporada_id cross join lateral generate_series(1,case e.modalidad when 'F11' then 20 when 'F7' then 12 when 'F5' then 8 else 0 end) g where t.estado='activa' on conflict do nothing;
 
@@ -244,8 +247,8 @@ where c.id in (select private.test_uuid('dual-coach:'||n) from generate_series(1
 on conflict do nothing;
 
 -- 10 coach-only Personas + first two SEN-A players as player+coach = 12 coaches.
-insert into public.personas(id,nombre,primer_apellido,fecha_nacimiento,email_contacto,telefono,activo)
-select private.test_uuid('coach-person:'||n),'Entrenador TEST',lpad(n::text,2,'0'),date '1980-01-01'+n::int,'entrenador'||lpad(n::text,2,'0')||'@test.invalid','620'||lpad(n::text,6,'0'),true from generate_series(1,10) n
+insert into public.personas(id,nombre,primer_apellido,fecha_nacimiento,email_contacto,telefono,activo,identidad_verificacion_requerida)
+select private.test_uuid('coach-person:'||n),'Entrenador TEST',lpad(n::text,2,'0'),date '1980-01-01'+n::int,'entrenador'||lpad(n::text,2,'0')||'@test.invalid','620'||lpad(n::text,6,'0'),true,false from generate_series(1,10) n
 on conflict(id) do update set activo=true,email_contacto=excluded.email_contacto,telefono=excluded.telefono;
 insert into private.test_dataset_entities select 'TEST-S','personas',private.test_uuid('coach-person:'||n),now() from generate_series(1,10) n on conflict do nothing;
 
@@ -408,10 +411,10 @@ values(private.test_uuid('particip:season'),'2027/2028 TEST-S',2027,2028,date '2
 on conflict(id) do update set estado='planificacion',updated_at=now();
 insert into private.test_dataset_entities values('TEST-S','temporadas',private.test_uuid('particip:season'),now()) on conflict do nothing;
 
-insert into public.personas(id,nombre,primer_apellido,fecha_nacimiento,email_contacto,activo) values
-(private.test_uuid('particip:carlos'),'Carlos','Multifaceta',date '1985-01-01','carlos.multifaceta@test.invalid',true),
-(private.test_uuid('particip:pablo'),'Pablo','Multifaceta',date '2010-01-01','pablo.multifaceta@test.invalid',true),
-(private.test_uuid('particip:lucia'),'Lucia','Multifaceta',date '2012-01-01','lucia.multifaceta@test.invalid',true)
+insert into public.personas(id,nombre,primer_apellido,fecha_nacimiento,email_contacto,activo,identidad_verificacion_requerida) values
+(private.test_uuid('particip:carlos'),'Carlos','Multifaceta',date '1985-01-01','carlos.multifaceta@test.invalid',true,false),
+(private.test_uuid('particip:pablo'),'Pablo','Multifaceta',date '2010-01-01','pablo.multifaceta@test.invalid',true,false),
+(private.test_uuid('particip:lucia'),'Lucia','Multifaceta',date '2012-01-01','lucia.multifaceta@test.invalid',true,false)
 on conflict(id) do update set activo=true;
 insert into private.test_dataset_entities(dataset_id,table_name,entity_id)
 values('TEST-S','personas',private.test_uuid('particip:carlos')),('TEST-S','personas',private.test_uuid('particip:pablo')),('TEST-S','personas',private.test_uuid('particip:lucia'))
