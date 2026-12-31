@@ -118,9 +118,15 @@ test('FCH3E-I7-11: names, secrets and money are absent from coach-facing family 
  assert.match(attentionSrc,/\['family','player'\]\.includes\(currentRole\)/);
  assert.doesNotMatch(attentionSrc,/\bfinancial\b|\bmedicalResult\b/);
 });
-test('FCH3E-I7-12: all cache-busting version references are aligned',()=>{
- for(const name of ['app.js','index.html','sw.js','version.json']){
+test('FCH3E-I7-12: cache-busting references track version.json without a stale hard-coded version',()=>{
+ const info=JSON.parse(fs.readFileSync(path.join(base,'version.json'),'utf8'));
+ assert.match(info.version,/^\d+\.\d+\.\d+$/);
+ for(const name of ['app.js','index.html','sw.js']){
   const content=fs.readFileSync(path.join(base,name),'utf8');
-  assert.match(content,/96\.6\.91/,name);assert.doesNotMatch(content,/96\.6\.90/,name);
+  assert.ok(content.includes(info.version),`${name} must use ${info.version}`);
+ }
+ const index=fs.readFileSync(path.join(base,'index.html'),'utf8');
+ for(const resource of ['app.js','styles.css','config.js']){
+  assert.ok(index.includes(`${resource}?v=${info.version}`),`Missing cache-bust for ${resource}`);
  }
 });
