@@ -1947,3 +1947,10 @@ button.ghost.small:hover{background:#f0f7fb}
 .reg-people-proof-admin .modal-actions{justify-content:flex-start;flex-wrap:wrap;gap:.5rem;}
 .reg-people-option:disabled{opacity:.55;cursor:not-allowed;}
 @media(max-width:600px){.reg-people-proof{padding:.75rem;}.reg-people-proof-admin .modal-actions button{width:100%;}}
+
+/* REG-PEOPLE: account onboarding is resumable; profile owns function navigation. */
+.reg-people-heading-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.reg-people-heading-row h1{margin:.7rem 0}
+.reg-people-close{min-width:40px;min-height:40px;flex-shrink:0;font-size:1.15rem}
+#regPeopleDeferred[hidden],#regPeoplePostpone[hidden],#regPeoplePostponeTop[hidden]{display:none}
+@media(max-width:520px){.reg-people-foot{flex-wrap:wrap}.reg-people-foot button{flex:1 1 140px}}

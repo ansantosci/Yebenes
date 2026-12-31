@@ -6288,6 +6288,11 @@ function regPeopleShowOnboarding(){
   hideSessionRestoring();
   $('#authScreen').classList.add('hidden');$('#appShell').classList.add('hidden');
   $('#regPeopleOnboarding').classList.remove('hidden');
+  $('#regPeopleDeferred').hidden=true;
+  $('#regPeopleHeading').textContent='Completar mi cuenta';
+  $('#regPeoplePostponeTop').hidden=false;
+  $('#regPeopleIdentityProof').hidden=false;
+  $('#regPeoplePostpone').hidden=false;
   const identity=Boolean(currentUser?.identityPending);
   if(identity){
     const birthInput=$('#regPeopleIdentityForm [name="birth"]');
@@ -6417,7 +6422,38 @@ $('#regPeoplePlayerSkip').onclick=()=>regPeopleEnterApp();
 $('#regPeopleAccountOnly').onclick=()=>{$('#regPeopleTutorDocForm').hidden=true;$('#regPeoplePlayerApplyPanel').hidden=true;$('#regPeopleAccountOnlyMessage').hidden=false;};
 $('#regPeopleReturnToApp').onclick=()=>regPeopleEnterApp();
 $('#regPeopleLogout').onclick=async()=>{await tracedSignOut('reg_people_logout',{scope:'local'});clearAppSessionPolicy();currentUser=null;currentRole=null;$('#regPeopleOnboarding').classList.add('hidden');showAuth('login')};
-$('#regPeopleManageFunctions').onclick=()=>regPeopleShowOnboarding();
+// A role-free account is valid: postponing never grants a role or creates a Person.
+function regPeopleHasUnsavedIdentity(){
+  return ['regPeopleIdentityForm','regPeopleDocumentResumeForm','regPeopleTutorDocForm'].some(id=>{
+    const form=$('#'+id);if(!form||form.hidden)return false;
+    return [...form.querySelectorAll('input:not([type="hidden"]),select')].some(input=>{
+      if(input.readOnly||input.disabled)return false;
+      if(input.tagName==='SELECT')return input.selectedIndex>0;
+      return Boolean(String(input.value||'').trim());
+    });
+  }) || Boolean($('#regPeopleProofFile')?.files?.length);
+}
+async function regPeoplePostpone(){
+  if(regPeopleHasUnsavedIdentity()){
+    const confirmed=await showAppConfirm({title:'Completar más tarde',message:'Los datos que no hayas guardado se perderán. ¿Quieres completar tu cuenta más tarde?',confirmLabel:'Completar más tarde',cancelLabel:'Seguir editando'});
+    if(!confirmed)return;
+  }
+  const roles=availableRoles(currentUser);
+  if(roles.length){regPeopleEnterApp().catch(err=>showAppMessage('No se pudo volver a tus perfiles: '+String(err.message||err)));return;}
+  // Stay signed in on a minimal account screen; do not reveal restricted appShell.
+  for(const id of ['regPeopleIdentityForm','regPeopleDocumentResumeForm','regPeopleChoices','regPeopleIdentityProof','regPeopleTutorDocForm','regPeoplePlayerApplyPanel','regPeopleAccountOnlyMessage']){
+    const element=$('#'+id);if(element)element.hidden=true;
+  }
+  $('#regPeopleDeferred').hidden=false;
+  $('#regPeoplePostpone').hidden=true;
+  $('#regPeopleWelcome').textContent='Puedes continuar más tarde desde esta cuenta.';
+  $('#regPeopleHeading').textContent='Mi cuenta';
+  $('#regPeoplePostponeTop').hidden=true;
+}
+$('#regPeoplePostpone').onclick=regPeoplePostpone;
+$('#regPeoplePostponeTop').onclick=regPeoplePostpone;
+$('#regPeopleResume').onclick=()=>{ $('#regPeopleHeading').textContent='Completar mi cuenta';$('#regPeoplePostponeTop').hidden=false;regPeopleShowOnboarding(); };
+$('#accountManageIdentityFunctions').onclick=()=>{ModalUI.close($('#accountProfileModal'));regPeopleShowOnboarding();};
 
 const REG_PEOPLE_LEGAL_VERSION='REG-2026-12-31-v2';
 const regPeopleSignupBirthInput=$('#familySignupForm [name="signupBirth"]');

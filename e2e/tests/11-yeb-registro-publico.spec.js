@@ -109,3 +109,12 @@ test('YEB-REG-10 @public: document proof is part of Person onboarding and privat
  await expect(page.locator('#personAdminProofPanel')).toBeAttached();
  await expect(page.locator('#personAdminProofState')).toBeAttached();
 });
+
+
+test('YEB-REG-07 @public: cierre de onboarding y acceso desde Perfil sin duplicar menu',async({page})=>{
+ await expect(page.locator('#regPeoplePostponeTop')).toBeAttached();
+ await expect(page.locator('#regPeoplePostpone')).toBeAttached();
+ await expect(page.locator('#regPeopleResume')).toBeAttached();
+ await expect(page.locator('#accountManageIdentityFunctions')).toBeAttached();
+ await expect(page.locator('#regPeopleManageFunctions')).toHaveCount(0);
+});

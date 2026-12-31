@@ -97,3 +97,20 @@ test('REG-I234: workflow 03 is additive, retains both RESETs and verdict',()=>{
  assert.match(runner,/sql_claim_simulated_positive:false/);
  assert.match(runner,/real_signup_cross_device_not_certified:true/);
 });
+
+test('REG-I234: profile owns identity/functions; postponing never unlocks restricted shell',()=>{
+ assert.doesNotMatch(index,/id="regPeopleManageFunctions"/);
+ assert.match(index,/id="accountManageIdentityFunctions"/);
+ assert.match(index,/id="regPeoplePostponeTop"/);
+ assert.match(index,/id="regPeoplePostpone"/);
+ assert.match(index,/id="regPeopleDeferred"/);
+ assert.match(app,/function regPeoplePostpone\(\)/);
+ assert.match(app,/if\(roles\.length\)\{regPeopleEnterApp\(\)/);
+ assert.match(app,/\$\('#regPeopleDeferred'\)\.hidden=false/);
+ assert.match(app,/\$\('#regPeopleResume'\)\.onclick/);
+ assert.match(app,/\$\('#accountManageIdentityFunctions'\)\.onclick/);
+ assert.doesNotMatch(app,/\$\('#regPeopleManageFunctions'\)\.onclick/);
+ const ignore=read('.gitignore');assert.match(ignore,/supabase\/\.temp\//);
+ const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.match(workflow,/reg-people-i234-contract\.test\.cjs/);
+});

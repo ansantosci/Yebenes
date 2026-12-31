@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <script>
-window.YEBENES_APP_VERSION = '96.6.100';
+window.YEBENES_APP_VERSION = '96.6.101';
     (async function checkRemoteVersion(){
       try {
         const response = await fetch(`version.json?ts=${Date.now()}`, {cache: 'no-store'});
@@ -31,9 +31,9 @@ window.YEBENES_APP_VERSION = '96.6.100';
   </script>
   <title>Los Yébenes San Bruno · Gestión de inscripciones</title>
   <link rel="manifest" href="manifest.webmanifest" />
-<link rel="stylesheet" href="styles.css?v=96.6.100" />
-  <link rel="icon" href="assets/club-shield.png?v=96.6.100" />
-  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.100" />
+<link rel="stylesheet" href="styles.css?v=96.6.101" />
+  <link rel="icon" href="assets/club-shield.png?v=96.6.101" />
+  <link rel="apple-touch-icon" href="assets/club-shield.png?v=96.6.101" />
 </head>
 <body>
   <div id="environmentBadge" class="environment-badge" aria-live="polite"></div>
@@ -45,10 +45,10 @@ window.YEBENES_APP_VERSION = '96.6.100';
     </div>
   </div>
   <div id="authScreen" class="auth-screen hidden">
-<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.100" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.100" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
+<div class="public-masthead" aria-label="C.D. Los Yébenes San Bruno"><div class="public-brand"><img src="assets/club-shield.png?v=96.6.101" alt="Escudo C.D. Los Yébenes San Bruno" /><div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span class="public-season-label">2026/2027</span></span></div></div><div class="public-motto"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.101" alt="De Madrid al cielo · Comunidad de Madrid" /></div></div>
     <div class="auth-card">
       <div class="auth-brand">
-        <img src="assets/club-shield.png?v=96.6.100" alt="Escudo C.D. Los Yébenes San Bruno" />
+        <img src="assets/club-shield.png?v=96.6.101" alt="Escudo C.D. Los Yébenes San Bruno" />
         <div><strong>C.D. Los Yébenes San Bruno</strong><span>Temporada <span id="authSeasonLabel">2026/2027</span></span></div>
       </div>
       <div class="auth-tabs">
@@ -97,7 +97,7 @@ window.YEBENES_APP_VERSION = '96.6.100';
   <section id="regPeopleOnboarding" class="auth-screen hidden" aria-labelledby="regPeopleHeading">
     <div class="reg-people-onboarding-card">
       <div class="auth-brand"><img src="assets/club-shield.png" alt="Escudo del club" /><div><strong>C.D. Los Yébenes–San Bruno</strong><span>Mi cuenta</span></div></div>
-      <h1 id="regPeopleHeading">Completar mi cuenta</h1>
+      <div class="reg-people-heading-row"><h1 id="regPeopleHeading">Completar mi cuenta</h1><button type="button" class="secondary reg-people-close" id="regPeoplePostponeTop" aria-label="Completar mi cuenta más tarde" title="Completar más tarde">✕</button></div>
       <p id="regPeopleWelcome">Tu correo está confirmado. Completa tu identidad una sola vez.</p>
       <form id="regPeopleIdentityForm" class="reg-people-form">
         <div class="form-grid">
@@ -146,21 +146,21 @@ window.YEBENES_APP_VERSION = '96.6.100';
           <h3>Solicitud deportiva</h3><p>Tu cuenta y función de Jugador ya están activas. La inscripción de esta temporada solo se creará cuando lo solicites.</p>
           <div class="modal-actions"><button type="button" class="primary" id="regPeoplePlayerApply">Solicitar inscripción</button><button type="button" class="secondary" id="regPeoplePlayerSkip">Decidir más adelante</button></div>
         </section>
-        <div id="regPeopleAccountOnlyMessage" class="info-card" hidden>Tu cuenta está activa y no tiene ninguna inscripción asociada. Puedes elegir otro recorrido cuando quieras.</div>
-        <div class="reg-people-foot"><button type="button" class="secondary" id="regPeopleReturnToApp" hidden>Volver a mis perfiles</button><button type="button" class="secondary" id="regPeopleLogout">Cerrar sesión</button></div>
+        <div id="regPeopleAccountOnlyMessage" class="info-card" hidden>Tu cuenta está activa y no tiene ninguna inscripción asociada. Puedes elegir otro recorrido cuando quieras.</div><section id="regPeopleDeferred" class="info-card" hidden><h2>Mi cuenta</h2><p>Has iniciado sesión. Puedes completar tu identidad y solicitar funciones cuando quieras. Hasta entonces no tendrás acceso a funciones del club que requieran una identidad completa.</p><button type="button" class="primary" id="regPeopleResume">Completar mi cuenta</button></section>
+        <div class="reg-people-foot"><button type="button" class="secondary" id="regPeoplePostpone">Completar más tarde</button><button type="button" class="secondary" id="regPeopleReturnToApp" hidden>Volver a mis perfiles</button><button type="button" class="secondary" id="regPeopleLogout">Cerrar sesión</button></div>
       </div>
     </div>
   </section>
   <div class="app-shell hidden" id="appShell">
     <header class="topbar">
       <button type="button" class="sidebar-menu-button hidden" id="sidebarMenuButton" aria-label="Abrir menú" aria-controls="clubSidebar" aria-expanded="false">☰</button>
-      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.100" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
+      <div class="brand-mark"><img src="assets/club-shield.png?v=96.6.101" alt="Escudo C.D. Los Yébenes San Bruno" /></div>
       <div class="brand-copy">
         <div class="club-name">C.D. Los Yébenes San Bruno</div>
         <div class="club-motto-row" aria-hidden="true"><span id="clubMotto">De Madrid al cielo</span></div>
         <div class="season season-context-row"><span id="seasonContextStatic">Temporada <span id="currentSeasonLabel">2026/2027</span></span><label id="seasonContextControl" class="season-context-control hidden"><span class="sr-only">Temporada de trabajo</span><select id="seasonContextSelect" aria-label="Temporada de trabajo"></select><span id="seasonContextBadge" class="season-context-badge"></span></label><span class="season-role-separator">·</span> <span id="currentRoleLabel"></span></div>
       </div>
-<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.100" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="regPeopleManageFunctions" type="button" title="Mis funciones personales">Mis funciones</button><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
+<div class="topbar-skyline"><img class="madrid-identity-art" src="assets/madrid-motto-community.png?v=96.6.101" alt="De Madrid al cielo · Comunidad de Madrid" /></div><button class="role-switch-button" id="roleSwitchButton" type="button" title="Cambiar perfil">⇄</button><button class="icon-button" id="logoutButton" title="Cerrar sesión">↪</button>
     </header>
 
     <main>
@@ -422,7 +422,7 @@ window.YEBENES_APP_VERSION = '96.6.100';
 
   <dialog id="forcePasswordChangeModal" class="account-access-modal"><form id="forcePasswordChangeForm" class="admin-detail"><div class="modal-head"><div><span class="eyebrow dark">Seguridad</span><h2>Crea tu contraseña</h2><div class="meta">Has aceptado la invitación del C.D. Los Yébenes San Bruno. Define ahora tu contraseña para completar la activación de tu cuenta.</div></div></div><div class="form-grid single-column"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required /></label><label>Repite la nueva contraseña<input name="password2" type="password" minlength="8" autocomplete="new-password" required /></label></div><div class="warning-box">Usa al menos 8 caracteres. Después podrás volver a cambiarla desde Perfil cuando quieras.</div><div class="modal-actions"><button type="button" class="secondary" id="forcePasswordLogout">Cerrar sesión</button><button type="submit" class="primary">Guardar contraseña y continuar</button></div></form></dialog>
 
-  <dialog id="accountProfileModal" class="account-access-modal"><form id="accountPasswordForm" class="admin-detail"><div class="modal-head"><div><span class="eyebrow dark">Mi cuenta</span><h2>Perfil</h2><div class="meta" id="accountProfileMeta"></div></div><button type="button" class="icon-button" id="closeAccountProfileModal">✕</button></div><nav class="entity-tabs account-tabs" aria-label="Secciones del perfil"><button type="button" class="entity-tab active" data-account-tab="profile">Mi perfil</button><button type="button" class="entity-tab" data-account-tab="availability" id="accountAvailabilityTab">Disponibilidad</button><button type="button" class="entity-tab" data-account-tab="security">Seguridad</button></nav><div class="entity-tab-panel active" data-account-panel="profile"><div class="person-admin-card"><span class="eyebrow dark">Datos personales</span><div class="form-grid single-column"><label>Teléfono<input id="accountPhone" type="tel" autocomplete="tel" /></label></div><div class="modal-actions"><button type="button" class="primary" id="saveAccountPhone">Guardar teléfono</button></div><div id="accountPhoneFeedback" hidden></div><div class="meta profile-security-note">Este teléfono pertenece a tu Persona y se reutiliza en las fichas que representas. El correo de acceso y la contraseña se gestionan desde Seguridad.</div></div><div class="person-admin-card"><span class="eyebrow dark">Perfiles activos</span><div id="accountProfileRoles" class="role-badges"></div></div></div><div class="entity-tab-panel" data-account-panel="availability"><section class="person-admin-card" id="selfCoachAvailabilityWrap" hidden><span class="eyebrow dark">Mi disponibilidad como entrenador</span><div id="selfCoachAvailabilityPanel"></div></section><div id="accountNoCoachAvailability" class="empty-card" hidden>Este perfil no tiene rol Entrenador.</div></div><div class="entity-tab-panel" data-account-panel="security"><div class="person-admin-card"><span class="eyebrow dark">Correo de acceso y comunicaciones</span><div class="form-grid"><label>Correo electrónico<input id="accountEmail" type="email" autocomplete="email" /></label><label>Repite el correo electrónico<input id="accountEmailConfirm" type="email" autocomplete="off" data-email-confirm /></label></div><div class="meta">Puedes cambiarlo sin perder tu Persona, perfiles, fichas ni historial. Si tienes cuenta de acceso, el nuevo correo será también tu usuario de login.</div><div class="modal-actions"><button type="button" class="secondary" id="changeAccountEmail">Cambiar correo</button></div><div id="accountEmailFeedback" hidden></div></div><div class="form-section-title"><strong>Contraseña</strong><span>Puedes cambiarla cuando quieras.</span></div><div class="form-grid single-column"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required /></label><label>Repite la nueva contraseña<input name="password2" type="password" minlength="8" autocomplete="new-password" required /></label></div><div class="modal-actions"><button type="submit" class="primary">Cambiar contraseña</button></div><div class="support-tool hidden" id="authenticatedDiagnosticTools"><div class="form-section-title"><strong>Diagnóstico de sesión</strong><span>Solo para soporte. No incluye contraseñas ni contenido de tokens.</span></div><div class="modal-actions"><button type="button" class="secondary" id="openAuthDiagnosticAuthenticated">Abrir diagnóstico de sesión</button></div></div></div></form></dialog>
+  <dialog id="accountProfileModal" class="account-access-modal"><form id="accountPasswordForm" class="admin-detail"><div class="modal-head"><div><span class="eyebrow dark">Mi cuenta</span><h2>Perfil</h2><div class="meta" id="accountProfileMeta"></div></div><button type="button" class="icon-button" id="closeAccountProfileModal">✕</button></div><nav class="entity-tabs account-tabs" aria-label="Secciones del perfil"><button type="button" class="entity-tab active" data-account-tab="profile">Mi perfil</button><button type="button" class="entity-tab" data-account-tab="availability" id="accountAvailabilityTab">Disponibilidad</button><button type="button" class="entity-tab" data-account-tab="security">Seguridad</button></nav><div class="entity-tab-panel active" data-account-panel="profile"><div class="person-admin-card"><span class="eyebrow dark">Datos personales</span><div class="form-grid single-column"><label>Teléfono<input id="accountPhone" type="tel" autocomplete="tel" /></label></div><div class="modal-actions"><button type="button" class="primary" id="saveAccountPhone">Guardar teléfono</button></div><div id="accountPhoneFeedback" hidden></div><div class="meta profile-security-note">Este teléfono pertenece a tu Persona y se reutiliza en las fichas que representas. El correo de acceso y la contraseña se gestionan desde Seguridad.</div></div><div class="person-admin-card"><span class="eyebrow dark">Perfiles activos</span><div id="accountProfileRoles" class="role-badges"></div><div class="modal-actions"><button type="button" class="secondary" id="accountManageIdentityFunctions">Identidad y funciones</button></div><p class="meta">Consulta tu acreditación y solicita nuevas funciones sin crear otra cuenta.</p></div></div><div class="entity-tab-panel" data-account-panel="availability"><section class="person-admin-card" id="selfCoachAvailabilityWrap" hidden><span class="eyebrow dark">Mi disponibilidad como entrenador</span><div id="selfCoachAvailabilityPanel"></div></section><div id="accountNoCoachAvailability" class="empty-card" hidden>Este perfil no tiene rol Entrenador.</div></div><div class="entity-tab-panel" data-account-panel="security"><div class="person-admin-card"><span class="eyebrow dark">Correo de acceso y comunicaciones</span><div class="form-grid"><label>Correo electrónico<input id="accountEmail" type="email" autocomplete="email" /></label><label>Repite el correo electrónico<input id="accountEmailConfirm" type="email" autocomplete="off" data-email-confirm /></label></div><div class="meta">Puedes cambiarlo sin perder tu Persona, perfiles, fichas ni historial. Si tienes cuenta de acceso, el nuevo correo será también tu usuario de login.</div><div class="modal-actions"><button type="button" class="secondary" id="changeAccountEmail">Cambiar correo</button></div><div id="accountEmailFeedback" hidden></div></div><div class="form-section-title"><strong>Contraseña</strong><span>Puedes cambiarla cuando quieras.</span></div><div class="form-grid single-column"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required /></label><label>Repite la nueva contraseña<input name="password2" type="password" minlength="8" autocomplete="new-password" required /></label></div><div class="modal-actions"><button type="submit" class="primary">Cambiar contraseña</button></div><div class="support-tool hidden" id="authenticatedDiagnosticTools"><div class="form-section-title"><strong>Diagnóstico de sesión</strong><span>Solo para soporte. No incluye contraseñas ni contenido de tokens.</span></div><div class="modal-actions"><button type="button" class="secondary" id="openAuthDiagnosticAuthenticated">Abrir diagnóstico de sesión</button></div></div></div></form></dialog>
 
   <dialog id="roleChooserModal"><div class="admin-detail"><div class="modal-head"><div><span class="eyebrow dark">Perfiles de acceso</span><h2>¿Cómo quieres acceder?</h2><div class="meta">Tu cuenta tiene varios perfiles. Puedes cambiar de perfil en cualquier momento sin cerrar sesión.</div></div><button type="button" class="icon-button" id="closeRoleChooser">✕</button></div><div id="roleChooserList" class="role-chooser-list"></div></div></dialog>
 
@@ -534,8 +534,8 @@ window.YEBENES_APP_VERSION = '96.6.100';
           : 'demo';
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=96.6.100"></script>
-<script src="app.js?v=96.6.100"></script>
+<script src="config.js?v=96.6.101"></script>
+<script src="app.js?v=96.6.101"></script>
 <dialog id="coachPlayerFollowupModal" class="wide-modal app-modal coach-player-modal" aria-labelledby="coachPlayerFollowupTitle">
   <div class="modal-head app-modal__head"><div><span class="eyebrow dark">Seguimiento deportivo</span><h2 id="coachPlayerFollowupTitle">Jugador</h2></div>
     <button type="button" class="icon-button" id="coachPlayerClose" aria-label="Cerrar seguimiento">✕</button>
