@@ -194,6 +194,25 @@ jobs:
           node --test scripts/certification/reg-people-positive-contract.test.cjs
           node --check scripts/certification/reg-people-positive-test-s.cjs
           node scripts/certification/reg-people-positive-test-s.cjs
+      # Mailbox verification is explicitly opt-in: TEST Auth sends to SendPit.
+      # No change to six jobs, RESETs, TEST-S guard or DEMO. On absent opt-in,
+      # the pre-existing certification remains valid but mail is NOT certified.
+      - name: REG-PEOPLE real confirmation and invitation mail via SendPit (TEST only)
+        if: ${{ vars.REG_PEOPLE_MAIL_CI_ENABLED == 'true' }}
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+          SUPABASE_TEST_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+          REG_PEOPLE_MAIL_TARGET: TEST
+          REG_PEOPLE_MAIL_PROJECT_REF: ${{ secrets.SUPABASE_TEST_PROJECT_REF }}
+          REG_PEOPLE_MAIL_RUN_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS
+          SENDPIT_MAILBOX_USERNAME: ${{ secrets.SENDPIT_MAILBOX_USERNAME }}
+          SENDPIT_MAILBOX_PASSWORD: ${{ secrets.SENDPIT_MAILBOX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          node --test scripts/certification/reg-people-mailbox.test.cjs
+          node --check scripts/certification/reg-people-mail-test-s.cjs
+          node scripts/certification/reg-people-mail-test-s.cjs
       - name: Upload safe transaction evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -209,6 +228,7 @@ jobs:
             e2e/transactional-report/FCH3E_JWT_TEST_S.json
             e2e/transactional-report/REG_PEOPLE_TEST_S.json
             e2e/transactional-report/REG_PEOPLE_POSITIVE_TEST_S.json
+            e2e/transactional-report/REG_PEOPLE_MAIL_TEST_S.json
   reset_after:
     needs: [authorize, reset_before, certify]
     if: ${{ always() && needs.reset_before.result == 'success' }}
@@ -251,6 +271,14 @@ jobs:
           test -n "${TEST_DB_URL:-}"
           count=$(psql "$TEST_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM auth.users WHERE raw_app_meta_data->>'account_origin'='reg-people-ci-ephemeral'")
           test "$count" = '0' || { echo "::error::REG_PEOPLE_EPHEMERAL_AUTH_RESIDUE"; exit 1; }
+      - name: Verify REG-PEOPLE email sandbox Auth residue is absent (read only)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${TEST_DB_URL:-}"
+          count=$(psql "$TEST_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM auth.users WHERE raw_user_meta_data ? 'club_ci_mail_probe' AND email LIKE 'regpeople-ci-%.test@yebenes.test'")
+          test "$count" = '0' || { echo "::error::REG_PEOPLE_MAIL_AUTH_RESIDUE"; exit 1; }
       - name: Verify FCH3E JWT, temporary role, audit and photo cleanup
         env:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
