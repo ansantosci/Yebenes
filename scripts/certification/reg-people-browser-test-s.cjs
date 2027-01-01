@@ -7,6 +7,7 @@
  * This helper NEVER writes a report containing credentials or test PII.
  */
 const assert = require('node:assert/strict');
+const {TEST_SUPABASE_ORIGIN} = require('../../e2e/config/target');
 
 function guardLocalFrontend(raw) {
   const target = new URL(raw || 'http://127.0.0.1:8787');
@@ -20,6 +21,32 @@ function guardLocalFrontend(raw) {
   assert.equal(target.password,'','REG_PEOPLE_BROWSER_CREDENTIALS_DENIED');
   return target.href;
 }
+/**
+ * The root URL on loopback defaults to DEMO unless TEST is selected before
+ * index.html runs. Mirror the established e2e/config/fixtures.js pre-navigation
+ * selection; never alter production's index.html environment routing.
+ *
+ * Fail closed on requests to any *other* Supabase project, before they can
+ * carry credentials. This is separate from the existing TEST-S write guard.
+ */
+async function configureIsolatedTestContext(context) {
+  await context.addInitScript(() => { window.YEBENES_ENVIRONMENT = 'test'; });
+  const blocked = [];
+  await context.route('**/*', async route => {
+    const requestUrl = route.request().url();
+    let dest;
+    try { dest = new URL(requestUrl); }
+    catch { blocked.push('invalid_url'); return route.abort('blockedbyclient'); }
+    if (dest.hostname.toLowerCase().endsWith('.supabase.co') &&
+        dest.origin !== TEST_SUPABASE_ORIGIN) {
+      blocked.push('unapproved_supabase_origin');
+      return route.abort('blockedbyclient');
+    }
+    return route.continue();
+  });
+  return () => assert.equal(blocked.length, 0,
+    'REG_PEOPLE_BROWSER_CROSS_PROJECT_REQUEST_DENIED');
+}
 async function isolatedContext(fn) {
   guardLocalFrontend(process.env.REG_PEOPLE_BROWSER_BASE_URL);
   // Already installed by the SAME Action 03 for its allowlisted CP tests.
@@ -29,10 +56,12 @@ async function isolatedContext(fn) {
   try {
     const context = await browser.newContext({serviceWorkers:'block'});
     try {
+      const assertNoCrossProjectRequests = await configureIsolatedTestContext(context);
       const page = await context.newPage();
       // Do not record traces, screenshots, HAR, videos or Auth tokens.
       page.setDefaultTimeout(16000);
       await fn(page);
+      assertNoCrossProjectRequests();
     } finally {await context.close();}
   } finally {await browser.close();}
 }
@@ -79,4 +108,4 @@ async function afterIdentity(email,password) {
     await page.locator('#regPeopleDeferred').waitFor({state:'visible'});
   });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_SECOND_SESSION_FAILED');}
 }
-module.exports={guardLocalFrontend,beforeIdentity,afterIdentity};
+module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity};

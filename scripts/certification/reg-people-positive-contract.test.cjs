@@ -139,3 +139,68 @@ test('REG-POS-EXT: deferred account and logout live outside hidden role choices'
   assert.match(browser,/#regPeopleDeferred/);
   assert.match(browser,/#regPeopleResume/);
 });
+
+test('REG-POS-EXT: TEST is injected before local index.html selects backend; DEMO remains fallback without injection', async()=>{
+  const vm=require('node:vm');
+  const {configureIsolatedTestContext}=require('./reg-people-browser-test-s.cjs');
+  let initScript,networkGuard;
+  const context={
+    addInitScript:async script=>{initScript=script},
+    route:async(pattern,fn)=>{assert.equal(pattern,'**/*');networkGuard=fn},
+  };
+  await configureIsolatedTestContext(context);
+  assert.equal(typeof initScript,'function');
+  assert.equal(typeof networkGuard,'function');
+  const html=read('index.html');
+  const marker=html.indexOf('const loopbackTest =');
+  assert.ok(marker>=0,'Existing index environment selector must be present');
+  const start=html.lastIndexOf('<script>',marker);
+  const end=html.indexOf('</script>',marker);
+  assert.ok(start>=0&&end>marker);
+  const inline=html.slice(start+'<script>'.length,end);
+  const window={location:{hostname:'127.0.0.1',pathname:'/'}};
+  vm.runInNewContext(`(${initScript.toString()})()`,{window});
+  assert.equal(window.YEBENES_ENVIRONMENT,'test');
+  vm.runInNewContext(inline,{window});
+  assert.equal(window.YEBENES_ENVIRONMENT,'test');
+  const withoutInit={location:{hostname:'127.0.0.1',pathname:'/'}};
+  vm.runInNewContext(inline,{window:withoutInit});
+  assert.equal(withoutInit.YEBENES_ENVIRONMENT,'demo','The default must remain fail-closed, not a global TEST override');
+  const develop={location:{hostname:'ansantosci.github.io',pathname:'/Yebenes/develop/'}};
+  vm.runInNewContext(inline,{window:develop});
+  assert.equal(develop.YEBENES_ENVIRONMENT,'develop','Hosted DEVELOP routing remains unchanged');
+});
+
+test('REG-POS-EXT: isolated browser permits only pinned TEST Supabase requests',async()=>{
+  const {configureIsolatedTestContext}=require('./reg-people-browser-test-s.cjs');
+  const {TEST_SUPABASE_ORIGIN}=require('../../e2e/config/target');
+  let check,handler;
+  const context={addInitScript:async()=>{},route:async(_,fn)=>{handler=fn}};
+  check=await configureIsolatedTestContext(context);
+  async function simulate(url){
+    let action='';
+    await handler({request:()=>({url:()=>url}),continue:async()=>{action='continue'},abort:async()=>{action='abort'}});
+    return action;
+  }
+  assert.equal(await simulate('http://127.0.0.1:8787/index.html'),'continue');
+  assert.equal(await simulate(TEST_SUPABASE_ORIGIN+'/auth/v1/token'),'continue');
+  assert.equal(await simulate('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'),'continue');
+  assert.doesNotThrow(check);
+  assert.equal(await simulate('https://ypyzochuqtetddffohpv.supabase.co/auth/v1/token'),'abort');
+  assert.throws(check,/REG_PEOPLE_BROWSER_CROSS_PROJECT_REQUEST_DENIED/);
+});
+
+test('REG-POS-EXT: browser target preselection is isolated; workflow, RESET and no-secret reports remain untouched',()=>{
+  const script=read('scripts/certification/reg-people-browser-test-s.cjs');
+  const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+  assert.match(script,/configureIsolatedTestContext\(context\)/);
+  assert.match(script,/await context\.addInitScript/);
+  assert.match(script,/serviceWorkers:'block'/);
+  assert.match(script,/await context\.route\('\*\*\/\*'/);
+  assert.match(script,/TEST_SUPABASE_ORIGIN/);
+  assert.match(script,/assertNoCrossProjectRequests\(\)/);
+  assert.doesNotMatch(script,/screenshot\(|storageState\(|tracing\.start/);
+  for(const name of ['authorize','reset_before','certify','reset_after','verify','verdict'])
+    assert.match(workflow,new RegExp('^  '+name+':','m'));
+  assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
+});
