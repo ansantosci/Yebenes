@@ -1,4 +1,4 @@
-const APP_VERSION='96.6.101';
+const APP_VERSION='96.6.102';
 const DATA_VERSION='13';
 
 const YEBENES_CONFIG=window.YEBENES_CONFIG;
@@ -939,12 +939,9 @@ async function loadSupabaseIdentity(authUser){
   const {data:verified,error:verifyError}=await sb.auth.getUser();
   if(verifyError||verified?.user?.id!==authUser.id)throw verifyError||new Error('No se pudo verificar tu sesión.');
   if(!verified.user.email_confirmed_at)throw new Error('REG_PEOPLE_EMAIL_NOT_VERIFIED');
-  const {error:syncError}=await sb.rpc('reg_people_sincronizar_email_verificado_v1');
-  // An unrelated Person already using this contact address requires authorized
-  // review. The Auth uid remains authoritative: do not auto-link, but do not
-  // interrupt an existing verified account solely because its contact is stale.
-  const emailSyncReviewPending=Boolean(syncError&&String(syncError.message||'').includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED'));
-  if(syncError&&!emailSyncReviewPending)throw syncError;
+  // Loading an existing profile must be read-only. This RPC is VOLATILE and
+  // can update personas/auditoria: only call it for a confirmed email change,
+  // never during every login, session restore or read-only coach visit.
   const {data:person,error:personError}=await sb
     .from('personas')
     .select('id,nombre,primer_apellido,segundo_apellido,fecha_nacimiento,email_contacto,telefono,activo')
@@ -953,6 +950,19 @@ async function loadSupabaseIdentity(authUser){
   if(personError)throw personError;
   if(!person)return normalizeUser({id:authUser.id,authUserId:authUser.id,personId:null,identityPending:true,name:authUser.email||'Usuario',email:authUser.email||'',signupBirth:String(verified.user.user_metadata?.club_signup_birth_date||''),roles:[],profiles:[],capabilitiesByRole:{},source:'supabase',active:true});
   if(person.activo===false)throw new Error('La persona asociada a esta cuenta está inactiva.');
+  // Compare the authenticated, confirmed address with the linked Person's
+  // contact address before invoking the deliberately write-capable RPC.
+  const verifiedEmail=String(verified.user.email||'').trim().toLowerCase();
+  const linkedEmail=String(person.email_contacto||'').trim().toLowerCase();
+  if(!verifiedEmail)throw new Error('REG_PEOPLE_EMAIL_NOT_VERIFIED');
+  let emailSyncReviewPending=false;
+  if(verifiedEmail!==linkedEmail){
+    const {error:syncError}=await sb.rpc('reg_people_sincronizar_email_verificado_v1');
+    // Never auto-link another Person with the same address; keep the linked
+    // account usable but flag the conflict for authorized manual review.
+    emailSyncReviewPending=Boolean(syncError&&String(syncError.message||'').includes('REG_PEOPLE_IDENTITY_REVIEW_REQUIRED'));
+    if(syncError&&!emailSyncReviewPending)throw syncError;
+  }
 
   const {data:assignments,error:assignError}=await sb
     .from('persona_roles')

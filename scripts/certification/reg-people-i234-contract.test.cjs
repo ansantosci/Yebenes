@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
 const root=path.resolve(__dirname,'../..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const sql=read('supabase/migrations/125_reg_people_perfiles_y_guardas_v1.sql');
@@ -112,5 +113,81 @@ test('REG-I234: profile owns identity/functions; postponing never unlocks restri
  assert.doesNotMatch(app,/\$\('#regPeopleManageFunctions'\)\.onclick/);
  const ignore=read('.gitignore');assert.match(ignore,/supabase\/\.temp\//);
  const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.match(workflow,/reg-people-i234-contract\.test\.cjs/);
+});
+
+// Regression Action 03 #22: existing TEST-ACCESS coach login must not perform
+// a write-capable email sync RPC on every read-only session restore/login.
+// This executes the actual identity loader with a fake Supabase client, rather
+// than only searching for a source-code token.
+function runIdentityLoader({authEmail,personEmail,personExists=true,confirmed=true,syncError=null}){
+ const calls=[];
+ const user={id:'10000000-0000-4000-8000-000000000002',email:authEmail,
+  email_confirmed_at:confirmed?'2026-12-01T10:00:00Z':null,user_metadata:{}};
+ const person=personExists?{id:'00000000-0000-4000-8000-000000000002',
+  nombre:'Entrenador',primer_apellido:'TEST',segundo_apellido:null,
+  email_contacto:personEmail,activo:true,fecha_nacimiento:'1988-05-15',telefono:null}:null;
+ const sb={
+  auth:{getUser:async()=>{calls.push('auth.getUser');return {data:{user},error:null};}},
+  from:table=>{
+   calls.push('from:'+table);
+   const query={select(){return this;},eq(){return this;},order(){return this;},limit(){return this;},
+    maybeSingle:async()=>({data:table==='personas'?person:null,error:null}),
+    then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject);}};
+   return query;
+  },
+  rpc:async(name)=>{
+   calls.push('rpc:'+name);
+   return name==='mis_capacidades'?{data:[],error:null}:{data:false,error:syncError};
+  }
+ };
+ const from=app.indexOf('async function loadSupabaseIdentity(authUser){');
+ const to=app.indexOf('// REG-PEOPLE: no personal data, documents or chosen roles in localStorage.',from);
+ assert.ok(from>=0&&to>from,'loader region missing');
+ const loader=vm.runInNewContext(app.slice(from,to)+'\nloadSupabaseIdentity;',{
+  sb,normalizeUser:value=>value,isoToday:()=> '2027-01-01',DB_ROLE_TO_APP:{}
+ });
+ return {calls,run:()=>loader(user)};
+}
+test('REG-PEOPLE: verified coach login and restore are read-only when email already matches',async()=>{
+ for(const email of ['coach.test@yebenes.test',' COACH.TEST@YEBENES.TEST ']){
+  const scenario=runIdentityLoader({authEmail:'coach.test@yebenes.test',personEmail:email});
+  const user=await scenario.run();
+  assert.equal(user.identityPending,undefined);
+  assert.ok(scenario.calls.includes('from:personas'));
+  assert.ok(scenario.calls.includes('rpc:mis_capacidades'));
+  assert.ok(!scenario.calls.includes('rpc:reg_people_sincronizar_email_verificado_v1'),
+   'read-only TEST-S login must not issue write-capable RPC');
+ }
+});
+test('REG-PEOPLE: email sync runs only for a confirmed real email change and after Person lookup',async()=>{
+ const scenario=runIdentityLoader({authEmail:'new-coach@example.net',personEmail:'coach.test@yebenes.test'});
+ const user=await scenario.run();
+ assert.equal(user.email,'new-coach@example.net');
+ assert.equal(scenario.calls.filter(x=>x==='rpc:reg_people_sincronizar_email_verificado_v1').length,1);
+ assert.ok(scenario.calls.indexOf('from:personas')<scenario.calls.indexOf('rpc:reg_people_sincronizar_email_verificado_v1'));
+});
+test('REG-PEOPLE: email collisions require review, never automatic linking',async()=>{
+ const scenario=runIdentityLoader({authEmail:'other@example.net',personEmail:'coach.test@yebenes.test',
+  syncError:{message:'REG_PEOPLE_IDENTITY_REVIEW_REQUIRED'}});
+ const user=await scenario.run();
+ assert.equal(user.emailSyncReviewPending,true);
+ assert.equal(user.personId,'00000000-0000-4000-8000-000000000002');
+});
+test('REG-PEOPLE: unlinked and unconfirmed accounts cannot run the synchronization mutation',async()=>{
+ const unlinked=runIdentityLoader({authEmail:'unlinked@example.net',personEmail:null,personExists:false});
+ assert.equal((await unlinked.run()).identityPending,true);
+ assert.ok(!unlinked.calls.includes('rpc:reg_people_sincronizar_email_verificado_v1'));
+ const unverified=runIdentityLoader({authEmail:'coach.test@yebenes.test',personEmail:'coach.test@yebenes.test',confirmed:false});
+ await assert.rejects(unverified.run(),/REG_PEOPLE_EMAIL_NOT_VERIFIED/);
+ assert.equal(unverified.calls.length,1);
+});
+test('REG-PEOPLE: the coach read-only guard still rejects unsolicited write RPCs',()=>{
+ const guard=read('e2e/config/fixtures.js');
+ assert.match(guard,/Mutacion bloqueada en modo lectura/);
+ assert.doesNotMatch(guard,/safeRpc[^;]*reg_people_sincronizar_email_verificado_v1/);
+ const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.match(workflow,/reset_before:/);
+ assert.match(workflow,/reset_after:/);
  assert.match(workflow,/reg-people-i234-contract\.test\.cjs/);
 });
