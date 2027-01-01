@@ -1,0 +1,82 @@
+'use strict';
+/**
+ * Browser checks for ONE ephemeral account created/removed by the parent
+ * reg-people-positive-test-s.cjs. The local frontend is already started by
+ * the existing Action 03. Browser contexts never share cookies or storage.
+ * No public signup, no external email, no real identification document.
+ * This helper NEVER writes a report containing credentials or test PII.
+ */
+const assert = require('node:assert/strict');
+
+function guardLocalFrontend(raw) {
+  const target = new URL(raw || 'http://127.0.0.1:8787');
+  assert.equal(target.protocol,'http:','REG_PEOPLE_BROWSER_PROTOCOL_DENIED');
+  assert.equal(target.hostname,'127.0.0.1','REG_PEOPLE_BROWSER_HOST_DENIED');
+  assert.equal(target.port,'8787','REG_PEOPLE_BROWSER_PORT_DENIED');
+  assert.equal(target.pathname,'/','REG_PEOPLE_BROWSER_PATH_DENIED');
+  assert.equal(target.search,'','REG_PEOPLE_BROWSER_QUERY_DENIED');
+  assert.equal(target.hash,'','REG_PEOPLE_BROWSER_FRAGMENT_DENIED');
+  assert.equal(target.username,'','REG_PEOPLE_BROWSER_CREDENTIALS_DENIED');
+  assert.equal(target.password,'','REG_PEOPLE_BROWSER_CREDENTIALS_DENIED');
+  return target.href;
+}
+async function isolatedContext(fn) {
+  guardLocalFrontend(process.env.REG_PEOPLE_BROWSER_BASE_URL);
+  // Already installed by the SAME Action 03 for its allowlisted CP tests.
+  // Lazy load keeps offline Node contracts independent of browser binaries.
+  const {chromium} = require('../../e2e/node_modules/playwright');
+  const browser = await chromium.launch({headless:true});
+  try {
+    const context = await browser.newContext({serviceWorkers:'block'});
+    try {
+      const page = await context.newPage();
+      // Do not record traces, screenshots, HAR, videos or Auth tokens.
+      page.setDefaultTimeout(16000);
+      await fn(page);
+    } finally {await context.close();}
+  } finally {await browser.close();}
+}
+async function login(page,email,password) {
+  const url=guardLocalFrontend(process.env.REG_PEOPLE_BROWSER_BASE_URL);
+  const response=await page.goto(url,{waitUntil:'domcontentloaded'});
+  assert.equal(response?.ok(),true,'REG_PEOPLE_BROWSER_LOCAL_FRONTEND_UNAVAILABLE');
+  const target=await page.evaluate(()=>({environment:window.YEBENES_ENVIRONMENT,
+    backend:window.YEBENES_CONFIG?.supabaseUrl}));
+  assert.equal(target.environment,'test','REG_PEOPLE_BROWSER_ENVIRONMENT_DENIED');
+  assert.equal(target.backend,`https://${process.env.SUPABASE_TEST_PROJECT_REF}.supabase.co`,
+    'REG_PEOPLE_BROWSER_BACKEND_DENIED');
+  await page.locator('#authScreen').waitFor({state:'visible',timeout:22000});
+  await page.locator('#loginForm input[name="email"]').fill(email);
+  await page.locator('#loginForm input[name="password"]').fill(password);
+  await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#regPeopleOnboarding').waitFor({state:'visible',timeout:30000});
+}
+async function beforeIdentity(email,password) {
+  try {await isolatedContext(async page=>{
+    await login(page,email,password);
+    await page.locator('#regPeopleIdentityForm').waitFor({state:'visible'});
+    await page.locator('#regPeoplePostponeTop').click();
+    await page.locator('#regPeopleDeferred').waitFor({state:'visible'});
+    assert.equal(await page.locator('#appShell').isVisible(),false,
+      'REG_PEOPLE_BROWSER_NO_ROLE_ACCESS_LEAK');
+    await page.locator('#regPeopleResume').click();
+    await page.locator('#regPeopleIdentityForm').waitFor({state:'visible'});
+  });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_PRE_ONBOARDING_FAILED');}
+}
+async function afterIdentity(email,password) {
+  // Fresh browser process AND context: no cookies, no local PII, no Auth reuse.
+  try {await isolatedContext(async page=>{
+    await login(page,email,password);
+    await page.locator('#regPeopleIdentityProof').waitFor({state:'visible',timeout:30000});
+    const status=await page.locator('#regPeopleProofStatus').innerText();
+    assert.match(status,/Documento recibido\. Pendiente de comprobaci[oó]n/i,
+      'REG_PEOPLE_BROWSER_PROOF_STATUS_MISSING');
+    assert.equal(await page.locator('#regPeopleIdentityForm').isVisible(),false,
+      'REG_PEOPLE_BROWSER_IDENTITY_NOT_RECOVERED');
+    assert.equal(await page.locator('#appShell').isVisible(),false,
+      'REG_PEOPLE_BROWSER_NO_ROLE_ACCESS_LEAK');
+    await page.locator('#regPeoplePostpone').click();
+    await page.locator('#regPeopleDeferred').waitFor({state:'visible'});
+  });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_SECOND_SESSION_FAILED');}
+}
+module.exports={guardLocalFrontend,beforeIdentity,afterIdentity};

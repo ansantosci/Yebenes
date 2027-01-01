@@ -35,7 +35,7 @@ test('REG-POS: REAL Auth + JWT positive coverage and exceptional paths retain ex
     'signup_birth_mismatch_denied','mismatch_atomic_rollback','signed_jwt_identity_and_dni_created',
     'account_only_has_no_personal_roles','identity_persists_into_independent_authenticated_session',
     'onboarding_idempotent_no_duplicate_person_or_dni','tutor_role_requires_approved_identity_proof',
-    'pending_proof_created_no_roles','ephemeral_auth_person_dni_audit_cleanup']){
+    'pending_proof_created_no_roles','ephemeral_auth_person_dni_proof_storage_audit_cleanup']){
     assert.ok(source.includes(name),name);
   }
   assert.match(source,/registered_via_public_signup:false/);
@@ -63,4 +63,79 @@ test('REG-POS: Action 03 retains opt-in, both resets, completion gate and adds r
   assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
   assert.match(workflow,/REG_PEOPLE_POSITIVE_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS/);
   assert.doesNotMatch(workflow,/\bon:\s*\[\s*push\s*\]/);
+});
+
+test('REG-POS-EXT: browser checks require exact loopback TEST frontend, use isolated contexts',()=>{
+  const {guardLocalFrontend}=require('./reg-people-browser-test-s.cjs');
+  assert.equal(guardLocalFrontend(), 'http://127.0.0.1:8787/');
+  assert.throws(()=>guardLocalFrontend('https://ansantosci.github.io/Yebenes/develop/'),/REG_PEOPLE_BROWSER_PROTOCOL_DENIED/);
+  assert.throws(()=>guardLocalFrontend('http://127.0.0.1:8788/'),/REG_PEOPLE_BROWSER_PORT_DENIED/);
+  assert.throws(()=>guardLocalFrontend('http://127.0.0.1:8787/demo'),/REG_PEOPLE_BROWSER_PATH_DENIED/);
+  assert.throws(()=>guardLocalFrontend('http://someone@127.0.0.1:8787/'),/REG_PEOPLE_BROWSER_CREDENTIALS_DENIED/);
+  const browser=read('scripts/certification/reg-people-browser-test-s.cjs');
+  assert.match(browser,/browser\.newContext\(\{serviceWorkers:'block'\}\)/);
+  assert.match(browser,/await context\.close\(\)/);
+  assert.match(browser,/await browser\.close\(\)/);
+  assert.match(browser,/window\.YEBENES_ENVIRONMENT/);
+  assert.match(browser,/#regPeoplePostponeTop/);
+  assert.match(browser,/#regPeopleResume/);
+  assert.match(browser,/#regPeopleIdentityProof/);
+  assert.doesNotMatch(browser,/storageState\(|screenshot\(|tracing\.start/);
+});
+
+test('REG-POS-EXT: real JWT proof uses synthetic pixel, existing private bucket and scoped cleanup',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  for(const name of [
+    'signed_jwt_private_proof_upload',
+    'proof_registered_in_existing_person_ledger',
+    'pending_document_visible_to_owner_in_second_session',
+    'anonymous_document_access_denied',
+    'coach_cannot_read_private_person_document',
+    'coach_cannot_approve_person_proof',
+    'pending_proof_denies_adult_player_activation',
+    'proof_upload_does_not_grant_personal_roles',
+    'browser_unprovisioned_account_can_postpone_and_resume',
+    'browser_second_context_resumes_without_shared_local_storage',
+    'ephemeral_auth_person_dni_proof_storage_audit_cleanup'
+  ])assert.ok(source.includes(name),name);
+  assert.match(source,/const TEST_PNG = Buffer\.from\(/);
+  assert.match(source,/CI-SINTETICO-NO-DNI\.png/);
+  assert.match(source,/await deleteOwnedStorage\(cfg,key,objectPath\)/);
+  assert.match(source,/uploadedPath=proofPath/);
+  assert.match(source,/SELECT count\(\*\)::int AS n FROM storage\.objects/);
+  assert.match(source,/DELETE FROM public\.documentos WHERE persona_id=\$1 AND tipo='identidad_persona'/);
+  assert.doesNotMatch(source,/DELETE FROM storage\.objects|DELETE FROM auth\.users|DELETE FROM private\.test_dataset_entities/);
+  assert.match(source,/admin_document_review_certified:false/);
+  assert.match(source,/email_delivery_or_link_certified:false/);
+  assert.match(source,/full_reg_people_certified:false/);
+  assert.equal(runner.expectedProofPath('10000000-0000-4000-8000-000000000001',
+    'identidades/10000000-0000-4000-8000-000000000001/10000000-0000-4000-8000-000000000003.png'),true);
+  assert.equal(runner.expectedProofPath('10000000-0000-4000-8000-000000000001',
+    'identidades/10000000-0000-4000-8000-000000000002/10000000-0000-4000-8000-000000000003.png'),false);
+});
+
+test('REG-POS-EXT: Action 03 still has same six jobs, two RESETs and unchanged guard',()=>{
+ const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+ for (const job of ['authorize','reset_before','certify','reset_after','verify','verdict'])
+   assert.match(workflow,new RegExp('^  '+job+':','m'));
+ assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
+ assert.match(workflow,/REG_PEOPLE_POSITIVE_CONFIRM: CERTIFY_TEST_S_TRANSACTIONS/);
+ assert.match(workflow,/REG-PEOPLE positive isolated Auth\/onboarding certification[\s\S]*?TEST_APP_USER_PASSWORD: \$\{\{ secrets\.TEST_APP_USER_PASSWORD \}\}/);
+ assert.doesNotMatch(workflow,/schedule:|push:\s*\[/);
+});
+
+
+test('REG-POS-EXT: deferred account and logout live outside hidden role choices',()=>{
+  const html=read('index.html');
+  const begin=html.indexOf('<div id="regPeopleChoices"');
+  const deferred=html.indexOf('<section id="regPeopleDeferred"');
+  const afterChoices=html.lastIndexOf('      </div>',deferred);
+  assert.ok(begin>=0 && deferred>begin && afterChoices>begin);
+  const roles=html.slice(begin,afterChoices);
+  assert.doesNotMatch(roles,/id="regPeopleDeferred"|id="regPeopleLogout"/);
+  const next=html.slice(afterChoices,deferred);
+  assert.doesNotMatch(next,/id="regPeopleChoices"/);
+  const browser=read('scripts/certification/reg-people-browser-test-s.cjs');
+  assert.match(browser,/#regPeopleDeferred/);
+  assert.match(browser,/#regPeopleResume/);
 });
