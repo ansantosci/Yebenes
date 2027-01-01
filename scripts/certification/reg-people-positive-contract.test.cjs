@@ -204,3 +204,148 @@ test('REG-POS-EXT: browser target preselection is isolated; workflow, RESET and 
     assert.match(workflow,new RegExp('^  '+name+':','m'));
   assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
 });
+
+test('REG-POS-CLEAN: proof removal reuses certified batch API with exactly one owned key',async()=>{
+  const original=global.fetch;
+  const person='10000000-0000-4000-8000-000000000001';
+  const object=`identidades/${person}/10000000-0000-4000-8000-000000000003.png`;
+  let calls=0;
+  try{
+    global.fetch=async(url,request)=>{
+      calls++;
+      assert.equal(url,'https://eenzhtnwnimpqurjpaok.supabase.co/storage/v1/object/documentacion-federativa');
+      assert.equal(request.method,'DELETE');
+      assert.deepEqual(JSON.parse(request.body),{prefixes:[object]});
+      assert.equal(request.headers.Authorization,'Bearer synthetic-service-key');
+      return {ok:true,status:200,text:async()=>JSON.stringify([{name:object}])};
+    };
+    await runner.deleteOwnedStorage({url:'https://eenzhtnwnimpqurjpaok.supabase.co'},
+      'synthetic-service-key',object);
+    assert.equal(calls,1);
+  }finally{global.fetch=original;}
+});
+
+test('REG-POS-CLEAN: invalid proof path is rejected before any Storage request',async()=>{
+  const original=global.fetch;let calls=0;
+  try{
+    global.fetch=async()=>{calls++;throw Error('must never perform fetch');};
+    const cfg={url:'https://eenzhtnwnimpqurjpaok.supabase.co'};
+    for(const bad of ['other/file.png','identidades/../../../other.png',
+      'identidades/10000000-0000-4000-8000-000000000001/wildcard%2A.png']){
+      await assert.rejects(runner.deleteOwnedStorage(cfg,'synthetic',bad),
+        /REG_PEOPLE_CLEANUP_UNKNOWN_UPLOAD_PATH/);
+    }
+    assert.equal(calls,0);
+  }finally{global.fetch=original;}
+});
+
+test('REG-POS-CLEAN: Storage HTTP failures are sanitized but never treated as success',async()=>{
+  const original=global.fetch;
+  const object='identidades/10000000-0000-4000-8000-000000000001/10000000-0000-4000-8000-000000000003.png';
+  try{
+    global.fetch=async()=>({ok:false,status:409,text:async()=>JSON.stringify({error:'secret payload'})});
+    await assert.rejects(runner.deleteOwnedStorage({url:'https://eenzhtnwnimpqurjpaok.supabase.co'},
+      'synthetic',object),/REG_PEOPLE_CLEANUP_STORAGE_FAILED_HTTP_409/);
+  }finally{global.fetch=original;}
+});
+
+test('REG-POS-CLEAN: previous-run recovery refuses multiple or unowned accounts, no deletes',async()=>{
+  const original=global.fetch;let calls=0;
+  try{
+    global.fetch=async()=>{calls++;throw Error('must not fetch');};
+    const cfg={url:'https://eenzhtnwnimpqurjpaok.supabase.co'};
+    const many={query:async()=>({rowCount:2,rows:[{},{}]})};
+    await assert.rejects(runner.recoverPreviousEphemeral(many,cfg,'synthetic'),
+      /REG_PEOPLE_EXISTING_MULTIPLE_EPHEMERAL_USERS_MANUAL_REVIEW/);
+    const unowned={query:async()=>({rowCount:1,rows:[{
+      id:'10000000-0000-4000-8000-000000000001',email:'coach.test@yebenes.test',
+      raw_app_meta_data:{account_origin:'reg-people-ci-ephemeral'}
+    }]})};
+    await assert.rejects(runner.recoverPreviousEphemeral(unowned,cfg,'synthetic'),
+      /REG_PEOPLE_PREVIOUS_EPHEMERAL_OWNERSHIP_DENIED/);
+    assert.equal(calls,0);
+  }finally{global.fetch=original;}
+});
+
+test('REG-POS-CLEAN: owner-only previous-run recovery retains six jobs and both RESETs',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  const baseline=read('scripts/certification/fch3d3-storage-clean.cjs');
+  const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+  assert.match(source,/const recovered=await recoverPreviousEphemeral/);
+  assert.match(source,/\^regpeople-ci-\[0-9a-f\]\{32\}/);
+  assert.match(source,/if\(stale\.rowCount>1\)throw Error/);
+  assert.match(source,/await cleanOwnedAccount\(db,cfg,key,user,old\.email\)/);
+  assert.match(source,/\{prefixes:\[pathValue\]\}/);
+  assert.match(baseline,/\{prefixes:names\}/);
+  assert.match(source,/REG_PEOPLE_CLEANUP_MULTIPLE_STORAGE_OBJECTS_DENIED/);
+  for(const name of ['authorize','reset_before','certify','reset_after','verify','verdict'])
+    assert.match(workflow,new RegExp('^  '+name+':','m'));
+  assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
+});
+
+test('REG-POS-CLEAN: one verified stale synthetic proof is deleted with bytes first, then ledger and Auth',async()=>{
+  const original=global.fetch;
+  const person='10000000-0000-4000-8000-000000000001';
+  const user='20000000-0000-4000-8000-000000000002';
+  const object=`identidades/${person}/30000000-0000-4000-8000-000000000003.png`;
+  const email='regpeople-ci-1234567890abcdef1234567890abcdef.test@yebenes.test';
+  const origin='reg-people-ci-ephemeral';
+  const queries=[];const network=[];
+  const db={query:async(sql,params)=>{
+    queries.push(sql);
+    if(sql.includes('SELECT id,email,raw_app_meta_data FROM auth.users'))
+      return {rowCount:1,rows:[{id:user,email,raw_app_meta_data:{account_origin:origin}}]};
+    if(sql.includes('SELECT id,email,raw_app_meta_data FROM auth.users WHERE id=$1'))
+      return {rowCount:1,rows:[{id:user,email,raw_app_meta_data:{account_origin:origin}}]};
+    if(sql.includes('SELECT id FROM public.personas WHERE auth_user_id='))
+      return {rowCount:1,rows:[{id:person}]};
+    if(sql.includes('SELECT id,storage_bucket,storage_path,tipo,estado'))
+      return {rowCount:1,rows:[{id:'40000000-0000-4000-8000-000000000004',storage_bucket:'documentacion-federativa',storage_path:object,tipo:'identidad_persona',estado:'en_revision'}]};
+    if(sql.includes('SELECT name FROM storage.objects'))
+      return {rowCount:1,rows:[{name:object}]};
+    if(sql.includes('SELECT count(*)::int AS n FROM storage.objects'))
+      return {rowCount:1,rows:[{n:0}]};
+    if(sql.includes('SELECT\n        (SELECT count(*)::int FROM public.persona_roles'))
+      return {rowCount:1,rows:[{roles:0,files:0,players:0,coaches:0}]};
+    if(sql.includes('DELETE FROM public.documentos WHERE persona_id='))
+      return {rowCount:1,rows:[{id:'40000000-0000-4000-8000-000000000004'}]};
+    if(sql.includes('SELECT id,accion FROM public.auditoria'))
+      return {rowCount:0,rows:[]};
+    if(sql.includes('DELETE FROM public.personas WHERE id='))
+      return {rowCount:1,rows:[{id:person}]};
+    if(sql.includes('(SELECT count(*)::int FROM auth.users WHERE id=$1)'))
+      return {rowCount:1,rows:[{auth:0,person:0,documents:0,proof_documents:0,audit:0}]};
+    if(sql.includes('SELECT count(*)::int AS n FROM auth.users'))
+      return {rowCount:1,rows:[{n:0}]};
+    if(['BEGIN','COMMIT'].includes(sql)||sql.startsWith('SET LOCAL')||sql.startsWith('DELETE FROM'))
+      return {rowCount:1,rows:[]};
+    throw Error('Unexpected mocked SQL');
+  }};
+  // Count the pre-recovery owned-user inventory; the postcheck uses a COUNT query.
+  const actualQuery=db.query;
+  let inventory=0;
+  db.query=(sql,params)=>{
+    if(sql.includes('SELECT id,email,raw_app_meta_data FROM auth.users') && !sql.includes('WHERE id=$1')){
+      inventory++;
+      if(inventory>1)return {rowCount:1,rows:[{n:0}]};
+    }
+    return actualQuery(sql,params);
+  };
+  try{
+    global.fetch=async(url,request)=>{
+      network.push({url,request});
+      if(url.endsWith('/storage/v1/object/documentacion-federativa')){
+        assert.deepEqual(JSON.parse(request.body),{prefixes:[object]});
+        return {ok:true,status:200,text:async()=>JSON.stringify([{name:object}])};
+      }
+      if(url.endsWith(`/auth/v1/admin/users/${user}`))
+        return {ok:true,status:200,text:async()=>JSON.stringify({})};
+      throw Error('Unapproved mocked network target');
+    };
+    assert.equal(await runner.recoverPreviousEphemeral(db,
+      {url:'https://eenzhtnwnimpqurjpaok.supabase.co'},'synthetic-service'),true);
+    assert.equal(network.length,2);
+    assert.match(queries.join('\n'),/DELETE FROM public\.personas/);
+    assert.equal(inventory,1);
+  }finally{global.fetch=original;}
+});

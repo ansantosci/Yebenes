@@ -96,9 +96,15 @@ function expectedProofPath(personId,pathValue) {
     new RegExp('^identidades/'+personId.replace(/-/g,'\\-')+'/[0-9a-f-]{36}\\.png$').test(pathValue);
 }
 async function deleteOwnedStorage(cfg,key,pathValue) {
-  const target=`/storage/v1/object/${PROOF_BUCKET}/${pathValue.split('/').map(encodeURIComponent).join('/')}`;
-  const result=await adminRequest(cfg,key,target,'DELETE');
-  if(!result.ok)throw Error('REG_PEOPLE_CLEANUP_STORAGE_FAILED');
+  // Use the SAME Storage API batch-remove endpoint as the existing certified
+  // FCH3D3 TEST-S reset, with precisely ONE ownership-verified object path.
+  // Never delete Storage metadata directly: that would orphan the bytes.
+  const personId=String(pathValue||'').split('/')[1];
+  if(!UUID.test(personId)||!expectedProofPath(personId,pathValue))
+    throw Error('REG_PEOPLE_CLEANUP_UNKNOWN_UPLOAD_PATH');
+  const result=await adminRequest(cfg,key,`/storage/v1/object/${PROOF_BUCKET}`,
+    'DELETE',{prefixes:[pathValue]});
+  if(!result.ok)throw Error(`REG_PEOPLE_CLEANUP_STORAGE_FAILED_HTTP_${result.status}`);
 }
 async function cleanOwnedAccount(db,cfg,key,user,email,uploadedPath=null) {
   // Exact ownership in BOTH Supabase Auth and Postgres must be established.
@@ -128,12 +134,23 @@ async function cleanOwnedAccount(db,cfg,key,user,email,uploadedPath=null) {
       if(uploadedPath && uploadedPath!==proof.storage_path)
         throw Error('REG_PEOPLE_CLEANUP_PATH_MISMATCH');
     }
-    const objectPath=proofs.rows[0]?.storage_path || uploadedPath;
+    // Also discover a single orphaned upload when a previous run uploaded
+    // bytes but failed before writing the document ledger. The UUID-scoped
+    // namespace is unique to this one disposable Person; never use a global
+    // bucket prefix or delete more than one object.
+    const stored=await db.query(`SELECT name FROM storage.objects
+      WHERE bucket_id=$1 AND name LIKE $2`,
+      [PROOF_BUCKET,`identidades/${personId}/%`]);
+    if(stored.rowCount>1)throw Error('REG_PEOPLE_CLEANUP_MULTIPLE_STORAGE_OBJECTS_DENIED');
+    const objectPath=proofs.rows[0]?.storage_path || uploadedPath || stored.rows[0]?.name;
+    if(stored.rowCount===1) {
+      if(stored.rows[0].name!==objectPath || !expectedProofPath(personId,objectPath))
+        throw Error('REG_PEOPLE_CLEANUP_STORAGE_PATH_MISMATCH');
+      await deleteOwnedStorage(cfg,key,objectPath);
+    }
     if(objectPath) {
-      const exists=await db.query(`SELECT count(*)::int AS n FROM storage.objects
-          WHERE bucket_id=$1 AND name=$2`,[PROOF_BUCKET,objectPath]);
-      if(exists.rows[0].n===1)await deleteOwnedStorage(cfg,key,objectPath);
-      else assert.equal(exists.rows[0].n,0,'REG_PEOPLE_CLEANUP_DUPLICATE_STORAGE');
+      if(!expectedProofPath(personId,objectPath))
+        throw Error('REG_PEOPLE_CLEANUP_UNKNOWN_UPLOAD_PATH');
       const objects=await db.query(`SELECT count(*)::int AS n FROM storage.objects
           WHERE bucket_id=$1 AND name=$2`,[PROOF_BUCKET,objectPath]);
       assert.equal(objects.rows[0].n,0,'REG_PEOPLE_CLEANUP_STORAGE_RESIDUE');
@@ -172,6 +189,26 @@ async function cleanOwnedAccount(db,cfg,key,user,email,uploadedPath=null) {
   assert.deepEqual(residue.rows[0],{auth:0,person:0,documents:0,proof_documents:0,audit:0},
     'REG_PEOPLE_CLEANUP_RESIDUE');
 }
+// Recovery of precisely ONE disposable account left behind by a failed
+// earlier run (e.g. #26). The same explicit Action 03 confirmation and
+// TEST-only service role apply. Never delete TEST-ACCESS or ordinary users.
+async function recoverPreviousEphemeral(db,cfg,key) {
+  const stale=await db.query(`SELECT id,email,raw_app_meta_data FROM auth.users
+    WHERE raw_app_meta_data->>'account_origin'=$1`,[ORIGIN]);
+  if(stale.rowCount>1)throw Error('REG_PEOPLE_EXISTING_MULTIPLE_EPHEMERAL_USERS_MANUAL_REVIEW');
+  if(stale.rowCount===0)return false;
+  const old=stale.rows[0];
+  if(!UUID.test(String(old.id||'')) ||
+    !/^regpeople-ci-[0-9a-f]{32}\.test@yebenes\.test$/.test(String(old.email||'')) ||
+    old.raw_app_meta_data?.account_origin!==ORIGIN)
+    throw Error('REG_PEOPLE_PREVIOUS_EPHEMERAL_OWNERSHIP_DENIED');
+  const user={id:old.id,email:old.email,app_metadata:{account_origin:ORIGIN}};
+  await cleanOwnedAccount(db,cfg,key,user,old.email);
+  const after=await db.query(`SELECT count(*)::int AS n FROM auth.users
+    WHERE raw_app_meta_data->>'account_origin'=$1`,[ORIGIN]);
+  assert.equal(after.rows[0].n,0,'REG_PEOPLE_PREVIOUS_EPHEMERAL_RESIDUE');
+  return true;
+}
 async function main(){
   const report={revision:'REG-PEOPLE POSITIVE',environment:'TEST',mode:'ONE_EPHEMERAL_AUTH_USER',
     certified_scope:false,registered_via_public_signup:false,email_delivery_or_link_certified:false,
@@ -188,8 +225,9 @@ async function main(){
     const who=(await db.query('SELECT current_user actor,current_database() db')).rows[0];
     assert.equal(who.actor,'postgres');assert.equal(who.db,'postgres');
     safeResult('test_only_target_guard',true,report.checks);
-    const stale=await db.query("SELECT count(*)::int AS n FROM auth.users WHERE raw_app_meta_data->>'account_origin'=$1",[ORIGIN]);
-    assert.equal(stale.rows[0].n,0,'REG_PEOPLE_EXISTING_EPHEMERAL_USER_REQUIRES_MANUAL_REVIEW');
+    const recovered=await recoverPreviousEphemeral(db,cfg,process.env.SUPABASE_TEST_SERVICE_ROLE_KEY);
+    report.recovered_previous_ephemeral=recovered;
+    if(recovered)report.checks.push({name:'prior_owned_ephemeral_residue_recovered',status:'PASS'});
     const created=await adminRequest(cfg,process.env.SUPABASE_TEST_SERVICE_ROLE_KEY,
       '/auth/v1/admin/users','POST',{
         email:synthetic.email,password:synthetic.password,email_confirm:false,
@@ -319,4 +357,5 @@ async function main(){
   }
 }
 if(require.main===module)main();
-module.exports={ensureTarget,syntheticIdentity,isOwned,safeError,cleanOwnedAccount,expectedProofPath};
+module.exports={ensureTarget,syntheticIdentity,isOwned,safeError,cleanOwnedAccount,
+  expectedProofPath,deleteOwnedStorage,recoverPreviousEphemeral};
