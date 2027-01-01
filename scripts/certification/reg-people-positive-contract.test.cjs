@@ -100,8 +100,8 @@ test('REG-POS-EXT: real JWT proof uses synthetic pixel, existing private bucket 
   ])assert.ok(source.includes(name),name);
   assert.match(source,/const TEST_PNG = Buffer\.from\(/);
   assert.match(source,/CI-SINTETICO-NO-DNI\.png/);
-  assert.match(source,/await deleteOwnedStorage\(cfg,key,objectPath\)/);
-  assert.match(source,/uploadedPath=proofPath/);
+  assert.match(source,/await deleteOwnedStorage\(cfg,key,row\.name\)/);
+  assert.match(source,/uploadedPaths\.push\(proofPath\)/);
   assert.match(source,/SELECT count\(\*\)::int AS n FROM storage\.objects/);
   assert.match(source,/DELETE FROM public\.documentos WHERE persona_id=\$1 AND tipo='identidad_persona'/);
   assert.doesNotMatch(source,/DELETE FROM storage\.objects|DELETE FROM auth\.users|DELETE FROM private\.test_dataset_entities/);
@@ -305,8 +305,10 @@ test('REG-POS-CLEAN: one verified stale synthetic proof is deleted with bytes fi
       return {rowCount:1,rows:[{name:object}]};
     if(sql.includes('SELECT count(*)::int AS n FROM storage.objects'))
       return {rowCount:1,rows:[{n:0}]};
-    if(sql.includes('SELECT\n        (SELECT count(*)::int FROM public.persona_roles'))
-      return {rowCount:1,rows:[{roles:0,files:0,players:0,coaches:0}]};
+    if(sql.includes('AS unexpected_roles'))
+      return {rowCount:1,rows:[{unexpected_roles:0,files:0,players:0,coaches:0}]};
+    if(sql.includes('SELECT pr.id,r.codigo FROM public.persona_roles'))
+      return {rowCount:0,rows:[]};
     if(sql.includes('DELETE FROM public.documentos WHERE persona_id='))
       return {rowCount:1,rows:[{id:'40000000-0000-4000-8000-000000000004'}]};
     if(sql.includes('SELECT id,accion FROM public.auditoria'))
@@ -314,10 +316,10 @@ test('REG-POS-CLEAN: one verified stale synthetic proof is deleted with bytes fi
     if(sql.includes('DELETE FROM public.personas WHERE id='))
       return {rowCount:1,rows:[{id:person}]};
     if(sql.includes('(SELECT count(*)::int FROM auth.users WHERE id=$1)'))
-      return {rowCount:1,rows:[{auth:0,person:0,documents:0,proof_documents:0,audit:0}]};
+      return {rowCount:1,rows:[{auth:0,person:0,documents:0,proof_documents:0,roles:0,audit:0}]};
     if(sql.includes('SELECT count(*)::int AS n FROM auth.users'))
       return {rowCount:1,rows:[{n:0}]};
-    if(['BEGIN','COMMIT'].includes(sql)||sql.startsWith('SET LOCAL')||sql.startsWith('DELETE FROM'))
+    if(['BEGIN','COMMIT'].includes(sql)||sql.startsWith('SET LOCAL')||sql.startsWith('DELETE FROM')||sql.startsWith('UPDATE public.documentos SET estado='))
       return {rowCount:1,rows:[]};
     throw Error('Unexpected mocked SQL');
   }};
@@ -391,4 +393,139 @@ test('REG-POS-BROWSER: backend error or wrong proof state never certifies pendin
   }
   await assert.rejects(waitForProofStatus({waitForFunction:async()=>{throw Error('timeout')}}),
     /REG_PEOPLE_BROWSER_PROOF_STATUS_NOT_SETTLED/);
+});
+
+// REG-PEOPLE administrative and roles closure tests. No network or DB here;
+// the real-JWT scenarios only run in the existing explicit Action 03 gate.
+test('REG-POS-ADMIN: approval, rejection, resubmission, revocation and personal roles require real JWT',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  for(const name of [
+    'admin_is_existing_test_s_temporary_grant',
+    'admin_reads_existing_coach_account_without_modification',
+    'admin_rejection_requires_reason',
+    'admin_rejects_person_identity_proof',
+    'rejected_proof_visible_to_owner',
+    'rejected_proof_cannot_activate_tutor',
+    'rejected_proof_resubmitted_as_new_file',
+    'admin_approves_resubmitted_identity_proof',
+    'approved_document_unblocks_verified_identity',
+    'verified_adult_activates_tutor_role',
+    'verified_adult_activates_player_role',
+    'two_personal_roles_one_person_without_auto_enrollment',
+    'adult_personal_role_cannot_self_escalate',
+    'admin_revocation_removes_verification',
+    'revoked_proof_suspends_personal_roles',
+    'revoked_proof_blocks_role_reactivation'
+  ])assert.ok(source.includes(name),name);
+  assert.match(source,/const adminFixtureId=await assertExistingTemporaryAdmin\(db\)/);
+  assert.match(source,/adminSub===adminId/);
+  assert.match(source,/private\.test_uuid\('fch3e:jwt:admin-grant'\)/);
+  assert.match(source,/JOIN private\.test_dataset_entities owned ON owned\.dataset_id='TEST-S'/);
+  assert.match(source,/admin_document_review_certified:true|admin_document_review_certified=false|report\.admin_document_review_certified=true/);
+  assert.match(source,/report\.positive_personal_roles_certified=true/);
+  assert.match(source,/full_reg_people_certified:false/);
+  assert.match(source,/email_delivery_or_link_certified:false/);
+});
+test('REG-POS-ADMIN: invitation never delivers to reserved synthetic mailbox',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  const edge=read('supabase/functions/gestionar-acceso/index.ts');
+  assert.match(source,/action:'invite_internal_user'/);
+  assert.match(source,/invite\.status===422 && invite\.data\?\.code==='REG_PEOPLE_SYNTHETIC_EMAIL'/);
+  assert.match(edge,/REG_PEOPLE_SYNTHETIC_EMAIL/);
+  assert.match(edge,/inviteUserByEmail/); // Existing real invitation path is unchanged.
+  assert.doesNotMatch(source,/inviteUserByEmail\(/);
+});
+test('REG-POS-ADMIN: cleanup is limited to 2 UUID-owned synthetic proofs and 2 personal roles',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  assert.match(source,/const MAX_OWNED_PROOFS = 2/);
+  assert.match(source,/if\(stored\.rowCount>MAX_OWNED_PROOFS\)/);
+  assert.match(source,/if\(proofs\.rowCount>MAX_OWNED_PROOFS\)/);
+  assert.match(source,/new Set\(knownPaths\)\.size!==knownPaths\.length/);
+  assert.match(source,/new Set\(grantRows\.rows\.map\(r=>r\.codigo\)\)/);
+  assert.match(source,/DELETE FROM public\.persona_roles WHERE persona_id=\$1 AND rol_id IN/);
+  assert.match(source,/expectedProofPath\(personId,p\)/);
+  assert.match(source,/await deleteOwnedStorage\(cfg,key,row\.name\)/);
+  assert.match(source,/REG_PEOPLE_CLEANUP_UNEXPECTED_AUDIT/);
+  assert.doesNotMatch(source,/DELETE FROM storage\.objects|DELETE FROM auth\.users|DELETE FROM private\.test_dataset_entities/);
+});
+test('REG-POS-MINOR: one existing TEST-S minor and representative are used only inside rollback',()=>{
+  const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+  assert.match(source,/async function certifyMinorCoachConsent/);
+  assert.match(source,/private\.test_uuid\('fch3e:jwt:renewal:person'\)/);
+  assert.match(source,/a\.key='tutor_family_1'/);
+  assert.match(source,/own\.dataset_id='TEST-S'/);
+  assert.match(source,/public\.solicitar_autorizacion_entrenador_menor\(\$1\)/);
+  assert.match(source,/public\.responder_autorizacion_entrenador_menor\(\$1,\$2\)/);
+  assert.match(source,/SAVEPOINT reg_people_minor_wrong_actor/);
+  assert.match(source,/ROLLBACK TO SAVEPOINT reg_people_minor_wrong_actor/);
+  assert.match(source,/minor_coach_non_guardian_cannot_consent_rolled_back/);
+  assert.match(source,/finally \{await db\.query\('ROLLBACK'\);\}/);
+  assert.match(source,/minor_coach_consent_contract_certified:false/);
+  assert.match(source,/full_reg_people_certified:false/);
+});
+
+test('REG-POS-ADMIN: two owned proof uploads and only two personal roles are fully cleaned',async()=>{
+  const original=global.fetch;
+  const person='10000000-0000-4000-8000-000000000001';
+  const user='20000000-0000-4000-8000-000000000002';
+  const objects=[
+    `identidades/${person}/30000000-0000-4000-8000-000000000003.png`,
+    `identidades/${person}/30000000-0000-4000-8000-000000000004.png`
+  ];
+  const email='regpeople-ci-1234567890abcdef1234567890abcdef.test@yebenes.test';
+  const deleted=[]; const statements=[];
+  const db={query:async(sql,params)=>{
+    statements.push(sql);
+    if(sql.startsWith('SELECT id,email,raw_app_meta_data FROM auth.users'))
+      return {rowCount:1,rows:[{id:user,email,raw_app_meta_data:{account_origin:'reg-people-ci-ephemeral'}}]};
+    if(sql.startsWith('SELECT id FROM public.personas WHERE auth_user_id='))
+      return {rowCount:1,rows:[{id:person}]};
+    if(sql.includes('SELECT id,storage_bucket,storage_path,tipo,estado'))
+      return {rowCount:2,rows:objects.map((storage_path,i)=>({
+        id:'40000000-0000-4000-8000-00000000000'+i,storage_bucket:'documentacion-federativa',
+        storage_path,tipo:'identidad_persona',estado:i===0?'caducado':'rechazado'}))};
+    if(sql.includes('SELECT name FROM storage.objects'))
+      return {rowCount:2,rows:objects.map(name=>({name}))};
+    if(sql.includes('SELECT count(*)::int AS n FROM storage.objects'))
+      return {rowCount:1,rows:[{n:0}]};
+    if(sql.includes('AS unexpected_roles'))
+      return {rowCount:1,rows:[{unexpected_roles:0,files:0,players:0,coaches:0}]};
+    if(sql.includes('SELECT pr.id,r.codigo FROM public.persona_roles'))
+      return {rowCount:2,rows:[{id:'50000000-0000-4000-8000-000000000001',codigo:'tutor'},
+        {id:'50000000-0000-4000-8000-000000000002',codigo:'jugador'}]};
+    if(sql.startsWith('DELETE FROM public.documentos WHERE persona_id='))
+      return {rowCount:2,rows:[{id:'40000000-0000-4000-8000-000000000000'},
+        {id:'40000000-0000-4000-8000-000000000001'}]};
+    if(sql.includes('SELECT id,accion FROM public.auditoria'))
+      return {rowCount:2,rows:[{id:'6',accion:'reg_people_perfil_personal'},
+        {id:'7',accion:'reg_people_acreditacion_revisada'}]};
+    if(sql.startsWith('DELETE FROM public.personas WHERE id='))
+      return {rowCount:1,rows:[{id:person}]};
+    if(sql.includes('(SELECT count(*)::int FROM auth.users WHERE id=$1)'))
+      return {rowCount:1,rows:[{auth:0,person:0,documents:0,proof_documents:0,roles:0,audit:0}]};
+    if(['BEGIN','COMMIT','ROLLBACK'].includes(sql)||sql.startsWith('SET LOCAL')||
+        sql.startsWith('DELETE FROM')||sql.startsWith('UPDATE public.documentos SET estado='))
+      return {rowCount:1,rows:[]};
+    throw Error('UNEXPECTED_TEST_SQL');
+  }};
+  try {
+    global.fetch=async(url,request)=>{
+      if(url.endsWith('/storage/v1/object/documentacion-federativa')){
+        const body=JSON.parse(request.body);
+        assert.equal(body.prefixes.length,1);
+        assert.ok(objects.includes(body.prefixes[0]));
+        deleted.push(body.prefixes[0]);
+        return {ok:true,status:200,text:async()=>JSON.stringify([])};
+      }
+      if(url.endsWith(`/auth/v1/admin/users/${user}`))
+        return {ok:true,status:200,text:async()=>JSON.stringify({})};
+      throw Error('UNAPPROVED_NETWORK_PATH');
+    };
+    await runner.cleanOwnedAccount(db,{url:'https://eenzhtnwnimpqurjpaok.supabase.co'},
+      'synthetic-service', {id:user,email,app_metadata:{account_origin:'reg-people-ci-ephemeral'}},
+      email,objects);
+    assert.deepEqual(deleted.sort(),objects.sort());
+    assert.ok(statements.some(s=>s.startsWith('DELETE FROM public.persona_roles')));
+    assert.ok(statements.some(s=>s.startsWith('UPDATE public.documentos SET estado=')));
+  }finally{global.fetch=original;}
 });
