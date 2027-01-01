@@ -529,3 +529,39 @@ test('REG-POS-ADMIN: two owned proof uploads and only two personal roles are ful
     assert.ok(statements.some(s=>s.startsWith('UPDATE public.documentos SET estado=')));
   }finally{global.fetch=original;}
 });
+
+
+test('REG-POS-FINAL: public signup browser verifies UI, adult date and consent without SMTP or Auth writes',()=>{
+ const browser=read('scripts/certification/reg-people-browser-test-s.cjs');
+ for (const fragment of ['async function publicSignupUiWithoutDelivery()',
+  "route.fallback()", "page.route('**/auth/v1/signup**'",
+  "req.method(),'POST'", "body.data?.club_signup_birth_date",
+  "REG_PEOPLE_MINOR_SIGNUP_SENT_AUTH_REQUEST",
+  "REG_PEOPLE_SIGNUP_UNEXPECTED_NETWORK_MUTATION",
+  "REG_PEOPLE_SIGNUP_REQUEST_COUNT_WRONG",
+  "session:null", "page.locator('#openRegPeopleLegal')"]) {
+   assert.ok(browser.includes(fragment),fragment);
+ }
+ assert.doesNotMatch(browser,/page\.route\(['"]\*\*\/auth\/v1\/signup\*\*['"][\s\S]*?route\.continue\(/);
+ const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+ assert.match(source,/await publicSignupUiWithoutDelivery\(\)/);
+ assert.match(source,/public_signup_ui_mock_certified=true/);
+ assert.match(source,/email_delivery_or_link_certified:false/);
+ assert.match(source,/full_reg_people_certified:false/);
+ assert.match(source,/ready_for_demo=false/);
+ assert.match(source,/delivered_confirmation_email_and_clicked_link:false/);
+});
+
+test('REG-POS-FINAL: invitation transport and minors own mailbox remain explicitly uncertified',()=>{
+ const source=read('scripts/certification/reg-people-positive-test-s.cjs');
+ for(const marker of ['real_email_delivery_and_signup_confirmation_link',
+   'real_admin_invitation_delivery_and_acceptance',
+   'minor_coach_own_auth_invitation_and_acceptance',
+   'invite_delivery_certified:false',
+   'minor_own_auth_invitation_certified:false'])assert.ok(source.includes(marker),marker);
+ assert.doesNotMatch(source,/process\.env\.SMTP_PASSWORD|process\.env\.MAIL_PASSWORD/);
+ const workflow=read('.github/workflows/certify-test-s-transactional.yml');
+ assert.equal((workflow.match(/action: RESET/g)||[]).length,2);
+ for(const job of ['authorize','reset_before','certify','reset_after','verify','verdict'])
+   assert.match(workflow,new RegExp('^  '+job+':','m'));
+});

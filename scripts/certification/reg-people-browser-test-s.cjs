@@ -3,7 +3,8 @@
  * Browser checks for ONE ephemeral account created/removed by the parent
  * reg-people-positive-test-s.cjs. The local frontend is already started by
  * the existing Action 03. Browser contexts never share cookies or storage.
- * No public signup, no external email, no real identification document.
+ * Public signup UI is tested with a LOCAL intercepted Auth response: no mail,
+ * no Auth account creation and no writes to the remote project.
  * This helper NEVER writes a report containing credentials or test PII.
  */
 const assert = require('node:assert/strict');
@@ -129,4 +130,91 @@ async function afterIdentity(email,password) {
     await page.locator('#regPeopleDeferred').waitFor({state:'visible'});
   });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_SECOND_SESSION_FAILED');}
 }
-module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity,waitForProofStatus};
+
+/**
+ * Exercise the actual public signup UI without sending mail or creating any
+ * Auth account. The ONLY POST permitted by this browser is intercepted locally
+ * and answered with an unconfirmed session=null response. Everything else
+ * remains read-only and the existing TEST-only origin guard remains active.
+ * This certifies the form/client contract, NOT email delivery/link acceptance.
+ */
+async function publicSignupUiWithoutDelivery() {
+  const observed=[];
+  await isolatedContext(async page=>{
+    const unexpectedWrites=[];
+    await page.route('**/*',async route=>{
+      const method=route.request().method();
+      if(method!=='GET' && method!=='HEAD'){
+        unexpectedWrites.push(method);
+        return route.abort('blockedbyclient');
+      }
+      return route.fallback(); // preserve configured cross-project guard
+    });
+    // Later page routes take precedence. No request matching this route reaches Auth.
+    await page.route('**/auth/v1/signup**',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      assert.equal(url.origin,TEST_SUPABASE_ORIGIN,'REG_PEOPLE_SIGNUP_WRONG_PROJECT');
+      assert.equal(url.pathname,'/auth/v1/signup','REG_PEOPLE_SIGNUP_WRONG_ENDPOINT');
+      assert.equal(req.method(),'POST','REG_PEOPLE_SIGNUP_WRONG_METHOD');
+      const body=JSON.parse(req.postData()||'{}');
+      assert.equal(body.email,'regpeople-final-ui@yebenes.test','REG_PEOPLE_SIGNUP_WRONG_EMAIL');
+      assert.equal(body.data?.club_signup_birth_date,'1990-05-04','REG_PEOPLE_SIGNUP_BIRTH_NOT_PROPAGATED');
+      assert.equal(body.data?.club_signup_adult_declared,true,'REG_PEOPLE_SIGNUP_ADULT_NOT_DECLARED');
+      assert.equal(typeof body.data?.club_legal_version,'string','REG_PEOPLE_SIGNUP_LEGAL_VERSION_MISSING');
+      assert.ok(body.data.club_legal_version.length>5,'REG_PEOPLE_SIGNUP_LEGAL_VERSION_INVALID');
+      assert.ok(!body.data?.role && !body.data?.tipo_alta,'REG_PEOPLE_SIGNUP_PREASSIGNED_ROLE');
+      observed.push('AUTH_REQUEST_INTERCEPTED');
+      return route.fulfill({status:200,contentType:'application/json',headers:{'cache-control':'no-store'},
+        body:JSON.stringify({user:{id:'b0000000-0000-4000-8000-000000000001',
+          aud:'authenticated',role:'authenticated',email:'regpeople-final-ui@yebenes.test',
+          email_confirmed_at:null,user_metadata:body.data,identities:[]},session:null})});
+    });
+    const url=guardLocalFrontend(process.env.REG_PEOPLE_BROWSER_BASE_URL);
+    const response=await page.goto(url,{waitUntil:'domcontentloaded'});
+    assert.equal(response?.ok(),true,'REG_PEOPLE_SIGNUP_LOCAL_FRONTEND_UNAVAILABLE');
+    const target=await page.evaluate(()=>({environment:window.YEBENES_ENVIRONMENT,
+      backend:window.YEBENES_CONFIG?.supabaseUrl}));
+    assert.equal(target.environment,'test','REG_PEOPLE_SIGNUP_ENVIRONMENT_DENIED');
+    assert.equal(target.backend,TEST_SUPABASE_ORIGIN,'REG_PEOPLE_SIGNUP_BACKEND_DENIED');
+    await page.locator('#authScreen').waitFor({state:'visible'});
+    await page.locator('#showFamilySignup').click();
+    const form=page.locator('#familySignupForm');
+    await form.waitFor({state:'visible'});
+    await form.locator('[name="email"]').fill('regpeople-final-ui@yebenes.test');
+    await form.locator('[name="emailConfirm"]').fill('regpeople-final-ui@yebenes.test');
+    await form.locator('[name="password"]').fill('Local-Mocked-Only-67!');
+    await form.locator('[name="password2"]').fill('Local-Mocked-Only-67!');
+    await page.locator('#openRegPeopleLegal').click();
+    await page.locator('#regPeopleLegalModal').waitFor({state:'visible'});
+    assert.equal(await page.locator('#regPeopleLegalAccept').isDisabled(),true,
+      'REG_PEOPLE_LEGAL_ACCEPT_NOT_GATED');
+    await page.locator('#regPeopleLegalScroll').evaluate(el=>{
+      el.scrollTop=el.scrollHeight;el.dispatchEvent(new Event('scroll'));
+    });
+    await page.locator('#regPeopleLegalAccept').waitFor({state:'visible'});
+    assert.equal(await page.locator('#regPeopleLegalAccept').isEnabled(),true,
+      'REG_PEOPLE_LEGAL_NOT_ACCEPTABLE_AT_END');
+    await page.locator('#regPeopleLegalAccept').click();
+    assert.equal(await form.locator('[name="termsAccepted"]').isChecked(),true,
+      'REG_PEOPLE_SIGNUP_LEGAL_NOT_ACCEPTED');
+    const minor=new Date();minor.setUTCFullYear(minor.getUTCFullYear()-17);
+    const minorIso=minor.toISOString().slice(0,10);
+    await form.locator('[name="signupBirth"]').fill(minorIso);
+    assert.equal(await form.evaluate(el=>el.checkValidity()),false,
+      'REG_PEOPLE_MINOR_SIGNUP_FORM_NOT_BLOCKED');
+    await form.locator('button[type="submit"]').click();
+    assert.equal(observed.length,0,'REG_PEOPLE_MINOR_SIGNUP_SENT_AUTH_REQUEST');
+    await form.locator('[name="signupBirth"]').fill('1990-05-04');
+    assert.equal(await form.evaluate(el=>el.checkValidity()),true,
+      'REG_PEOPLE_ADULT_SIGNUP_FORM_INVALID');
+    await form.locator('button[type="submit"]').click();
+    await page.locator('#loginForm').waitFor({state:'visible',timeout:16000});
+    await page.locator('#confirmationContext').waitFor({state:'visible',timeout:16000});
+    assert.deepEqual(observed,['AUTH_REQUEST_INTERCEPTED'],
+      'REG_PEOPLE_SIGNUP_REQUEST_COUNT_WRONG');
+    assert.deepEqual(unexpectedWrites,[],'REG_PEOPLE_SIGNUP_UNEXPECTED_NETWORK_MUTATION');
+  });
+  return true;
+}
+
+module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity,waitForProofStatus,publicSignupUiWithoutDelivery};

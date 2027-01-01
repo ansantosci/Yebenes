@@ -15,7 +15,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 const {validateTarget} = require('../../e2e/transactional/v111-admin-discovery.cjs');
 const {apiConfig,request} = require('./fch3d3-utils.cjs');
-const {beforeIdentity,afterIdentity} = require('./reg-people-browser-test-s.cjs');
+const {beforeIdentity,afterIdentity,publicSignupUiWithoutDelivery} = require('./reg-people-browser-test-s.cjs');
 
 const CONFIRM = 'CERTIFY_TEST_S_TRANSACTIONS';
 const ORIGIN = 'reg-people-ci-ephemeral';
@@ -299,7 +299,8 @@ async function main(){
     checked_cleanup:false,browser_onboarding_two_contexts_certified:false,
     proof_upload_and_private_access_certified:false,
     checked_scoped_storage_cleanup:false,positive_personal_roles_certified:false,invite_no_delivery_guard_certified:false,
-    minor_coach_consent_contract_certified:false,checks:[]};
+    minor_coach_consent_contract_certified:false,public_signup_ui_mock_certified:false,
+    invite_delivery_certified:false,minor_own_auth_invitation_certified:false,checks:[]};
   let db,createdUser=null,dbUrl,cfg,synthetic,hadFailure=false,uploadedPaths=[];
   try {
     dbUrl=ensureTarget(process.env);cfg=apiConfig();
@@ -309,6 +310,10 @@ async function main(){
     const who=(await db.query('SELECT current_user actor,current_database() db')).rows[0];
     assert.equal(who.actor,'postgres');assert.equal(who.db,'postgres');
     safeResult('test_only_target_guard',true,report.checks);
+    // Real UI, but locally intercepted signup: no Auth user or SMTP side effect.
+    const uiPassed=await publicSignupUiWithoutDelivery();
+    safeResult('public_signup_age_legal_and_auth_payload_without_delivery',uiPassed,report.checks);
+    report.public_signup_ui_mock_certified=true;
     const adminFixtureId=await assertExistingTemporaryAdmin(db);
     const recovered=await recoverPreviousEphemeral(db,cfg,process.env.SUPABASE_TEST_SERVICE_ROLE_KEY);
     report.recovered_previous_ephemeral=recovered;
@@ -515,6 +520,14 @@ async function main(){
     // and one explicitly authorized tutor. All its writes ROLLBACK.
     await certifyMinorCoachConsent(db,cfg,adminJwt,null,report.checks);
     report.minor_coach_consent_contract_certified=true;
+    // These are intentionally still open: no controlled SMTP inbox and no
+    // authorized minor's personal invitation/acceptance mailbox in Action 03.
+    // An Auth Admin confirmation is NOT an email delivery or a clicked link.
+    report.uncertified_external_flows=[
+      'real_email_delivery_and_signup_confirmation_link',
+      'real_admin_invitation_delivery_and_acceptance',
+      'minor_coach_own_auth_invitation_and_acceptance'
+    ];
     report.certified_scope=true;
   }catch(e){hadFailure=true;report.error=safeError(e);}
   finally {
@@ -528,6 +541,15 @@ async function main(){
     }
     if(db)await db.end().catch(()=>{});
     if(!report.checked_cleanup)report.certified_scope=false;
+    report.campaign_coverage={
+      real_jwt_identity_and_proof:report.certified_scope && report.checked_cleanup && report.proof_upload_and_private_access_certified,
+      administrative_review_and_personal_roles:report.certified_scope && report.admin_document_review_certified && report.positive_personal_roles_certified,
+      public_signup_browser_contract_mocked_no_delivery:report.certified_scope && report.public_signup_ui_mock_certified,
+      delivered_confirmation_email_and_clicked_link:false,
+      delivered_administrative_invitation_and_acceptance:false,
+      minor_coach_own_auth_invitation_and_acceptance:false
+    };
+    report.ready_for_demo=false; // Requires external mail + approved minor-Auth acceptance evidence.
     fs.mkdirSync(path.dirname(OUTPUT),{recursive:true});fs.writeFileSync(OUTPUT,JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify({certified_scope:report.certified_scope,checked_cleanup:report.checked_cleanup,
       checked:report.checks.length,error:report.error||null,cleanup_error:report.cleanup_error||null,
@@ -537,7 +559,9 @@ async function main(){
       admin_document_review_certified:report.admin_document_review_certified,
       positive_personal_roles_certified:report.positive_personal_roles_certified,
       invite_no_delivery_guard_certified:report.invite_no_delivery_guard_certified,
-      minor_coach_consent_contract_certified:report.minor_coach_consent_contract_certified}));
+      minor_coach_consent_contract_certified:report.minor_coach_consent_contract_certified,
+      public_signup_ui_mock_certified:report.public_signup_ui_mock_certified,
+      invite_delivery_certified:false,minor_own_auth_invitation_certified:false}));
     if(hadFailure)process.exitCode=1;
   }
 }
