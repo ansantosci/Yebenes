@@ -565,3 +565,33 @@ test('REG-POS-FINAL: invitation transport and minors own mailbox remain explicit
  for(const job of ['authorize','reset_before','certify','reset_after','verify','verdict'])
    assert.match(workflow,new RegExp('^  '+job+':','m'));
 });
+
+
+test('REG-POS-FINAL: anonymous boot telemetry is mocked locally and never sent to Supabase',()=>{
+  const {isMockableBootTelemetry}=require('./reg-people-browser-test-s.cjs');
+  const testOrigin='https://eenzhtnwnimpqurjpaok.supabase.co';
+  const exact=testOrigin+'/rest/v1/rpc/registrar_telemetria_sesion';
+  assert.equal(isMockableBootTelemetry('POST',exact),true);
+  for(const [method,url] of [
+    ['GET',exact],['PUT',exact],['DELETE',exact],
+    ['POST',exact+'?mode=unsafe'],
+    ['POST',testOrigin+'/rest/v1/rpc/activar_perfil'],
+    ['POST',testOrigin+'/rest/v1/rpc/registrar_telemetria_sesion2'],
+    ['POST','https://ypyzochuqtetddffohpv.supabase.co/rest/v1/rpc/registrar_telemetria_sesion'],
+    ['POST','https://eenzhtnwnimpqurjpaok.supabase.co.evil.example/rest/v1/rpc/registrar_telemetria_sesion'],
+    ['POST','invalid url']]){
+    assert.equal(isMockableBootTelemetry(method,url),false,`${method} ${url}`);
+  }
+  const browser=read('scripts/certification/reg-people-browser-test-s.cjs');
+  const app=read('app.js');
+  assert.match(app,/REMOTE_TELEMETRY_EVENTS=new Set\(\[/);
+  assert.match(app,/DIAGNOSTIC_BOOT_STORAGE/);
+  assert.match(app,/sb\.rpc\('registrar_telemetria_sesion'/);
+  assert.ok(browser.includes("page.route('**/rest/v1/rpc/registrar_telemetria_sesion**'"));
+  assert.match(browser,/isMockableBootTelemetry\(req\.method\(\),req\.url\(\)\)/);
+  assert.match(browser,/return route\.fulfill\(\{status:200,contentType:'application\/json'/);
+  assert.match(browser,/unexpectedWrites\.push\(\`\$\{method\} \$\{safeTarget\}\`\)/);
+  // In the public signup test no unapproved write is allowed to be forwarded.
+  const publicSignup=browser.slice(browser.indexOf('async function publicSignupUiWithoutDelivery()'));
+  assert.doesNotMatch(publicSignup,/route\.continue\(/);
+});

@@ -132,10 +132,23 @@ async function afterIdentity(email,password) {
 }
 
 /**
+ * The application sends session diagnostic telemetry when it boots, even for an
+ * anonymous visitor. It is a real POST RPC (registrar_telemetria_sesion), NOT
+ * part of the signup. In this read-only UI test, intercept and answer it only
+ * for the exactly pinned TEST endpoint. Never forward a telemetry write.
+ */
+function isMockableBootTelemetry(method,rawUrl){
+  try {
+    const u=new URL(rawUrl);
+    return method==='POST' && u.origin===TEST_SUPABASE_ORIGIN &&
+      u.pathname==='/rest/v1/rpc/registrar_telemetria_sesion' &&
+      u.search==='' && u.hash==='';
+  }catch{return false;}
+}
+/**
  * Exercise the actual public signup UI without sending mail or creating any
- * Auth account. The ONLY POST permitted by this browser is intercepted locally
- * and answered with an unconfirmed session=null response. Everything else
- * remains read-only and the existing TEST-only origin guard remains active.
+ * Auth account. Both the exact signup request and the known boot telemetry RPC
+ * are intercepted locally. Any other non-read HTTP request is blocked.
  * This certifies the form/client contract, NOT email delivery/link acceptance.
  */
 async function publicSignupUiWithoutDelivery() {
@@ -145,7 +158,13 @@ async function publicSignupUiWithoutDelivery() {
     await page.route('**/*',async route=>{
       const method=route.request().method();
       if(method!=='GET' && method!=='HEAD'){
-        unexpectedWrites.push(method);
+        // Log only a method and a pathname from our pinned TEST project; no
+        // query string, email, password, JWT, token or foreign URL in evidence.
+        let safeTarget='other-origin';
+        try { const u=new URL(route.request().url());
+          if(u.origin===TEST_SUPABASE_ORIGIN)safeTarget=u.pathname;
+        }catch{}
+        unexpectedWrites.push(`${method} ${safeTarget}`);
         return route.abort('blockedbyclient');
       }
       return route.fallback(); // preserve configured cross-project guard
@@ -168,6 +187,18 @@ async function publicSignupUiWithoutDelivery() {
         body:JSON.stringify({user:{id:'b0000000-0000-4000-8000-000000000001',
           aud:'authenticated',role:'authenticated',email:'regpeople-final-ui@yebenes.test',
           email_confirmed_at:null,user_metadata:body.data,identities:[]},session:null})});
+    });
+    // The existing application runs remote session telemetry on anonymous boot.
+    // Fulfill it only in the browser, without sending ANY RPC write to TEST-S.
+    // This route is more specific than the generic write-denial route.
+    await page.route('**/rest/v1/rpc/registrar_telemetria_sesion**',async route=>{
+      const req=route.request();
+      if(!isMockableBootTelemetry(req.method(),req.url())){
+        unexpectedWrites.push('unapproved-telemetry-target');
+        return route.abort('blockedbyclient');
+      }
+      return route.fulfill({status:200,contentType:'application/json',
+        headers:{'cache-control':'no-store'},body:'null'});
     });
     const url=guardLocalFrontend(process.env.REG_PEOPLE_BROWSER_BASE_URL);
     const response=await page.goto(url,{waitUntil:'domcontentloaded'});
@@ -217,4 +248,4 @@ async function publicSignupUiWithoutDelivery() {
   return true;
 }
 
-module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity,waitForProofStatus,publicSignupUiWithoutDelivery};
+module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity,waitForProofStatus,isMockableBootTelemetry,publicSignupUiWithoutDelivery};
