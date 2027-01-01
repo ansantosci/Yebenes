@@ -92,14 +92,35 @@ async function beforeIdentity(email,password) {
     await page.locator('#regPeopleIdentityForm').waitFor({state:'visible'});
   });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_PRE_ONBOARDING_FAILED');}
 }
+/**
+ * regPeopleShowOnboarding() exposes the proof section synchronously, but
+ * regPeopleRefreshAccreditation() fills its text after an async RPC. Visibility
+ * of the section is NOT evidence that the remote accreditation state loaded.
+ * Wait for the initial loading placeholder to be replaced, then validate the
+ * exact pending state. Never fabricate or override the displayed status.
+ */
+async function waitForProofStatus(page) {
+  try {
+    await page.waitForFunction(() => {
+      const section = document.getElementById('regPeopleIdentityProof');
+      const status = document.getElementById('regPeopleProofStatus');
+      const text = String(status?.textContent || '').trim();
+      return Boolean(section && !section.hidden && text && text !== 'Consultando estado...');
+    }, null, {timeout: 30000});
+  } catch {
+    throw Error('REG_PEOPLE_BROWSER_PROOF_STATUS_NOT_SETTLED');
+  }
+  const text = await page.locator('#regPeopleProofStatus').innerText();
+  assert.match(text, /Documento recibido\. Pendiente de comprobaci[oó]n/i,
+    'REG_PEOPLE_BROWSER_PROOF_STATUS_MISSING');
+  return text;
+}
 async function afterIdentity(email,password) {
   // Fresh browser process AND context: no cookies, no local PII, no Auth reuse.
   try {await isolatedContext(async page=>{
     await login(page,email,password);
     await page.locator('#regPeopleIdentityProof').waitFor({state:'visible',timeout:30000});
-    const status=await page.locator('#regPeopleProofStatus').innerText();
-    assert.match(status,/Documento recibido\. Pendiente de comprobaci[oó]n/i,
-      'REG_PEOPLE_BROWSER_PROOF_STATUS_MISSING');
+    await waitForProofStatus(page);
     assert.equal(await page.locator('#regPeopleIdentityForm').isVisible(),false,
       'REG_PEOPLE_BROWSER_IDENTITY_NOT_RECOVERED');
     assert.equal(await page.locator('#appShell').isVisible(),false,
@@ -108,4 +129,4 @@ async function afterIdentity(email,password) {
     await page.locator('#regPeopleDeferred').waitFor({state:'visible'});
   });}catch(e){if(String(e.message).startsWith('REG_PEOPLE_'))throw e;throw Error('REG_PEOPLE_BROWSER_SECOND_SESSION_FAILED');}
 }
-module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity};
+module.exports={guardLocalFrontend,configureIsolatedTestContext,beforeIdentity,afterIdentity,waitForProofStatus};

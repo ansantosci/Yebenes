@@ -349,3 +349,46 @@ test('REG-POS-CLEAN: one verified stale synthetic proof is deleted with bytes fi
     assert.equal(inventory,1);
   }finally{global.fetch=original;}
 });
+
+// Regression #27: asynchronous RPC status is not synchronous with visibility
+// of #regPeopleIdentityProof. Mock the DOM polling without network, credentials
+// or modifying Action 03, and refuse non-pending terminal states.
+test('REG-POS-BROWSER: wait for real accreditation RPC result, never infer from visible proof panel', async()=>{
+  const vm=require('node:vm');
+  const {waitForProofStatus}=require('./reg-people-browser-test-s.cjs');
+  const pending='Consultando estado...';
+  const loaded='Documento recibido. Pendiente de comprobación por Administración; puedes conservar tu cuenta mientras tanto.';
+  let polls=0, last='';
+  const page={
+    waitForFunction:async(fn,_arg,options)=>{
+      assert.equal(options.timeout,30000);
+      for(const value of [pending,loaded]){
+        polls++;last=value;
+        const document={getElementById:id=>id==='regPeopleIdentityProof'?{hidden:false}:
+          id==='regPeopleProofStatus'?{textContent:value}:null};
+        if(vm.runInNewContext('('+fn.toString()+')()', {document}))return;
+      }
+      throw Error('mock timed out');
+    },
+    locator:selector=>{assert.equal(selector,'#regPeopleProofStatus');return {innerText:async()=>last};}
+  };
+  assert.equal(await waitForProofStatus(page),loaded);
+  assert.equal(polls,2,'Initial loading placeholder must not be certified');
+});
+
+test('REG-POS-BROWSER: backend error or wrong proof state never certifies pending review',async()=>{
+  const {waitForProofStatus}=require('./reg-people-browser-test-s.cjs');
+  for(const unexpected of [
+    'No se ha podido comprobar la acreditación: permiso denegado',
+    'Pendiente de acreditación. Adjunta tu DNI/NIE',
+    'Documento rechazado: falta documentación',
+  ]){
+    const page={
+      waitForFunction:async()=>{},
+      locator:()=>({innerText:async()=>unexpected})
+    };
+    await assert.rejects(waitForProofStatus(page),/REG_PEOPLE_BROWSER_PROOF_STATUS_MISSING/);
+  }
+  await assert.rejects(waitForProofStatus({waitForFunction:async()=>{throw Error('timeout')}}),
+    /REG_PEOPLE_BROWSER_PROOF_STATUS_NOT_SETTLED/);
+});
